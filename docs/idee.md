@@ -1,0 +1,65 @@
+# Analyseur de logs
+
+**Statut :** 💡 idée
+**Date :** 2026-10-28
+
+## L'idée
+Un logiciel en ligne de commande, en Python 3.9 pur (bibliothèque standard uniquement, aucune dépendance), qui analyse des fichiers `.log` d'un logiciel dont chaque entrée commence par un format précis. Il filtre, calcule des statistiques, repère des anomalies et produit un rapport.
+
+## Pourquoi
+Lire à la main des logs de plusieurs Go est impossible. Un outil sans installation, utilisable sur n'importe quelle machine avec Python 3.9.
+
+## Décisions prises
+- **Langage** : Python 3.9, stdlib seulement (`argparse`, `re`, `json`, `csv`, `gzip`/`bz2` si utile, `collections`, `html`).
+- **Interface** : ligne de commande, avec sous-commandes.
+- **Principe** : tout est configurable depuis le JSON, mais le logiciel n'exécute que des comportements prédéfinis. Le JSON décrit des **règles** (matchers dynamiques) ; le code fournit un jeu fixe d'**actions**. Pas de code dans le JSON.
+- **Format** : entièrement configurable depuis un **fichier de profil JSON** (un profil par logiciel, réutilisable), sans rien coder en dur. Clé principale : `start_line`, une expression régulière avec groupes nommés qui marque le début d'une entrée. Exemple :
+  ```json
+  {
+    "name": "mon-logiciel",
+    "start_line": "^(?P<date>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}) \\[(?P<level>\\w+)\\] (?P<message>.*)$",
+    "date_format": "%Y-%m-%d %H:%M:%S",
+    "levels": ["DEBUG", "INFO", "WARN", "ERROR"]
+  }
+  ```
+  Toute ligne qui ne correspond pas à `start_line` est une suite de l'entrée précédente. Pas de vrai log fourni : les règles de parsing sont le cœur du projet, rien n'est supposé sur le logiciel d'origine.
+- **Entrées multi-lignes** : une ligne qui ne commence pas par le format de début est rattachée à l'entrée précédente (traces d'erreur, piles d'appels).
+- **Volume** : gros fichiers (Go) : lecture en flux, ligne par ligne, mémoire bornée (générateurs, compteurs, pas de chargement complet).
+- **Fonctions** : recherche / filtre, statistiques, détection d'anomalies, rapport.
+- **Matchers** : assemblés par combinaisons logiques (`all`, `any`, `not`).
+- **Action de la v1** : extraire des champs (transformer l'entrée en champs typés). Comptages, marquage, alertes et regroupements viendront ensuite, construits sur ces champs.
+- **Contexte** : les règles peuvent porter sur plusieurs entrées, par fenêtres de temps (ex : N erreurs en 1 minute) et par séquences (A suivi de B, ou A sans B).
+- **Entrée non reconnue** : réglage dans le JSON (`strict`, `liste` ou `ignore`).
+- **Rapports** : texte dans le terminal, CSV, HTML (page autonome).
+
+## Premières pistes
+- Modules : `config` (lecture et validation du JSON, erreurs claires), `matchers` (arbre `all` / `any` / `not` et ses feuilles), `actions` (registre des comportements prédéfinis), `parser` (flux d'entrées, multi-lignes), `windows` et `sequences` (règles multi-entrées), `report` (texte, CSV, HTML).
+- Les feuilles des matchers ne sont pas encore choisies. Proposition : regex sur la ligne ou sur un champ, « contient » / « commence par », comparaison d'un champ (`==`, `>`, `dans une liste`).
+- Esquisse d'une règle (à affiner) :
+  ```json
+  {
+    "rules": [
+      {
+        "name": "erreur-lente",
+        "match": {"all": [{"field": "level", "equals": "ERROR"}, {"not": {"regex": "timeout"}}]},
+        "action": "extract",
+        "fields": {"duration": {"regex": "(?P<v>\\d+)ms", "type": "int"}}
+      }
+    ],
+    "unmatched": "liste"
+  }
+  ```
+- Validation stricte du JSON au chargement : une règle inconnue ou une regex invalide est refusée avec le chemin de l'erreur.
+- Mémoire bornée pour les fenêtres et séquences (état par règle, purge au fil du temps).
+- Tests avec `unittest` (stdlib).
+
+## Questions ouvertes
+- Feuilles des matchers : la proposition ci-dessus convient-elle ?
+- Types de champs à extraire : texte, entier, flottant, date (formats), durée ?
+- Les séquences et fenêtres s'expriment comment dans le JSON (clés, unités de temps) ?
+- Fichiers compressés (`.gz`) ou rotation de logs à gérer ?
+- Fuseaux horaires dans les dates ?
+- Suivi en direct (`tail -f`) : hors périmètre pour l'instant.
+
+## Prochaine étape
+Fixer la grammaire du JSON (matchers, extraction de champs, fenêtres, séquences) sur papier, avec un jeu de logs fictifs écrits pour les tests, puis passer le statut à 🔍.

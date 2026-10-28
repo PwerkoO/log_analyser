@@ -1,0 +1,11 @@
+#!/bin/sh
+# Lance scripts/check.py avant un commit qui touche au code Python.
+# Activation (une fois par clone) : git config core.hooksPath scripts/hooks
+# Contournement ponctuel : git commit --no-verify
+
+if ! git diff --cached --name-only | grep -Eq '\.py$'; then
+  exit 0
+fi
+
+echo "pre-commit : python3 scripts/check.py"
+python3 "$(git rev-parse --show-toplevel)/scripts/check.py"
