@@ -4,19 +4,21 @@ import io
 import json
 import os
 import unittest
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from analyseur_logs.config import valider_profil
 from analyseur_logs.ordre import Bilan
 from analyseur_logs.parser import Statistiques
 from analyseur_logs.recherche import Trouvaille
 from analyseur_logs.moteur import microsecondes
-from analyseur_logs.config import RegleFenetre
+from analyseur_logs.config import ParamStats, RegleFenetre
+from analyseur_logs.stats import Agregat
 from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.report import (attenuer, cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
                                    ecrire_csv_detections, formater_date, formater_duree, formater_valeur,
                                    ligne_condensee, ligne_detection, lignes_bilan, lignes_bilan_anomalies,
-                                   lignes_diagnostic, noms_fichiers_courts)
+                                   lignes_bilan_stats, lignes_diagnostic, lignes_stats, ecrire_csv_stats,
+                                   noms_fichiers_courts)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
@@ -302,6 +304,130 @@ class TestBilanAnomalies(unittest.TestCase):
         diagnostic = lignes_diagnostic(b)
         self.assertEqual(diagnostic[-1], "avertissement")
         self.assertEqual(lignes_bilan(b, 0)[-len(diagnostic):], diagnostic)
+
+
+H = 3600 * 10 ** 6
+
+
+def agregat_exemple() -> Tuple[Agregat, ParamStats, Dict[str, str]]:
+    params = ParamStats(("level", "code"), ("duree", "nb"), datetime.timedelta(hours=1), 2, 10, 100)
+    a = Agregat(params.count_by, params.summary, H, 10, 100)
+    a.entrees, a.sans_date = 10, 2
+    for v in ["ERROR"] * 4 + ["INFO"] * 3 + ["WARN"] * 2 + [None]:
+        a.frequences["level"].ajouter(v)
+    for v in [500, 500, 200]:
+        a.frequences["code"].ajouter(v)
+    for v in (0.5, 0.75, 0.9, None):
+        a.resumes["duree"].ajouter(v)
+    for v in (1, 2, 3):
+        a.resumes["nb"].ajouter(v)
+    assert a.serie is not None
+    for t in (10 * H, 10 * H + 5, 12 * H):
+        a.serie.ajouter(t)
+    return a, params, {"level": "str", "code": "int", "duree": "duration", "nb": "int"}
+
+
+class TestStatsRendu(unittest.TestCase):
+    def test_texte(self) -> None:
+        a, params, types = agregat_exemple()
+        texte = "\n".join(lignes_stats(a, params, types))
+        self.assertIn("10 entrée(s) comptée(s), dont 2 sans date valide (hors série)", texte)
+        self.assertIn("level : 9 valeur(s) comptée(s), 3 distincte(s)", texte)
+        self.assertIn("  4   44.4 %  ERROR", texte)
+        self.assertIn("  … et 1 autre(s) valeur(s)", texte)   # top 2 sur 3 valeurs
+        self.assertIn("(sans valeur) : 1", texte)
+        self.assertIn("duree : 3 valeur(s), 1 sans valeur", texte)
+        self.assertIn("min 500ms  max 900ms  moyenne 716.667ms", texte)
+        self.assertIn("p50 ≈ 748.219ms", texte)   # 750 ms à 1 % près
+        self.assertIn("nb : 3 valeur(s)", texte)
+        self.assertIn("min 1  max 3  moyenne 2", texte)
+
+    def test_serie_avec_trous_remplis(self) -> None:
+        a, params, types = agregat_exemple()
+        texte = lignes_stats(a, params, types)
+        i = texte.index("série par pas de 1h : 3 case(s)")
+        self.assertEqual([l.split()[:3] for l in texte[i + 1:i + 4]],
+                         [["1970-01-01", "10:00", "2"], ["1970-01-01", "11:00", "0"], ["1970-01-01", "12:00", "1"]])
+        self.assertTrue(texte[i + 1].endswith("#" * 40))
+        self.assertFalse(texte[i + 2].endswith("#"))
+
+    def test_approximation_visible(self) -> None:
+        a, params, types = agregat_exemple()
+        f = a.frequences["level"]
+        for i in range(30):
+            f.ajouter("v%d" % i)
+        f.max_keys = 3
+        for i in range(30, 40):
+            f.ajouter("w%d" % i)
+        self.assertTrue(f.approx)
+        texte = "\n".join(lignes_stats(a, params, types))
+        self.assertIn("comptes approchés", texte)
+        self.assertIn("≈ ", texte)
+        self.assertIn("(± %d)" % f.erreur_max, texte)
+
+    def test_agregat_vide(self) -> None:
+        params = ParamStats(("level",), ("duree",), datetime.timedelta(hours=1), 5, 10, 100)
+        a = Agregat(("level",), ("duree",), H, 10, 100)
+        texte = lignes_stats(a, params, {"level": "str", "duree": "duration"})
+        self.assertEqual(texte[0], "0 entrée(s) comptée(s)")
+        self.assertIn("duree : 0 valeur(s)", texte)
+        self.assertIn("série par pas de 1h : 0 case(s)", texte)
+
+    def test_valeur_hostile_nettoyee(self) -> None:
+        params = ParamStats(("level",), (), None, 5, 10, 100)
+        a = Agregat(("level",), (), None, 10, 100)
+        a.frequences["level"].ajouter("\x1b[31mrouge\x1b[0m")
+        self.assertNotIn("\x1b", "\n".join(lignes_stats(a, params, {"level": "str"})))
+
+    def test_serie_plafond_et_creuse(self) -> None:
+        a, params, types = agregat_exemple()
+        assert a.serie is not None
+        a.serie.ajouter(H * 24 * 365 * 100)
+        a.serie.hors_plafond = 3
+        texte = "\n".join(lignes_stats(a, params, types))
+        self.assertIn("série creuse", texte)
+        self.assertIn("3 entrée(s) dans des cases au-delà du plafond", texte)
+
+    def test_csv_long(self) -> None:
+        a, params, types = agregat_exemple()
+        sortie = io.StringIO()
+        n = ecrire_csv_stats(a, params, types, sortie)
+        lignes = sortie.getvalue().splitlines()
+        self.assertEqual(n, len(lignes) - 1)
+        self.assertEqual(lignes[0], "section,champ,cle,valeur,erreur_max")
+        self.assertIn("total,,entrees,10,", lignes)
+        self.assertIn("total,,sans_date,2,", lignes)
+        self.assertIn("frequence,level,ERROR,4,0", lignes)
+        self.assertIn("frequence,code,500,2,0", lignes)
+        self.assertIn("sans_valeur,level,,1,", lignes)
+        self.assertIn("resume,duree,n,3,", lignes)
+        self.assertIn("resume,duree,max,0.9,", lignes)
+        self.assertTrue(any(l.startswith("resume,duree,p99,") for l in lignes))
+        self.assertIn("serie,,1970-01-01 10:00,2,", lignes)
+        self.assertIn("serie,,1970-01-01 11:00,0,", lignes)
+
+    def test_csv_protege_les_formules_et_montre_l_erreur(self) -> None:
+        params = ParamStats(("level",), (), None, 5, 2, 100)
+        a = Agregat(("level",), (), None, 2, 100)
+        for v in ["=cmd", "=cmd", "b", "c", "d"]:
+            a.frequences["level"].ajouter(v)
+        sortie = io.StringIO()
+        ecrire_csv_stats(a, params, {"level": "str"}, sortie)
+        lignes = sortie.getvalue().splitlines()
+        self.assertTrue(all(not l.split(",")[2].startswith("=") for l in lignes))
+        approches = [l for l in lignes if l.startswith("frequence")]
+        self.assertTrue(all(int(l.split(",")[4]) > 0 for l in approches))
+
+    def test_bilan_stats(self) -> None:
+        a, _, _ = agregat_exemple()
+        total = Statistiques("(2 fichiers)", entrees=40)
+        total.invalides["code"] = 3
+        bilan = Bilan(("a", "b"), [], total, [], 0, [], True, [])
+        lignes = lignes_bilan_stats(bilan, a)
+        self.assertEqual(lignes[0], "10 entrée(s) comptée(s) sur 40 lue(s), dans 2 fichier(s)")
+        self.assertIn("2 entrée(s) retenue(s) sans date valide : comptées, mais hors de la série", lignes)
+        self.assertIn("valeurs invalides (devenues « sans valeur », sur toutes les entrées lues) : code : 3", lignes)
+        self.assertIn("exclues de la période", lignes_bilan_stats(bilan, a, periode=True)[1])
 
 
 if __name__ == "__main__":

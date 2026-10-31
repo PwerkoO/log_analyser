@@ -8,11 +8,12 @@ import csv
 import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, TextIO, Tuple
 
-from analyseur_logs.config import Profil, RegleFenetre, RegleSequence
+from analyseur_logs.config import ParamStats, Profil, RegleFenetre, RegleSequence
 from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.ordre import Bilan
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
+from analyseur_logs.stats import PERCENTILES, Agregat, Frequences, Resume, Serie
 
 ABSENT = "?"                         # champ absent ou invalide
 _DEBUTS_FORMULE = ("=", "+", "-", "@", "\t", "\r")   # un tableur les lirait comme une formule
@@ -316,4 +317,139 @@ def lignes_bilan_anomalies(bilan: Bilan, detections: Mapping[str, int], incomple
                       % debordements)
     if then_seuls:
         lignes.append("%d B sans A en attente" % then_seuls)
+    return lignes + lignes_diagnostic(bilan)
+
+
+# ------------------------------------------------------------------ statistiques
+
+LARGEUR_BARRE = 40
+SECTIONS_CSV = ("total", "frequence", "sans_valeur", "resume", "serie")
+
+
+def _compte_texte(f: Frequences, n: int) -> str:
+    return "≈ %d (± %d)" % (n, f.erreur_max) if f.approx else str(n)
+
+
+def _format_case(debut: int, pas: int) -> str:
+    """Début de case de série : l'heure s'arrête à la précision du pas."""
+    texte = formater_date(horodatage_de(debut))
+    if pas % (86400 * 10 ** 6) == 0:
+        return texte[:10]
+    if pas % (3600 * 10 ** 6) == 0 or pas % (60 * 10 ** 6) == 0:
+        return texte[:16]
+    return texte
+
+
+def lignes_frequences(nom: str, f: Frequences, type_: str, top: int) -> List[str]:
+    lignes = ["%s : %d valeur(s) comptée(s)%s" % (nom, f.total, "" if not f.approx else
+                                                   ", plus de %d valeurs distinctes : comptes approchés" % f.max_keys)]
+    if not f.approx:
+        lignes[0] += ", %d distincte(s)" % f.distinctes()
+    classees = f.top(top)
+    largeur = max([len(_compte_texte(f, n)) for _, n in classees] + [1])
+    for valeur, n in classees:
+        part = 100.0 * n / f.total if f.total else 0.0
+        lignes.append("  %*s  %5.1f %%  %s" % (largeur, _compte_texte(f, n), part, _nettoyer(formater_valeur(type_, valeur))))
+    reste = f.distinctes() - len(classees)
+    if reste > 0:
+        lignes.append("  … et %d autre(s) valeur(s)" % reste)
+    if f.sans_valeur:
+        lignes.append("  (sans valeur) : %d" % f.sans_valeur)
+    return lignes
+
+
+def lignes_resume(nom: str, r: Resume, type_: str) -> List[str]:
+    en_tete = "%s : %d valeur(s)" % (nom, r.n) + (", %d sans valeur" % r.sans_valeur if r.sans_valeur else "")
+    if not r.n:
+        return [en_tete]
+    exact = "min %s  max %s  moyenne %s" % (formater_valeur(type_, r.minimum), formater_valeur(type_, r.maximum),
+                                             formater_valeur("float" if type_ == "int" else type_, r.moyenne()))
+    approche = "  ".join(["p%d ≈ %s" % (q, formater_valeur(type_ if type_ != "int" else "float", r.percentile(q)))
+                         for q in PERCENTILES])
+    return [en_tete, "  " + exact, "  " + approche]
+
+
+def lignes_serie(serie: Serie, avec_barres: bool = True) -> List[str]:
+    cases, complete = serie.lignes()
+    lignes = ["série par pas de %s : %d case(s)%s" % (formater_duree(serie.pas / 1e6), len(cases),
+                                                       "" if complete else " (série creuse : intervalle trop grand pour être complété par des zéros)")]
+    plus_grand = max([n for _, n in cases] + [1])
+    largeur = len(str(plus_grand))
+    for debut, n in cases:
+        barre = "#" * int(round(LARGEUR_BARRE * n / plus_grand)) if avec_barres else ""
+        lignes.append("  %s  %*d  %s" % (_format_case(debut, serie.pas), largeur, n, barre))
+    if serie.hors_plafond:
+        lignes.append("  %d entrée(s) dans des cases au-delà du plafond de %d cases : augmenter le pas (--by) ou max_buckets"
+                      % (serie.hors_plafond, serie.max_buckets))
+    return lignes
+
+
+def lignes_stats(agregat: Agregat, params: ParamStats, types: Mapping[str, str]) -> List[str]:
+    """Rendu texte des statistiques (stdout) : total, comptages, résumés, série."""
+    lignes = ["%d entrée(s) comptée(s)" % agregat.entrees + (
+        ", dont %d sans date valide (hors série)" % agregat.sans_date if agregat.sans_date else "")]
+    for nom in params.count_by:
+        lignes.append("")
+        lignes.extend(lignes_frequences(nom, agregat.frequences[nom], types[nom], params.top))
+    for nom in params.summary:
+        lignes.append("")
+        lignes.extend(lignes_resume(nom, agregat.resumes[nom], types[nom]))
+    if agregat.serie is not None:
+        lignes.append("")
+        lignes.extend(lignes_serie(agregat.serie))
+    return lignes
+
+
+def ecrire_csv_stats(agregat: Agregat, params: ParamStats, types: Mapping[str, str], sortie: TextIO,
+                     entete: bool = True) -> int:
+    """CSV long `section,champ,cle,valeur,erreur_max` (sections de `SECTIONS_CSV`) ; rend le nombre de lignes.
+
+    `frequence` : les `top` valeurs ; `valeur` est le compte (un minorant, à `erreur_max` près, si le champ
+    a dépassé `max_keys`). `resume` : n, min, max, moyenne, p50..p99 (percentiles à 1 % près, durées en
+    secondes). `serie` : `cle` = début de case. Textes protégés contre les formules des tableurs.
+    """
+    ecrivain = csv.writer(sortie, lineterminator="\n")
+    lignes = []  # type: List[List[Any]]
+    lignes.append(["total", "", "entrees", agregat.entrees, ""])
+    lignes.append(["total", "", "sans_date", agregat.sans_date, ""])
+    for nom in params.count_by:
+        f = agregat.frequences[nom]
+        for valeur, n in f.top(params.top):
+            lignes.append(["frequence", _texte_csv(nom), _cellule(types[nom], valeur, False), n, f.erreur_max])
+        lignes.append(["sans_valeur", _texte_csv(nom), "", f.sans_valeur, ""])
+    for nom in params.summary:
+        r = agregat.resumes[nom]
+        lignes.append(["resume", _texte_csv(nom), "n", r.n, ""])
+        lignes.append(["sans_valeur", _texte_csv(nom), "", r.sans_valeur, ""])
+        if r.n:
+            for cle, valeur in [("min", r.minimum), ("max", r.maximum), ("moyenne", r.moyenne())] + \
+                    [("p%d" % q, r.percentile(q)) for q in PERCENTILES]:
+                lignes.append(["resume", _texte_csv(nom), cle, valeur, ""])
+    if agregat.serie is not None:
+        cases, _ = agregat.serie.lignes()
+        for debut, n in cases:
+            lignes.append(["serie", "", _format_case(debut, agregat.serie.pas), n, ""])
+        if agregat.serie.hors_plafond:
+            lignes.append(["serie", "", "hors_plafond", agregat.serie.hors_plafond, ""])
+    if entete:
+        ecrivain.writerow(["section", "champ", "cle", "valeur", "erreur_max"])
+    ecrivain.writerows(lignes)
+    return len(lignes)
+
+
+def lignes_bilan_stats(bilan: Bilan, agregat: Agregat, periode: bool = False) -> List[str]:
+    """Bilan de `stats` (stderr) : entrées comptées, sans date, champs invalides, approximations."""
+    total = bilan.total
+    lignes = ["%d entrée(s) comptée(s) sur %d lue(s), dans %d fichier(s)"
+              % (agregat.entrees, total.entrees, len(bilan.fichiers))]
+    if agregat.sans_date:
+        lignes.append("%d entrée(s) retenue(s) sans date valide : %s" % (
+            agregat.sans_date, "exclues de la période" if periode else "comptées, mais hors de la série"))
+    invalides = {nom: n for nom, n in total.invalides.items() if n}
+    if invalides:
+        lignes.append("valeurs invalides (devenues « sans valeur », sur toutes les entrées lues) : %s"
+                      % ", ".join(["%s : %d" % kv for kv in sorted(invalides.items())]))
+    approchees = [nom for nom, f in agregat.frequences.items() if f.approx]
+    if approchees:
+        lignes.append("comptes approchés (plus de valeurs distinctes que max_keys) : %s" % ", ".join(approchees))
     return lignes + lignes_diagnostic(bilan)
