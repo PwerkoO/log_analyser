@@ -28,6 +28,7 @@ from analyseur_logs.matchers import Predicats, compiler_profil
 from analyseur_logs.moteur import Evenement, FiltreMulti, analyser_fichier
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche, Trouvaille
+from analyseur_logs.stats import Agregat, CalculStats, DemandeStats
 from analyseur_logs.suites import DossierSession, ErreurTri, Suite, TrieurFichier, fusionner
 
 OCTETS_PAR_EVENEMENT = 250   # estimation en mémoire d'un événement (à confirmer par mesure)
@@ -69,6 +70,7 @@ class ResultatFichier:
     memoire: List[Evenement] = field(default_factory=list)
     intervalle: Optional[Tuple[int, int]] = None   # (plus petit t, plus grand t) des événements
     erreur: Optional[Exception] = None             # ErreurLecture ou ArretStrict
+    agregat: Optional[Agregat] = None              # statistiques du fichier (analyse avec `stats`) ; vidé une fois fusionné
 
 
 @dataclass
@@ -81,6 +83,7 @@ class Bilan:
     intervalles: List[Optional[Tuple[int, int]]]
     complet: bool                                  # False si l'analyse a été annulée
     avertissements: List[str]
+    agregat: Optional[Agregat] = None              # statistiques de tous les fichiers fusionnés (analyse avec `stats`)
 
 
 # ---------------------------------------------------------------- préparation
@@ -152,7 +155,8 @@ def _intervalle(suites: Sequence[Suite], memoire: Sequence[Evenement]) -> Option
 def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicats, capacite: int,
                     garder_max: int, session: DossierSession, arret: Optional[Callable[[], bool]],
                     rapport: Optional[Callable[[Statistiques], None]],
-                    recherche: Optional[Recherche] = None, filtre: Optional[FiltreMulti] = None) -> ResultatFichier:
+                    recherche: Optional[Recherche] = None, filtre: Optional[FiltreMulti] = None,
+                    calcul_stats: Optional[CalculStats] = None) -> ResultatFichier:
     """Lit un fichier, trie ses événements ; utilisé tel quel par le mode séquentiel et par les processus.
 
     Avec `recherche`, seuls les événements de la recherche sont produits (ni fenêtres ni séquences) ;
@@ -161,6 +165,7 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
     """
     trieur = TrieurFichier(capacite, session, index)
     stats = Statistiques(chemin)
+    agregat = calcul_stats.nouvel_agregat() if calcul_stats is not None else None
     limiteur = None  # type: Optional[Limiteur]
     if recherche is not None and recherche.demande.limite is not None and recherche.demande.limite <= capacite:
         limiteur = Limiteur(recherche.demande.limite)   # plus anciens seulement : ni tri ni disque
@@ -168,7 +173,9 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
         resultat = analyser_fichier(chemin, profil, fichier=index,
                                     sortie=limiteur.ajouter if limiteur is not None else trieur.ajouter,
                                     predicats=predicats, arret=arret, progression=rapport, stats=stats,
-                                    collecte=recherche.etape if recherche is not None else None,
+                                    collecte=(recherche.etape if recherche is not None else
+                                              calcul_stats.collecte(agregat) if calcul_stats is not None and agregat is not None
+                                              else None),
                                     multi=recherche is None, filtre=filtre)
         if limiteur is not None:
             for evenement in limiteur.gardes():
@@ -180,7 +187,8 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
         trieur.abandonner()
         raise
     suites, memoire = trieur.terminer(garder_max)
-    return ResultatFichier(index, stats, resultat.complet, suites, memoire, _intervalle(suites, memoire))
+    return ResultatFichier(index, stats, resultat.complet, suites, memoire, _intervalle(suites, memoire),
+                           agregat=agregat)
 
 
 def _taille(chemin: str) -> int:
@@ -217,7 +225,8 @@ class Analyse:
     def __init__(self, chemins: Sequence[str], texte_profil: str, source_profil: str,
                  reglages: Reglages = Reglages(), *, arret: Optional[Callable[[], bool]] = None,
                  progression: Optional[Callable[[Progression], None]] = None,
-                 recherche: Optional[DemandeRecherche] = None, filtre: Optional[FiltreMulti] = None) -> None:
+                 recherche: Optional[DemandeRecherche] = None, filtre: Optional[FiltreMulti] = None,
+                 stats: Optional[DemandeStats] = None) -> None:
         self.reglages = reglages
         self._texte_profil, self._source_profil = texte_profil, source_profil
         self.profil = charger_profil_texte(texte_profil, source_profil)   # ErreurConfig si invalide
@@ -226,8 +235,15 @@ class Analyse:
             raise ErreurTri("dossier temporaire introuvable : %s" % reglages.dossier)
         self.session = DossierSession(reglages.dossier)
         self.predicats = compiler_profil(self.profil)
+        if recherche is not None and stats is not None:
+            raise ValueError("une analyse porte une recherche ou des statistiques, pas les deux")
         self.demande = recherche
+        self.demande_stats = stats
+        self.calcul_stats = CalculStats(self.profil, stats) if stats is not None else None   # ErreurConfig
+        if stats is not None and filtre is None:
+            filtre = FiltreMulti(frozenset())   # des statistiques seules n'ont besoin d'aucun événement
         self.filtre = filtre
+        self._fusion = self.calcul_stats.nouvel_agregat() if self.calcul_stats is not None else None
         self.recherche = Recherche(self.profil, recherche) if recherche is not None else None   # ErreurConfig
         self.octets_evenement = OCTETS_PAR_EVENEMENT + (
             OCTETS_PAR_CHAMP * len(self.recherche.champs) if self.recherche is not None else 0)
@@ -267,8 +283,17 @@ class Analyse:
         self._lu = True
         self.complet = all(r.complet for r in resultats) and len(resultats) == len(self.fichiers)
         total, elements = agreger([r.stats for r in resultats], self.profil.unmatched_limit)
+        for r in resultats:   # filet : fusion dans l'ordre des numéros de fichier (déjà faite au fil de l'eau)
+            self.absorber(r)
         return Bilan(self.fichiers, [r.stats for r in resultats], total, elements, total.evenements,
-                     [r.intervalle for r in resultats], self.complet, list(self.avertissements))
+                     [r.intervalle for r in resultats], self.complet, list(self.avertissements), self._fusion)
+
+    def absorber(self, resultat: ResultatFichier) -> None:
+        """Fusionne l'agrégat d'un fichier (dans l'ordre des numéros) puis le libère : le parent ne
+        garde jamais les agrégats de tous les fichiers à la fois."""
+        if resultat.agregat is not None and self._fusion is not None:
+            self._fusion.fusionner(resultat.agregat)
+            resultat.agregat = None
 
     def _lire_sequentiel(self) -> List[ResultatFichier]:
         capacite = capacite_tampon(self.reglages.memoire, 1, self.octets_evenement)
@@ -280,7 +305,9 @@ class Analyse:
                 break
             rapport = self._rapport_sequentiel(index, resultats, octets_total) if self._progression else None
             resultat = traiter_fichier(index, chemin, self.profil, self.predicats, capacite, restant,
-                                       self.session, self._arret, rapport, self.recherche, self.filtre)
+                                       self.session, self._arret, rapport, self.recherche, self.filtre,
+                                       self.calcul_stats)
+            self.absorber(resultat)
             resultats.append(resultat)
             restant -= len(resultat.memoire)
             if resultat.erreur is not None or not resultat.complet:
