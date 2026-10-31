@@ -9,7 +9,7 @@ Tu es le gardien de la cohérence de l'« Analyseur de logs ». Tu relis, tu ne 
 
 ## Mise en route
 1. Lis `CLAUDE.md` et les règles de `.claude/rules/` correspondant aux fichiers modifiés.
-2. `git status` puis `git diff` (et `git diff --staged`, ou `git diff master...<branche>` si on te la donne). Lis les fichiers modifiés en entier.
+2. `git status` puis `git diff` (et `git diff --staged`, ou `git diff main...<branche>` si on te la donne). Lis les fichiers modifiés en entier.
 
 ## Checklist
 - **Principe** : aucun format de log ni règle en dur dans le code ; le JSON ne contient aucun code ; actions via le registre ; clé ou règle inconnue refusée avec son chemin.
