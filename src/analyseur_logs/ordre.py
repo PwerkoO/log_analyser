@@ -27,9 +27,11 @@ from analyseur_logs.config import Profil, charger_profil_texte
 from analyseur_logs.matchers import Predicats, compiler_profil
 from analyseur_logs.moteur import Evenement, analyser_fichier
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
+from analyseur_logs.recherche import DemandeRecherche, Recherche, Trouvaille
 from analyseur_logs.suites import DossierSession, ErreurTri, Suite, TrieurFichier, fusionner
 
 OCTETS_PAR_EVENEMENT = 250   # estimation en mémoire d'un événement (à confirmer par mesure)
+OCTETS_PAR_CHAMP = 100       # en plus, par champ affiché d'une recherche (valeurs de l'événement)
 MARGE_MEMOIRE = 1.25
 FACTEUR_PIC = 2             # pic du tri ≈ tampon + événements en retard (< tampon) : le tampon vaut la moitié du budget
 CAPACITE_MIN = 10000
@@ -147,13 +149,19 @@ def _intervalle(suites: Sequence[Suite], memoire: Sequence[Evenement]) -> Option
 
 def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicats, capacite: int,
                     garder_max: int, session: DossierSession, arret: Optional[Callable[[], bool]],
-                    rapport: Optional[Callable[[Statistiques], None]]) -> ResultatFichier:
-    """Lit un fichier, trie ses événements ; utilisé tel quel par le mode séquentiel et par les processus."""
+                    rapport: Optional[Callable[[Statistiques], None]],
+                    recherche: Optional[Recherche] = None) -> ResultatFichier:
+    """Lit un fichier, trie ses événements ; utilisé tel quel par le mode séquentiel et par les processus.
+
+    Avec `recherche`, seuls les événements de la recherche sont produits (ni fenêtres ni séquences).
+    """
     trieur = TrieurFichier(capacite, session, index)
     stats = Statistiques(chemin)
     try:
         resultat = analyser_fichier(chemin, profil, fichier=index, sortie=trieur.ajouter, predicats=predicats,
-                                    arret=arret, progression=rapport, stats=stats)
+                                    arret=arret, progression=rapport, stats=stats,
+                                    collecte=recherche.etape if recherche is not None else None,
+                                    multi=recherche is None)
     except (ErreurLecture, ArretStrict) as erreur:
         trieur.abandonner()
         return ResultatFichier(index, stats, False, erreur=erreur)
@@ -172,11 +180,12 @@ def _taille(chemin: str) -> int:
         return 0
 
 
-def capacite_tampon(memoire: int, processus: int) -> int:
+def capacite_tampon(memoire: int, processus: int, octets_evenement: int = OCTETS_PAR_EVENEMENT) -> int:
     """Événements du tampon de tri d'un fichier pour un budget de `memoire` octets partagé entre
     `processus` processus : le tampon et les événements en retard (moins d'un tampon) tiennent
-    ensemble dans le budget."""
-    return max(CAPACITE_MIN, int(memoire / (max(processus, 1) * OCTETS_PAR_EVENEMENT * MARGE_MEMOIRE * FACTEUR_PIC)))
+    ensemble dans le budget. `octets_evenement` : taille estimée d'un événement (plus grande pour une
+    recherche, dont l'événement porte les valeurs affichées)."""
+    return max(CAPACITE_MIN, int(memoire / (max(processus, 1) * octets_evenement * MARGE_MEMOIRE * FACTEUR_PIC)))
 
 
 def processus_effectifs(demandes: int, nb_fichiers: int) -> int:
@@ -196,7 +205,8 @@ class Analyse:
 
     def __init__(self, chemins: Sequence[str], texte_profil: str, source_profil: str,
                  reglages: Reglages = Reglages(), *, arret: Optional[Callable[[], bool]] = None,
-                 progression: Optional[Callable[[Progression], None]] = None) -> None:
+                 progression: Optional[Callable[[Progression], None]] = None,
+                 recherche: Optional[DemandeRecherche] = None) -> None:
         self.reglages = reglages
         self._texte_profil, self._source_profil = texte_profil, source_profil
         self.profil = charger_profil_texte(texte_profil, source_profil)   # ErreurConfig si invalide
@@ -205,6 +215,10 @@ class Analyse:
             raise ErreurTri("dossier temporaire introuvable : %s" % reglages.dossier)
         self.session = DossierSession(reglages.dossier)
         self.predicats = compiler_profil(self.profil)
+        self.demande = recherche
+        self.recherche = Recherche(self.profil, recherche) if recherche is not None else None   # ErreurConfig
+        self.octets_evenement = OCTETS_PAR_EVENEMENT + (
+            OCTETS_PAR_CHAMP * len(self.recherche.champs) if self.recherche is not None else 0)
         self._arret = arret
         self._progression = progression
         self.resultats = []  # type: List[ResultatFichier]
@@ -245,7 +259,7 @@ class Analyse:
                      [r.intervalle for r in resultats], self.complet, list(self.avertissements))
 
     def _lire_sequentiel(self) -> List[ResultatFichier]:
-        capacite = capacite_tampon(self.reglages.memoire, 1)
+        capacite = capacite_tampon(self.reglages.memoire, 1, self.octets_evenement)
         restant = capacite // 4   # événements que les fichiers peuvent garder en mémoire sans écrire sur disque
         resultats = []  # type: List[ResultatFichier]
         octets_total = sum(_taille(f) for f in self.fichiers)
@@ -254,7 +268,7 @@ class Analyse:
                 break
             rapport = self._rapport_sequentiel(index, resultats, octets_total) if self._progression else None
             resultat = traiter_fichier(index, chemin, self.profil, self.predicats, capacite, restant,
-                                       self.session, self._arret, rapport)
+                                       self.session, self._arret, rapport, self.recherche)
             resultats.append(resultat)
             restant -= len(resultat.memoire)
             if resultat.erreur is not None or not resultat.complet:
@@ -272,6 +286,14 @@ class Analyse:
         return rapport
 
     # -- phase 2
+
+    def trouvailles(self) -> Iterator[Trouvaille]:
+        """Résultats de la recherche, triés par date puis fichier puis ligne (paresseux, une seule fois)."""
+        if self.recherche is None:
+            raise RuntimeError("trouvailles() exige une analyse créée avec une recherche")
+        decoder = self.recherche.decoder
+        for evenement in self.evenements():
+            yield decoder(evenement)
 
     def evenements(self) -> Iterator[Evenement]:
         """Flux des événements triés par `(t, fichier, lineno, regle)` (paresseux).

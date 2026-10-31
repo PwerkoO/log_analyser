@@ -20,25 +20,27 @@ import queue
 import signal
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from analyseur_logs.matchers import compiler_profil
 from analyseur_logs.config import charger_profil_texte
 from analyseur_logs.ordre import (GARDER_MAX_PARALLELE, Analyse, Progression, ResultatFichier,
                                   capacite_tampon, traiter_fichier)
 from analyseur_logs.parser import Statistiques
+from analyseur_logs.recherche import DemandeRecherche, Recherche
 from analyseur_logs.suites import DossierSession, ErreurTri
 
 _ETAT = {}  # type: Dict[str, Any]   # état d'un processus fils, rempli par _initialiser
 
 
 def _initialiser(texte: str, source: str, evt_arret: Any, file_prog: Any, echec: Any, capacite: int,
-                 dossier: str) -> None:
+                 dossier: str, demande: Optional[DemandeRecherche] = None) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # le parent décide de l'arrêt et nettoie
     file_prog.cancel_join_thread()  # la progression est à perte : ne jamais bloquer la sortie du processus
     profil = charger_profil_texte(texte, source)
     _ETAT.update(profil=profil, predicats=compiler_profil(profil), evt_arret=evt_arret, file_prog=file_prog,
-                 echec=echec, capacite=capacite, session=DossierSession.existante(dossier))
+                 echec=echec, capacite=capacite, session=DossierSession.existante(dossier),
+                 recherche=Recherche(profil, demande) if demande is not None else None)
 
 
 def _travail(index: int, chemin: str) -> ResultatFichier:
@@ -54,7 +56,7 @@ def _travail(index: int, chemin: str) -> ResultatFichier:
             pass
 
     resultat = traiter_fichier(index, chemin, _ETAT["profil"], _ETAT["predicats"], _ETAT["capacite"],
-                               GARDER_MAX_PARALLELE, _ETAT["session"], arret, rapport)
+                               GARDER_MAX_PARALLELE, _ETAT["session"], arret, rapport, _ETAT["recherche"])
     if resultat.erreur is not None:
         with echec.get_lock():
             if index < echec.value:
@@ -94,12 +96,12 @@ def executer(analyse: Analyse, processus: int) -> List[ResultatFichier]:
     except (ImportError, OSError) as e:
         analyse.avertissements.append("traitement parallèle indisponible (%s) : lecture séquentielle" % e)
         return analyse._lire_sequentiel()
-    capacite = capacite_tampon(analyse.reglages.memoire, processus)
+    capacite = capacite_tampon(analyse.reglages.memoire, processus, analyse.octets_evenement)
     dossier = analyse.session.preparer()
     etat = {}  # type: Dict[int, Tuple[int, int, int, int]]
     pool = ProcessPoolExecutor(max_workers=processus, mp_context=ctx, initializer=_initialiser,
                                initargs=(analyse._texte_profil, analyse._source_profil, evt_arret, file_prog,
-                                         echec, capacite, dossier))
+                                         echec, capacite, dossier, analyse.demande))
     try:
         futures = [pool.submit(_travail, i, chemin) for i, chemin in enumerate(fichiers)]
         en_attente = set(futures)

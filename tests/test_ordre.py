@@ -14,6 +14,7 @@ from analyseur_logs.moteur import analyser_fichier, microsecondes
 from analyseur_logs.ordre import (Analyse, Progression, Reglages, agreger, capacite_tampon,
                                   preparer_fichiers, processus_effectifs, traiter_fichier)
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
+from analyseur_logs.recherche import DemandeRecherche, Recherche
 from analyseur_logs.suites import DossierSession, ErreurTri
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -504,6 +505,88 @@ class TestFluxUneFois(Base):
             with self.assertRaises(RuntimeError):
                 a.lire()
             self.assertEqual(list(a.evenements()), attendu)
+
+
+class TestRecherche(Base):
+    def trois(self) -> List[str]:
+        return [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
+                self.copie("c.log", "simple.log")]
+
+    def reference_recherche(self, chemins: List[str], demande: DemandeRecherche) -> List[Any]:
+        profil = charger_profil_texte(self.texte, "exemple")
+        recherche = Recherche(profil, demande)
+        tous = []  # type: List[Any]
+        for i, chemin in enumerate(sorted(os.path.abspath(c) for c in chemins)):
+            analyser_fichier(chemin, profil, fichier=i, sortie=tous.append, collecte=recherche.etape, multi=False)
+        return [recherche.decoder(e) for e in sorted(tous, key=lambda e: e[:4])]
+
+    def trouver(self, chemins: List[str], demande: DemandeRecherche, reglages: Reglages = SEQ) -> Tuple[List[Any], Any]:
+        with self.analyse(chemins, reglages, recherche=demande) as a:
+            bilan = a.lire()
+            return list(a.trouvailles()), bilan
+
+    def test_ordre_global_sur_plusieurs_fichiers(self) -> None:
+        chemins = self.trois()
+        demande = DemandeRecherche(champs=("level", "host"))
+        trouvees, bilan = self.trouver(chemins, demande)
+        self.assertEqual(trouvees, self.reference_recherche(chemins, demande))
+        self.assertEqual(len(trouvees), bilan.evenements)
+        ordre_attendu = sorted(trouvees, key=lambda t: (t.t, t.fichier, t.lineno))
+        self.assertEqual(trouvees, ordre_attendu)
+        self.assertGreater(len({t.fichier for t in trouvees}), 1)
+
+    def test_uniquement_les_evenements_de_la_recherche(self) -> None:
+        chemins = self.trois()
+        with self.analyse(chemins, recherche=DemandeRecherche()) as a:
+            a.lire()
+            regles = {e[3] for e in a.evenements()}
+        self.assertEqual(regles, {len(a.profil.rules)})
+
+    def test_debordement_sur_disque_meme_resultat(self) -> None:
+        chemins = self.trois()
+        demande = DemandeRecherche(champs=("host",))
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            with self.analyse(chemins, Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier),
+                              recherche=demande) as a:
+                a.lire()
+                self.assertTrue(a.session.cree)
+                trouvees = list(a.trouvailles())
+        self.assertEqual(trouvees, self.reference_recherche(chemins, demande))
+        self.assertEqual(os.listdir(dossier), [])
+
+    def test_sans_date_cumule_dans_le_bilan(self) -> None:
+        chemins = [self.copie("a.log", "dates_invalides.log"), self.copie("b.log", "dates_invalides.log")]
+        trouvees, bilan = self.trouver(chemins, DemandeRecherche(match={"regex": "ERROR"}))
+        self.assertEqual(bilan.total.sans_date, 10)
+        self.assertEqual(len(trouvees), 2)
+
+    def test_fichiers_vides(self) -> None:
+        trouvees, bilan = self.trouver([self.copie("a.log", "vide.log")], DemandeRecherche())
+        self.assertEqual((trouvees, bilan.evenements), ([], 0))
+
+    def test_critere_invalide_leve_a_la_creation(self) -> None:
+        with self.assertRaises(ErreurConfig):
+            self.analyse(self.trois(), recherche=DemandeRecherche(match={"regex": "("}))
+
+    def test_trouvailles_exige_une_recherche(self) -> None:
+        with self.analyse(self.trois()) as a:
+            a.lire()
+            with self.assertRaises(RuntimeError):
+                list(a.trouvailles())
+
+    def test_taille_d_evenement_selon_les_champs(self) -> None:
+        sans = self.analyse(self.trois())
+        trois = self.analyse(self.trois(), recherche=DemandeRecherche(champs=("level", "host", "message")))
+        self.addCleanup(sans.session.fermer)
+        self.addCleanup(trois.session.fermer)
+        self.assertEqual(sans.octets_evenement, ordre.OCTETS_PAR_EVENEMENT)
+        self.assertEqual(trois.octets_evenement, ordre.OCTETS_PAR_EVENEMENT + 3 * ordre.OCTETS_PAR_CHAMP)
+
+    def test_capacite_diminue_avec_la_taille(self) -> None:
+        gros = 10 ** 9
+        self.assertLess(capacite_tampon(gros, 1, 600), capacite_tampon(gros, 1))
 
 
 class TestMemoireBornee(Base):

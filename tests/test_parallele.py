@@ -15,6 +15,7 @@ from analyseur_logs import parallele
 from analyseur_logs.config import lire_texte_profil
 from analyseur_logs.ordre import Analyse, Reglages
 from analyseur_logs.parser import ArretStrict
+from analyseur_logs.recherche import DemandeRecherche
 from analyseur_logs.suites import ErreurTri
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -81,6 +82,22 @@ class TestParallele(unittest.TestCase):
         self.assertEqual(bilan_p.total, bilan_s.total)
         self.assertEqual(bilan_p.intervalles, bilan_s.intervalles)
         self.assertEqual(bilan_p.elements, bilan_s.elements)
+
+    def test_recherche_identique_au_mode_sequentiel(self) -> None:
+        chemins = self.trois()
+        demande = DemandeRecherche(match={"field": "level", "equals": "ERROR"}, champs=("level", "host", "date"))
+        resultats = []  # type: List[Any]
+        for processus in (1, 2):
+            dossier = tempfile.mkdtemp(dir=self.tmp.name)
+            self.addCleanup(shutil.rmtree, dossier, True)
+            with Analyse(chemins, self.texte, "exemple", Reglages(processus=processus, dossier=dossier),
+                         recherche=demande) as a:
+                bilan = a.lire()
+                resultats.append((list(a.trouvailles()), bilan.total))
+        (flux_s, total_s), (flux_p, total_p) = resultats
+        self.assertTrue(flux_s)
+        self.assertEqual(flux_p, flux_s)
+        self.assertEqual(total_p, total_s)
 
     def test_memoire_minimale_meme_resultat(self) -> None:
         # capacite_tampon a un minimum : rien ne déborde, mais le résultat doit être le même
