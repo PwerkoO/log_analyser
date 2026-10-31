@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "name": "exemple-fictif",
+  "start_line": "^(?P<date>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}) \\[(?P<level>\\w+)\\] (?P<host>[\\w.-]+) (?P<message>.*)$",
+  "encoding": "utf-8",
+  "fields": {"date": {"type": "date"}},
+  "timestamp_field": "date",
+  "date_format": "%Y-%m-%d %H:%M:%S",
+  "level_field": "level",
+  "levels": ["DEBUG", "INFO", "WARN", "ERROR"],
+  "unmatched": "liste",
+  "unmatched_limit": 100,
+  "max_entry_lines": 200,
+  "rules": [
+    {
+      "name": "extraire-requete",
+      "match": {"any": [
+        {"field": "message", "starts_with": "REQ "},
+        {"field": "message", "starts_with": "RESP "}
+      ]},
+      "action": "extract",
+      "fields": {
+        "req_id": {"source": "message", "regex": "id=(?P<v>\\w+)", "type": "str"}
+      }
+    },
+    {
+      "name": "extraire-mesures",
+      "match": {"field": "message", "regex": "\\b(duree|cpu|code)="},
+      "action": "extract",
+      "fields": {
+        "duree": {"source": "message", "regex": "duree=(?P<v>\\S+?)ms\\b", "type": "duration", "unit": "ms"},
+        "cpu": {"source": "message", "regex": "cpu=(?P<v>\\S+)", "type": "float", "decimal": ","},
+        "code": {"source": "message", "regex": "code=(?P<v>\\S+)", "type": "int"}
+      }
+    },
+    {
+      "name": "erreur-lente",
+      "match": {"all": [
+        {"field": "level", "equals": "ERROR"},
+        {"field": "duree", "gte": "500ms"},
+        {"not": {"field": "message", "regex": "timeout", "ignore_case": true}}
+      ]}
+    },
+    {
+      "name": "rafale-erreurs",
+      "kind": "window",
+      "match": {"field": "level", "equals": "ERROR"},
+      "count": 5,
+      "within": "1min",
+      "group_by": ["host"],
+      "max_groups": 100
+    },
+    {
+      "name": "requete-sans-reponse",
+      "kind": "sequence",
+      "mode": "missing",
+      "first": {"field": "message", "starts_with": "REQ "},
+      "then": {"field": "message", "starts_with": "RESP "},
+      "correlate": ["req_id"],
+      "within": "30s",
+      "max_pending": 100
+    },
+    {
+      "name": "requete-repondue",
+      "kind": "sequence",
+      "mode": "followed_by",
+      "first": {"field": "message", "starts_with": "REQ "},
+      "then": {"field": "message", "starts_with": "RESP "},
+      "correlate": ["req_id"],
+      "within": "30s",
+      "max_pending": 100
+    }
+  ]
+}
