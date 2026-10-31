@@ -36,6 +36,7 @@ from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_milli
 from analyseur_logs.rendu_html import page_html
 from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import construire_synthese
+from analyseur_logs.signaux import ArretSignal, arret_sur_signal
 from analyseur_logs.suites import ErreurTri
 
 CODE_OK = 0
@@ -711,7 +712,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             [a + (" (%s)" % suggestion(a, options).strip() if a.startswith("-") and suggestion(a, options) else "")
              for a in inconnus]))
     try:
-        return args.fonction(args)
+        with arret_sur_signal():
+            return args.fonction(args)
+    except ArretSignal as arret:   # les `with` et `finally` ont déjà supprimé les fichiers temporaires
+        _ecrire_erreur("analyse interrompue (%s) ; fichiers temporaires nettoyés" % arret.nom)
+        return arret.code
     except Exception as erreur:   # filet : jamais de trace brute pour l'utilisateur (sauf --debug)
         return _erreur_interne(erreur, bool(getattr(args, "debug", False)))
 

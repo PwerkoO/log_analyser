@@ -41,7 +41,8 @@ Le détail d'une commande, ses options et d'autres exemples :   analyseur-logs C
   - Dates : AAAA-MM-JJ ou « AAAA-MM-JJ HH:MM[:SS] », heure du log, sans fuseau horaire.
   - Codes de sortie : 0 succès ; 1 détections (anomalies --fail-on-detection) ; 2 profil ou option invalide ;
     3 arrêt en mode strict (ligne non reconnue) ; 4 fichier illisible ou disque ;
-    70 erreur interne (relancer avec --debug) ; 130 Ctrl+C.
+    70 erreur interne (relancer avec --debug) ;
+    130 Ctrl+C ; 129 et 143 arrêt par un signal (fermeture du terminal, kill) : le nettoyage est fait.
   - Rien à installer : ./analyseur-logs depuis le dossier du projet, ou PYTHONPATH=src python3 -m analyseur_logs."""
 
 AIDE_COMMANDES = {
