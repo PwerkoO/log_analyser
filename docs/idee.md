@@ -1,6 +1,6 @@
 # Analyseur de logs
 
-**Statut :** 💡 idée
+**Statut :** 🔍 en étude
 **Date :** 2026-10-28
 
 ## L'idée
@@ -65,4 +65,4 @@ Lire à la main des logs de plusieurs Go est impossible. Un outil sans installat
 - Suivi en direct (`tail -f`) : hors périmètre pour l'instant.
 
 ## Prochaine étape
-Fixer la grammaire du JSON (matchers, extraction de champs, fenêtres, séquences) sur papier, avec un jeu de logs fictifs écrits pour les tests, puis passer le statut à 🔍.
+Grammaire fixée (`docs/grammaire.md`) et fixtures écrites (`tests/fixtures/`, `profiles/exemple.json`). Étape suivante : le cœur, en commençant par `config` (chargement et validation du JSON avec erreurs à chemin).

@@ -9,12 +9,12 @@ Référence de ce que le JSON a le droit de contenir. Le code n'en suppose rien 
 | `version` | entier | oui | — | Version de la grammaire (`1`). |
 | `name` | texte non vide | oui | — | Nom du profil. |
 | `start_line` | regex à groupes nommés | oui | — | Testée en début de ligne (`re.match`) : marque le début d'une entrée. |
-| `encoding` | texte | non | `"utf-8"` | Encodage du fichier de log (ex. `"cp1252"`). Octets invalides remplacés (`errors="replace"`). |
-| `fields` | objet `nom -> définition de type` | non | groupes en texte | Type des groupes de `start_line` (§3). |
+| `encoding` | texte | non | `"utf-8"` | Encodage du fichier de log (ex. `"cp1252"`). Octets invalides remplacés (`errors="replace"`). Avec `utf-8`, un BOM en tête du log est retiré ; le profil JSON est lu en `utf-8-sig`. |
+| `fields` | objet `nom -> définition de type` | non | groupes en texte | Type des groupes de `start_line` (§3) ; chaque clé doit être un groupe nommé de `start_line`. |
 | `timestamp_field` | nom de champ | non | `"date"` s'il existe | Horodatage des fenêtres et séquences. Doit être de type `date`. |
 | `date_format` | format `strptime` | non | — | Format par défaut des champs `date` sans `format`. Pas de `%z` en v1. |
 | `level_field` | nom de champ | non | `"level"` s'il existe | Champ qui porte le niveau. |
-| `levels` | liste de textes, non vide, sans doublon | non | — | Niveaux admis. |
+| `levels` | liste de textes, non vide, sans doublon | non | — | Niveaux admis (comparaison sensible à la casse : `error` n'est pas `ERROR`). |
 | `unmatched` | `"strict"` \| `"liste"` \| `"ignore"` | non | `"liste"` | Traitement des éléments non reconnus (§6). |
 | `unmatched_limit` | entier ≥ 1 | non | `1000` | Éléments gardés en mode `liste`. |
 | `max_entry_lines` | entier ≥ 1 | non | `1000` | Plafond de lignes d'une entrée multi-lignes ; au-delà, troncature (`_truncated`). Borne la mémoire. |
@@ -22,7 +22,7 @@ Référence de ce que le JSON a le droit de contenir. Le code n'en suppose rien 
 
 Règles générales :
 - Toute clé inconnue est refusée, à tous les niveaux. Une clé en double dans le JSON est refusée (`object_pairs_hook`).
-- Les fins de ligne `\n` et `\r` sont retirées avant tout test.
+- Lecture avec `newline="\n"` : seul `\n` coupe les lignes (numéros de ligne identiques à `grep -n`). Après la coupure, un `\r` final est retiré (CRLF) ; un `\r` interne est conservé. Une dernière ligne sans `\n` est une ligne normale.
 - Un groupe nommé de `start_line` ne commence pas par `_` : ce préfixe est réservé aux pseudo-champs `_raw` (texte complet de l'entrée, lignes jointes par `\n`), `_line` (première ligne) et `_lineno` (numéro de la première ligne).
 - Une ligne qui ne correspond pas à `start_line` est la suite de l'entrée précédente.
 
@@ -44,7 +44,7 @@ Une feuille a un seul opérateur, plus `field` (sinon la cible est `_raw`) et `i
 | `in` | liste non vide de scalaires | Appartenance. |
 | `exists` | booléen | Champ présent et non `null`. |
 
-Un champ absent ou `null` donne `false` pour la feuille (et `true` sous un `not`). Au chargement, un littéral de type incohérent avec le champ est refusé. Pas de `not_equals` (écrire `not` + `equals`). Pas de comparaison de dates dans les matchers en v1 (filtrage par période via `--from` / `--to` de la CLI).
+Un champ absent ou `null` donne `false` pour la feuille (et `true` sous un `not`). Au chargement, un littéral de type incohérent avec le champ est refusé. `ignore_case` est refusé sur un champ ou un littéral non texte. Pas de `not_equals` (écrire `not` + `equals`). Pas de comparaison de dates dans les matchers en v1 (filtrage par période via `--from` / `--to` de la CLI).
 
 ## 3. Champs typés et action `extract`
 
@@ -53,7 +53,7 @@ Définition de type : `{"type": "str"|"int"|"float"|"date"|"duration", …}`.
 - `duration` : option `unit` (`ms`, `s`, `min`, `h` ; défaut `s`) ; stockée en secondes.
 - `float` : option `decimal` (`"."` par défaut, ou `","`).
 
-Action `extract` (seule action de la v1), dans une règle d'entrée :
+Une règle d'entrée a un `match` et une `action` **facultative** : sans `action`, elle sélectionne et compte les entrées (détection simple, ex. `erreur-lente`). Action `extract` (seule action de la v1) :
 
 ```json
 "action": "extract",
@@ -61,6 +61,7 @@ Action `extract` (seule action de la v1), dans une règle d'entrée :
 ```
 
 - `source` : champ lu (défaut `_raw`). `regex` : un groupe nommé `v`, ou un seul groupe, sinon erreur au chargement. Pas de correspondance : le champ est absent.
+- `float` avec `decimal` `","` : `0,5` est valide, `1.5` est invalide (la déclaration est stricte).
 - Valeur trouvée mais invalide : le champ vaut `null` et le compteur `invalides[champ]` augmente. L'entrée n'est jamais rejetée à cause d'un champ extrait.
 - Les champs extraits sont visibles des règles suivantes. Redéfinir un champ de `start_line`, ou extraire un même nom avec deux types, est refusé.
 
@@ -77,6 +78,7 @@ Action `extract` (seule action de la v1), dans une règle d'entrée :
 - Base de temps : `timestamp_field`, jamais l'horloge système. Entrée sans horodatage valide : ignorée par la fenêtre et comptée.
 - État : une `deque(maxlen=count)` d'horodatages par groupe, purgée des valeurs plus vieilles que `t - within`. Détection quand `len == count` ; la deque est ensuite vidée (pas de recouvrement).
 - Au plus `max_groups` groupes (défaut 10000) ; le groupe inactif le plus ancien est évincé (évictions comptées).
+- Bornes incluses : avec `within` de 60 s, deux entrées à exactement 60 s d'écart restent dans la même fenêtre (purge des valeurs strictement plus vieilles que `t - within`).
 - Horodatages qui reculent : tolérés (pas de purge en arrière), comptés dans « désordre ».
 
 ## 5. Séquences
@@ -89,15 +91,15 @@ Action `extract` (seule action de la v1), dans une règle d'entrée :
 ```
 
 - `mode` : `"followed_by"` (détection quand B suit A dans le délai) ou `"missing"` (détection quand le délai expire sans B).
-- `correlate` : champs communs à A et B (peut être vide). B solde le plus ancien A de même clé (FIFO). Une entrée est testée comme B, puis comme A.
+- `correlate` : champs communs à A et B (peut être vide). B solde le plus ancien A de même clé (FIFO). À chaque entrée, on purge d'abord les A expirés, puis l'entrée est testée comme B, puis comme A. Borne incluse : un B à exactement `within` après A solde A. Une entrée dont un champ de `correlate` est absent ou `null` n'est ni A ni B et est comptée à part (`sans_cle`).
 - État : files FIFO par clé et file globale triée par échéance ; purge à chaque entrée horodatée. Plafond `max_pending` (défaut 10000) : le plus ancien A est retiré et signalé « débordement ».
-- Fin de fichier : les A encore dans leur délai sont signalés **« incomplet »**, à part des vrais manques.
+- Fin de fichier : en mode `missing`, les A encore dans leur délai sont signalés **« incomplet »**, à part des vrais manques. En mode `followed_by`, un A sans suite n'est pas une anomalie et n'est pas signalé.
 - Chaînes A→B→C : hors v1.
 
 ## 6. Éléments non reconnus (`unmatched`)
 
 Est non reconnu :
-- une ligne orpheline avant la première entrée ;
+- une ligne orpheline avant la première entrée (y compris une ligne vide ou blanche : en mode `strict`, un fichier qui commence par une ligne vide s'arrête) ;
 - une entrée dont le `timestamp_field` est invalide ;
 - une entrée dont le niveau n'est pas dans `levels`.
 
@@ -126,16 +128,18 @@ Format : `profil.json: <chemin> : <message>`. Toutes les erreurs sont collectée
 
 | Chemin | Cas |
 |---|---|
-| `(fichier)` | Introuvable, JSON mal formé (ligne et colonne), racine non objet. |
+| `(fichier)` | Introuvable, JSON mal formé (ligne et colonne), racine non objet, clé en double. |
 | `version`, `name`, `start_line`, `rules` | Absent ou mauvais type ; `version` différente de 1. |
 | `start_line` | Regex invalide, aucun groupe nommé, groupe préfixé `_`. |
-| `fields.<nom>.type` / `.format` | Type inconnu ; format `strptime` invalide. |
-| `timestamp_field` | Champ inexistant ou non `date`. |
+| `fields.<nom>`, `.type`, `.format` | Clé qui n'est pas un groupe de `start_line` ; type inconnu ; format `strptime` invalide. |
+| `date_format` | Format `strptime` invalide ou contenant `%z` (fuseaux hors v1). |
+| `timestamp_field`, `level_field` | Champ inexistant ; `timestamp_field` non `date`. |
+| `unmatched_limit`, `max_entry_lines` | Entier < 1. |
 | `levels` | Vide ou doublons. |
 | `unmatched`, `encoding` | Valeur hors liste ; encodage inconnu. |
 | `rules[i].name` | Absent ou en double. |
 | `rules[i].kind` / `.action` | Inconnu ; action sur une fenêtre ou une séquence. |
-| `rules[i].match…` | Nœud vide, deux opérateurs, opérateur inconnu, liste vide, regex invalide, littéral incohérent, champ jamais défini. |
+| `rules[i].match…` | Nœud vide, deux opérateurs, opérateur inconnu (chemin `rules[i].match.<opérateur>`), liste vide, `not` avec une liste, regex invalide, littéral incohérent, `ignore_case` sur du non-texte, champ jamais défini. |
 | `rules[i].fields.<nom>…` | Regex invalide ou mauvais nombre de groupes, unité inconnue, conflit de champ ou de type. |
 | `rules[i].within` / `.count` | Durée mal formée ou nulle ; `count` < 2 ou non entier (booléens refusés). |
 | `rules[i].group_by[j]`, `.correlate[j]` | Champ inconnu. |
@@ -148,4 +152,4 @@ Lecture ligne par ligne (générateur), une seule entrée en cours (≤ `max_ent
 
 ## 10. Exemple complet
 
-Voir `profiles/exemple.json` (à venir, étape suivante).
+Voir `profiles/exemple.json`. Les logs fictifs et profils de test qui l'illustrent sont dans `tests/fixtures/` (voir son `README.md` et `attentes.json`).
