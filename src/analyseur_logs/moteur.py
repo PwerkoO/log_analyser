@@ -37,6 +37,7 @@ CADENCE_ARRET = 0x1000  # `arret` et `progression` sont consultés toutes les 40
 _EPOCH = datetime.datetime(1970, 1, 1)
 _UNE_MICROSECONDE = datetime.timedelta(microseconds=1)
 _VIDE = ()  # type: Tuple[Any, ...]
+Collecte = Callable[[Statistiques, Sortie, int, Callable[[Entree], int]], Callable[[Entree], bool]]
 RegleCompilee = Tuple[str, Callable[[Entree], bool], Optional[Callable[[Entree], None]]]  # (nom, prédicat, action)
 
 
@@ -53,11 +54,13 @@ class Moteur:
     """Applique les règles du profil aux entrées d'un fichier ; les compteurs vont dans `stats`."""
 
     def __init__(self, profil: Profil, stats: Statistiques, sortie: Optional[Sortie] = None, *,
-                 fichier: int = 0, predicats: Optional[Predicats] = None) -> None:
+                 fichier: int = 0, predicats: Optional[Predicats] = None,
+                 collecte: Optional[Collecte] = None, multi: bool = True) -> None:
         self.profil = profil
         self.stats = stats
         self.traiter = _construire(profil, stats, sortie, fichier,
-                                   predicats if predicats is not None else compiler_profil(profil))
+                                   predicats if predicats is not None else compiler_profil(profil),
+                                   collecte, multi)
 
     def consommer(self, entrees: Iterable[Entree], arret: Optional[Callable[[], bool]] = None,
                   progression: Optional[Callable[[Statistiques], None]] = None) -> bool:
@@ -83,8 +86,13 @@ class Moteur:
 
 
 def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], fichier: int,
-                predicats: Predicats) -> Callable[[Entree], bool]:
-    """Fonction `traiter(entree) -> bool` (vrai si une règle d'entrée a sélectionné l'entrée)."""
+                predicats: Predicats, collecte: Optional[Collecte] = None,
+                multi: bool = True) -> Callable[[Entree], bool]:
+    """Fonction `traiter(entree) -> bool` (vrai si une règle d'entrée a sélectionné l'entrée).
+
+    `collecte` (recherche) ajoute une dernière étape, après toutes les règles : elle émet ses
+    événements dans `sortie`. `multi=False` n'évalue ni fenêtres ni séquences (recherche seule).
+    """
     selections, sans_cle = stats.selections, stats.sans_cle
     temps = _temps()  # un cache pour toutes les étapes : un Moteur sert un fichier, un thread
     etapes = []  # type: List[Callable[[Entree], bool]]
@@ -100,12 +108,12 @@ def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], f
             predicat_fenetre = predicats.fenetres[i_fenetre]
             i_fenetre += 1
             etape = (_etape_fenetre(profil, regle, predicat_fenetre, stats, sortie, fichier, temps)
-                     if sortie is not None else None)
+                     if sortie is not None and multi else None)
         else:
             predicat_first, predicat_then = predicats.sequences[i_sequence]
             i_sequence += 1
             etape = (_etape_sequence(profil, regle, predicat_first, predicat_then, stats, sortie, fichier, temps)
-                     if sortie is not None else None)
+                     if sortie is not None and multi else None)
         sans_cle[regle.name] = 0
         if etape is not None:
             if bloc:  # les règles d'entrée qui précèdent s'exécutent avant cette règle
@@ -114,6 +122,10 @@ def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], f
             etapes.append(etape)
     if bloc:
         etapes.append(_etape_entrees(tuple(bloc), selections))
+    if collecte is not None:
+        if sortie is None:
+            raise ValueError("une recherche exige une sortie pour ses événements")
+        etapes.append(collecte(stats, sortie, fichier, temps))
 
     if not etapes:
         return lambda e: False
@@ -230,10 +242,12 @@ class Resultat:
 def analyser_fichier(chemin: str, profil: Profil, *, fichier: int = 0, sortie: Optional[Sortie] = None,
                      predicats: Optional[Predicats] = None, arret: Optional[Callable[[], bool]] = None,
                      progression: Optional[Callable[[Statistiques], None]] = None,
-                     stats: Optional[Statistiques] = None) -> Resultat:
+                     stats: Optional[Statistiques] = None, collecte: Optional[Collecte] = None,
+                     multi: bool = True) -> Resultat:
     """Lit un fichier de log et lui applique les règles du profil.
 
-    `sortie` reçoit les événements des fenêtres et séquences ; `arret()` (annulation) et
+    `sortie` reçoit les événements des fenêtres et séquences (et de la recherche `collecte`, étape
+    ajoutée en dernier ; `multi=False` désactive alors fenêtres et séquences) ; `arret()` (annulation) et
     `progression(stats)` sont consultés toutes les `CADENCE_ARRET` entrées (pas à la fin : les valeurs
     finales sont dans `Resultat.stats`). Un `Moteur` sert un seul fichier et un seul thread. Lève
     `ErreurLecture` (log illisible) ou `ArretStrict` (mode strict) : c'est l'appelant, CLI
@@ -242,7 +256,7 @@ def analyser_fichier(chemin: str, profil: Profil, *, fichier: int = 0, sortie: O
     """
     if stats is None:
         stats = Statistiques(chemin)
-    moteur = Moteur(profil, stats, sortie, fichier=fichier, predicats=predicats)
+    moteur = Moteur(profil, stats, sortie, fichier=fichier, predicats=predicats, collecte=collecte, multi=multi)
     entrees = lire_fichier(chemin, profil, stats)
     try:
         complet = moteur.consommer(entrees, arret, progression)

@@ -77,7 +77,8 @@ class Statistiques:
     invalides: Dict[str, int] = field(default_factory=dict)    # champs de start_line et d'`extract` (moteur)
     selections: Dict[str, int] = field(default_factory=dict)   # par règle d'entrée (rempli par le moteur)
     sans_cle: Dict[str, int] = field(default_factory=dict)     # entrées sans clé group_by / correlate
-    evenements: int = 0                                        # événements émis pour fenêtres et séquences
+    evenements: int = 0                                        # événements émis pour fenêtres, séquences et recherches
+    sans_date: int = 0                                         # recherche : entrées qui correspondent mais sans date valide
 
 
 @dataclass

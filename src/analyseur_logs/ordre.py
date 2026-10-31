@@ -125,6 +125,7 @@ def agreger(par_fichier: Sequence[Statistiques], limite: int) -> Tuple[Statistiq
         total.octets_lus += s.octets_lus
         total.octets_total += s.octets_total
         total.evenements += s.evenements
+        total.sans_date += s.sans_date
         for nom in ("non_reconnus", "invalides", "selections", "sans_cle"):
             cumul = getattr(total, nom)
             for cle, n in getattr(s, nom).items():

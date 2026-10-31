@@ -176,6 +176,10 @@ class TestAgreger(unittest.TestCase):
         self.assertEqual(total.sans_cle, {"f": 1, "g": 2})
         self.assertEqual(elements, [])
 
+    def test_sans_date_somme(self) -> None:
+        total, _ = agreger([stats("a", sans_date=2), stats("b", sans_date=3)], 10)
+        self.assertEqual(total.sans_date, 5)
+
     def test_entrees_non_modifiees(self) -> None:
         a = stats("a", selections={"r": 1})
         agreger([a, a], 10)
