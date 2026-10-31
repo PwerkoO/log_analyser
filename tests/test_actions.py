@@ -366,7 +366,7 @@ class TestFichiers(unittest.TestCase):
     def test_entree_geante_tronquee_extrait_la_duree(self) -> None:
         entrees, _ = self.lire("entree_geante.log")
         tronquees = [e for e in entrees if e.tronquee]
-        self.assertEqual(len(tronquees), 2)
+        self.assertEqual(len(tronquees), 3)   # dont l'entrée dont la ligne dépasse max_line_length
         avec_duree = [e for e in entrees if "duree" in e.champs]
         self.assertEqual(len(avec_duree), 1)
         self.assertTrue(avec_duree[0].tronquee)

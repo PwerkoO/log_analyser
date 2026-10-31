@@ -31,7 +31,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from analyseur_logs.config import charger_profil_texte
 from analyseur_logs.matchers import compiler_profil
 from analyseur_logs.moteur import FiltreMulti
-from analyseur_logs.ordre import (GARDER_MAX_PARALLELE, Analyse, Progression, ResultatFichier,
+from analyseur_logs.ordre import (GARDER_MAX_PARALLELE, OCTETS_PAR_EVENEMENT, Analyse, Progression, ResultatFichier,
                                   capacite_tampon, traiter_fichier)
 from analyseur_logs.parser import Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Recherche
@@ -45,18 +45,20 @@ _ETAT = {}  # type: Dict[str, Any]   # état d'un processus fils, rempli par _in
 
 
 def _initialiser(texte: str, source: str, evt_arret: Any, file_prog: Any, echec: Any, capacite: int,
-                 dossier: str, demande: Optional[DemandeRecherche] = None,
+                 dossier: Optional[str], demande: Optional[DemandeRecherche] = None,
                  filtre: Optional[FiltreMulti] = None, stats: Optional[DemandeStats] = None,
-                 parent: Optional[int] = None) -> None:
+                 parent: Optional[int] = None, octets_evenement: int = OCTETS_PAR_EVENEMENT) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # le parent décide de l'arrêt et nettoie
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, signal.SIG_DFL)   # terminate() doit tuer, même si le parent ignorait SIGTERM
     _ETAT["parent"] = parent
+    _ETAT["octets_evenement"] = octets_evenement
     file_prog.cancel_join_thread()  # la progression est à perte : ne jamais bloquer la sortie du processus
     profil = charger_profil_texte(texte, source)
+    session = DossierSession(None) if dossier is None else DossierSession.existante(dossier)
     _ETAT.update(profil=profil, predicats=compiler_profil(profil), evt_arret=evt_arret, file_prog=file_prog,
-                 echec=echec, capacite=capacite, session=DossierSession.existante(dossier),
+                 echec=echec, capacite=capacite, session=session,
                  recherche=Recherche(profil, demande) if demande is not None else None, filtre=filtre,
                  calcul_stats=CalculStats(profil, stats) if stats is not None else None)
 
@@ -76,7 +78,8 @@ def _travail(index: int, chemin: str) -> ResultatFichier:
             pass
 
     resultat = traiter_fichier(index, chemin, _ETAT["profil"], _ETAT["predicats"], _ETAT["capacite"],
-                               GARDER_MAX_PARALLELE, _ETAT["session"], arret, rapport, _ETAT["recherche"], _ETAT["filtre"], _ETAT["calcul_stats"])
+                               GARDER_MAX_PARALLELE, _ETAT["session"], arret, rapport, _ETAT["recherche"], _ETAT["filtre"], _ETAT["calcul_stats"],
+                               _ETAT["octets_evenement"])
     if resultat.erreur is not None:
         with echec.get_lock():
             if index < echec.value:
@@ -195,12 +198,13 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
         analyse.avertissements.append("traitement parallèle indisponible (%s) : lecture séquentielle" % e)
         return analyse._lire_sequentiel()
     capacite = capacite_tampon(analyse.reglages.memoire, processus, analyse.octets_evenement)
-    dossier = analyse.session.preparer()
+    # une recherche qui ne fait que compter n'écrit rien : pas de dossier temporaire du tout
+    dossier = None if analyse.demande is not None and analyse.demande.compter else analyse.session.preparer()
     etat = {}  # type: Dict[int, Tuple[int, int, int, int]]
     recus = {}  # type: Dict[int, ResultatFichier]
     erreurs = {}  # type: Dict[int, BaseException]
     initargs = (analyse._texte_profil, analyse._source_profil, evt_arret, file_prog, echec, capacite, dossier,
-                analyse.demande, analyse.filtre, analyse.demande_stats, os.getpid())
+                analyse.demande, analyse.filtre, analyse.demande_stats, os.getpid(), analyse.octets_evenement)
     ouvriers = []  # type: List[Any]
 
     def vider() -> None:

@@ -259,6 +259,23 @@ class TestDetections(unittest.TestCase):
         ligne = ligne_detection(rafale(), self.cles, FICHIERS, details=True)
         self.assertTrue(ligne.endswith("rafale.log:3 rafale.log:4 rafale.log:5 rafale.log:6 rafale.log:7"))
 
+    def test_rafale_partielle_description_et_details(self) -> None:
+        # 50 entrées, dont on n'a gardé que les 3 premières et la dernière (report --details)
+        gardees = tuple((us(18, 0, i), 0, 3 + i) for i in (0, 1, 2, 49))
+        d = Detection("rafale-erreurs", 3, RAFALE, us(18, 0, 0), us(18, 0, 49), ("c-01",), gardees, 50)
+        court = ligne_detection(d, self.cles, FICHIERS)
+        self.assertIn("50 entrées en", court)
+        self.assertTrue(court.endswith("rafale.log:3 … rafale.log:52"))
+        detail = ligne_detection(d, self.cles, FICHIERS, details=True)
+        self.assertTrue(detail.endswith("rafale.log:3 rafale.log:4 rafale.log:5 … et 46 autres rafale.log:52"))
+
+    def test_csv_rafale_partielle_nb_entrees_exact(self) -> None:
+        gardees = ((us(18, 0, 0), 0, 3), (us(18, 0, 49), 0, 52))
+        d = Detection("r", 3, RAFALE, us(18, 0, 0), us(18, 0, 49), ("c-01",), gardees, 50)
+        sortie = io.StringIO()
+        ecrire_csv_detections([d], sortie, self.cles, FICHIERS)
+        self.assertEqual(sortie.getvalue().splitlines()[1].split(",")[6], "50")
+
     def test_suivi_manque_et_incomplet(self) -> None:
         a, b = (us(19, 0, 1), 1, 2), (us(19, 0, 31), 1, 11)
         suivi = Detection("requete-repondue", 5, SUIVI, a[0], b[0], ("R2",), (a, b))
@@ -333,6 +350,15 @@ class TestBilanAnomalies(unittest.TestCase):
     def test_nom_de_fichier_nettoye(self) -> None:
         d = Detection("r", 3, RAFALE, us(18, 0, 0), us(18, 0, 1), ("h",), ((0, 0, 1),) * 5)
         self.assertNotIn("\x1b", ligne_detection(d, cles_des_regles(profil_exemple()), ["a\x1b[31m.log"]))
+
+    def test_diagnostic_lignes_coupees(self) -> None:
+        b = self.bilan()
+        self.assertFalse([l for l in lignes_diagnostic(b) if "coupée" in l])
+        b.total.lignes_coupees = 3
+        coupees = [l for l in lignes_diagnostic(b) if "coupée" in l]
+        self.assertEqual(len(coupees), 1)
+        self.assertIn("3 ligne(s) coupée(s)", coupees[0])
+        self.assertIn("max_line_length", coupees[0])
 
     def test_diagnostic_partage_avec_search(self) -> None:
         b = self.bilan()

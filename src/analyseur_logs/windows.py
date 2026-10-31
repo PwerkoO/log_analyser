@@ -7,7 +7,9 @@ Le temps vient des événements (horodatage du log), jamais de l'horloge systèm
 Sémantique : les bornes sont incluses (deux entrées à exactement `within` d'écart restent dans la
 même fenêtre) ; après une détection le groupe repart de zéro (pas de recouvrement).
 
-Mémoire : au plus `max_groups` groupes de moins de `count` entrées. Un groupe inactif depuis plus
+Mémoire : au plus `max_groups` groupes de moins de `count` entrées. Une détection ne garde que sa première
+et sa dernière entrée (`garder`) : `Detection.nombre` donne le total. Sans cela, `report` qui garde
+`max_detections` détections par règle retiendrait `max_detections × count` entrées. Un groupe inactif depuis plus
 de `within` est retiré sans bruit (rien n'est perdu : il serait vide). Un groupe actif évincé
 parce que `max_groups` est atteint perd son comptage partiel : c'est compté dans `evictions`.
 """
@@ -25,9 +27,14 @@ def microsecondes_de(duree: datetime.timedelta) -> int:
     return duree // UNE_MICROSECONDE
 
 
+GARDER_EXTREMITES = 2    # une détection garde sa première et sa dernière entrée
+GARDER_TOUT = 0          # toutes les entrées (flux écrit au fil de l'eau)
+
+
 class Fenetre:
-    def __init__(self, regle: RegleFenetre) -> None:
+    def __init__(self, regle: RegleFenetre, garder: int = GARDER_EXTREMITES) -> None:
         self.regle = regle
+        self.garder = garder
         self.count = regle.count
         self.within = microsecondes_de(regle.within)
         self.max_groups = regle.max_groups
@@ -62,6 +69,10 @@ class Fenetre:
         entrees.append((t, fichier, lineno))
         if len(entrees) < self.count:
             return None
-        detection = Detection(self.regle.name, self.regle.index, RAFALE, entrees[0][0], t, cle, tuple(entrees))
+        toutes = tuple(entrees)
+        # `garder` entrées au plus : les `garder - 1` premières et la dernière
+        gardees = toutes[:self.garder - 1] + toutes[-1:] if 0 < self.garder < len(toutes) else toutes
+        detection = Detection(self.regle.name, self.regle.index, RAFALE, toutes[0][0], t, cle, gardees,
+                              len(toutes) if len(gardees) < len(toutes) else 0)
         entrees.clear()
         return detection

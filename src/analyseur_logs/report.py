@@ -207,6 +207,12 @@ def lignes_diagnostic(bilan: Bilan) -> List[str]:
         lignes.append("%d élément(s) non reconnu(s) (%s)" % (non_reconnus, detail))
     if total.desordre:
         lignes.append("%d entrée(s) plus ancienne(s) que la précédente (fichier dans le désordre)" % total.desordre)
+    if total.lignes_coupees:
+        lignes.append("%d ligne(s) coupée(s) : plus longues que max_line_length du profil (début gardé, fin ignorée)"
+                      % total.lignes_coupees)
+    if total.cles_coupees:
+        lignes.append("%d valeur(s) de clé group_by / correlate coupée(s) à max_key_length du profil "
+                      "(deux clés qui ne diffèrent qu'après sont confondues)" % total.cles_coupees)
     if not bilan.complet:
         lignes.append("analyse incomplète (annulée)")
     lignes.extend(bilan.avertissements)
@@ -252,7 +258,7 @@ def _fin_texte(d: Detection, avec_ms: bool) -> str:
 def _description(d: Detection) -> str:
     duree = formater_duree((d.fin - d.debut) / 1e6)
     if d.genre == RAFALE:
-        return "%d entrées en %s" % (len(d.entrees), duree)
+        return "%d entrées en %s" % (d.nb_entrees, duree)
     if d.genre == SUIVI:
         return "suivi en %s" % duree
     if d.genre == MANQUE:
@@ -260,18 +266,28 @@ def _description(d: Detection) -> str:
     return "sans suite à ce jour (délai de %s en cours à la fin des fichiers)" % duree
 
 
+def _localisation(d: Detection, fichiers_courts: Sequence[str], details: bool) -> str:
+    """`fichier:ligne` des entrées gardées : première … dernière pour une rafale, toutes avec `details`
+    (« … et N autres » quand la détection n'a gardé qu'une partie des entrées), A → B pour un suivi."""
+    textes = [_entree_texte(e, fichiers_courts) for e in d.entrees]
+    if len(textes) == 1:
+        return textes[0]
+    if details:
+        omises = d.nb_entrees - len(textes)
+        if d.genre == RAFALE and omises > 0:
+            textes.insert(len(textes) - 1, "… et %d autres" % omises)
+        return " ".join(textes)
+    if d.genre == RAFALE:
+        return "%s … %s" % (textes[0], textes[-1])
+    return " → ".join(textes)
+
+
 def ligne_detection(d: Detection, cles: ClesRegles, fichiers_courts: Sequence[str], avec_ms: bool = False,
                     couleur: bool = False, details: bool = False) -> str:
     """`début → fin  règle  clé  description  fichier:ligne …` (première et dernière entrée, ou toutes
     avec `details`)."""
     debut = "%s → %s" % (formater_date(horodatage_de(d.debut), avec_ms), _fin_texte(d, avec_ms))
-    if details or len(d.entrees) == 1:
-        localisation = " ".join([_entree_texte(e, fichiers_courts) for e in d.entrees])
-    elif d.genre == RAFALE:
-        localisation = "%s … %s" % (_entree_texte(d.entrees[0], fichiers_courts),
-                                    _entree_texte(d.entrees[-1], fichiers_courts))
-    else:
-        localisation = " → ".join([_entree_texte(e, fichiers_courts) for e in d.entrees])
+    localisation = _localisation(d, fichiers_courts, details)
     morceaux = [attenuer(debut, couleur), d.regle]
     cle = _cle_texte(d, cles, avec_ms)
     if cle:
@@ -300,11 +316,11 @@ def ecrire_csv_detections(detections: Iterable[Detection], sortie: TextIO, cles:
         premiere, derniere = d.entrees[0], d.entrees[-1]
         ligne = [d.genre, _texte_csv(d.regle), formater_date(horodatage_de(d.debut), avec_ms),
                  formater_date(horodatage_de(d.fin), avec_ms), "%.3f" % ((d.fin - d.debut) / 1e6),
-                 _texte_csv(_cle_texte(d, cles, avec_ms)), len(d.entrees),
+                 _texte_csv(_cle_texte(d, cles, avec_ms)), d.nb_entrees,
                  _texte_csv(fichiers_courts[premiere[1]]), premiere[2],
                  _texte_csv(fichiers_courts[derniere[1]]), derniere[2]]
         if details:
-            ligne.append(_texte_csv(" ".join([_entree_texte(e, fichiers_courts) for e in d.entrees])))
+            ligne.append(_texte_csv(_localisation(d, fichiers_courts, True)))
         ecrivain.writerow(ligne)
         n += 1
     return n
@@ -540,7 +556,7 @@ def ecrire_csv_synthese(syn: Synthese, sortie: TextIO) -> int:
         lignes.append(["anomalie_total", _texte_csv(nom), "detections", syn.totaux.get(nom, 0), ""])
         lignes.append(["anomalie_total", _texte_csv(nom), "incomplets", syn.totaux_incomplets.get(nom, 0), ""])
         for d in syn.detections.get(nom, []) + syn.incomplets.get(nom, []):
-            localisation = " ".join([_entree_texte(e, syn.fichiers_courts) for e in d.entrees])
+            localisation = _localisation(d, syn.fichiers_courts, True)
             cle = ";".join([formater_date(horodatage_de(d.debut), syn.avec_ms),
                             formater_date(horodatage_de(d.fin), syn.avec_ms), _cle_texte(d, syn.cles, syn.avec_ms),
                             localisation])

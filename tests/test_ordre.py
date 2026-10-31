@@ -751,6 +751,51 @@ class TestRecherche(Base):
                 self.assertTrue(a.session.cree)
                 self.assertEqual(list(a.trouvailles())[:9], complet[:9])
 
+    def test_compter_ne_trie_ni_n_ecrit(self) -> None:
+        chemins = [self.copie("a.log", "rafale.log"), self.copie("b.log", "rafale.log")]
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        reglages = Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            with self.analyse(chemins, reglages, recherche=DemandeRecherche()) as a:
+                attendu = a.lire().evenements
+                self.assertTrue(a.session.cree)   # sans compter, le même tampon minuscule déborde sur disque
+            self.assertGreater(attendu, 3)
+            with self.analyse(chemins, reglages, recherche=DemandeRecherche(compter=True)) as a:
+                bilan = a.lire()
+                self.assertEqual(bilan.evenements, attendu)
+                self.assertFalse(a.session.cree)
+                self.assertEqual(os.listdir(dossier), [])
+                self.assertEqual(a.resultats[0].suites, [])
+                self.assertEqual(a.resultats[0].memoire, [])
+                with self.assertRaises(RuntimeError):
+                    list(a.trouvailles())
+
+    def test_avertissement_du_dossier_temporaire_dans_le_bilan(self) -> None:
+        chemins = [self.copie("a.log", "rafale.log"), self.copie("b.log", "rafale.log")]
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        reglages = Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3), mock.patch(
+                "analyseur_logs.suites.diagnostiquer_dossier", return_value=["dossier en mémoire"]):
+            with self.analyse(chemins, reglages) as a:
+                bilan = a.lire()
+        self.assertEqual(bilan.avertissements.count("dossier en mémoire"), 1)   # deux fichiers, un seul message
+        with self.analyse([chemins[0]], Reglages(processus=1, dossier=dossier)) as a:   # rien ne déborde : pas de diagnostic
+            self.assertNotIn("dossier en mémoire", a.lire().avertissements)
+
+    def test_compter_avec_limite_compte_tout(self) -> None:
+        chemins = [self.copie("a.log", "rafale.log")]
+        with self.analyse(chemins, recherche=DemandeRecherche()) as a:
+            attendu = a.lire().evenements
+        with self.analyse(chemins, recherche=DemandeRecherche(compter=True, limite=2)) as a:
+            self.assertEqual(a.lire().evenements, attendu)
+
+    def test_compter_fichier_vide(self) -> None:
+        vide = self.ecrire("vide.log", [])
+        with self.analyse([vide], recherche=DemandeRecherche(compter=True)) as a:
+            self.assertEqual(a.lire().evenements, 0)
+
     def test_trouvailles_exige_une_recherche(self) -> None:
         with self.analyse(self.trois()) as a:
             a.lire()

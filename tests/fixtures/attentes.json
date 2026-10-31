@@ -414,7 +414,7 @@
         "niveau": 0
       },
       "strict_arret": null,
-      "tronquees": 2,
+      "tronquees": 3,
       "invalides": {},
       "selections": {
         "extraire-mesures": 1,

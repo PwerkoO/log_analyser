@@ -38,6 +38,7 @@ from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import construire_synthese
 from analyseur_logs.signaux import ArretSignal, arret_sur_signal
 from analyseur_logs.suites import ErreurTri
+from analyseur_logs.windows import GARDER_EXTREMITES, GARDER_TOUT
 
 CODE_OK = 0
 CODE_CONFIG_INVALIDE = 2  # profil refusé ; argparse utilise aussi 2 pour un mauvais usage
@@ -46,6 +47,7 @@ CODE_LECTURE = 4          # fichier illisible, ou fichier temporaire / disque (t
 CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection
 CODE_INTERROMPU = 130     # Ctrl+C
 CODE_INTERNE = 70         # erreur interne inattendue (EX_SOFTWARE) : bug ou mémoire épuisée
+GARDER_DETAILS_RAPPORT = 100   # `report --details` : lignes gardées par rafale (le rapport est tenu en mémoire)
 SOURCE_RECHERCHE = "recherche"
 SOURCE_ANOMALIES = "anomalies"
 SOURCE_STATS = "stats"
@@ -120,7 +122,8 @@ def construire_demande(args: argparse.Namespace) -> DemandeRecherche:
         match=noeuds[0] if len(noeuds) == 1 else {"all": noeuds} if noeuds else None,
         regles=tuple(args.rule or ()), champs=champs, depuis=depuis, jusqua=jusqua,
         # un résultat de plus que demandé par fichier : savoir s'il en restait (« limite atteinte »)
-        limite=limit + 1 if limit is not None else None)
+        limite=limit + 1 if limit is not None else None,
+        compter=bool(getattr(args, "count", False)))   # absent de `stats`
 
 
 def _traduire_chemins(erreur: ErreurConfig, args: argparse.Namespace) -> ErreurConfig:
@@ -150,7 +153,8 @@ def _critere() -> argparse.ArgumentParser:
     g = critere.add_argument_group("critère de sélection (facultatif ; les critères se combinent en ET)")
     g.add_argument("--regex", metavar="MOTIF",
                    help="expression régulière Python, cherchée dans tout le texte de l'entrée (lignes de suite "
-                        "comprises), ou dans un seul champ avec --in")
+                        "comprises), ou dans un seul champ avec --in ; évitez les répétitions imbriquées comme "
+                        "(\\w+\\s?)+, qui peuvent figer l'analyse sur certaines lignes (un avertissement les signale)")
     g.add_argument("-i", dest="ignorer_casse", action="store_true", help="--regex sans tenir compte des majuscules")
     g.add_argument("--in", dest="dans", metavar="CHAMP",
                    help="limite --regex à ce champ du profil (exemple : message, host)")
@@ -183,7 +187,8 @@ def _parent() -> argparse.ArgumentParser:
     perf.add_argument("--memory", type=lire_taille, default=Reglages().memoire, metavar="TAILLE",
                       help="mémoire du tri avant d'écrire sur disque : 256M, 2G... (défaut 512M)")
     perf.add_argument("--tmp-dir", metavar="DOSSIER",
-                      help="dossier des fichiers temporaires du tri (défaut : celui du système)")
+                      help="dossier des fichiers temporaires du tri (défaut : celui du système) ; un disque local "
+                           "avec de la place, jamais un partage réseau ni un dossier en mémoire (tmpfs)")
     sortie = parent.add_argument_group("affichage")
     sortie.add_argument("--quiet", action="store_true", help="n'écrit ni progression ni bilan sur la sortie d'erreur")
     sortie.add_argument("--color", dest="color", action="store_const", const=True, default=None,
@@ -293,7 +298,9 @@ def construire_parseur() -> argparse.ArgumentParser:
                    help="règle d'anomalies (fenêtre ou séquence) à inclure ; répétable (défaut : toutes)")
     g.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
                    help="ne liste pas les « incomplets » de fin de fichiers")
-    g.add_argument("--details", action="store_true", help="toutes les lignes d'une rafale")
+    g.add_argument("--details", action="store_true",
+                   help="les lignes d'une rafale (%d au plus : les premières puis la dernière ; le rapport est tenu en mémoire)"
+                        % GARDER_DETAILS_RAPPORT)
     g.add_argument("--max-detections", type=_entier_min(1), default=1000, metavar="N",
                    help="détections listées par règle ; le total reste exact (défaut 1000)")
     _options_stats(report)
@@ -310,6 +317,8 @@ def commande_check(args: argparse.Namespace) -> int:
 def _check(args: argparse.Namespace) -> int:
     profil = charger_profil(args.profil)
     print("%s : profil valide (« %s », %d règle(s))" % (args.profil, profil.name, len(profil.rules)))
+    for avertissement in profil.avertissements:   # le profil reste valide : code 0
+        print("%s: %s : avertissement : %s" % (args.profil, avertissement.chemin, avertissement.message))
     return CODE_OK
 
 
@@ -556,7 +565,8 @@ def _report(args: argparse.Namespace) -> int:
             sys.stderr.write("\r\x1b[K")
         noms = noms_fichiers_courts(a.fichiers)
         synthese = construire_synthese(
-            a, bilan, a.profil, calcul.params, calcul.types, Detecteur(a.profil, regles) if regles else None, regles,
+            a, bilan, a.profil, calcul.params, calcul.types, Detecteur(a.profil, regles, GARDER_DETAILS_RAPPORT if args.details else GARDER_EXTREMITES)
+            if regles else None, regles,
             jusqua, args.sans_incomplets, args.max_detections, noms, date_a_millisecondes(a.profil),
             depuis is not None or jusqua is not None, cles_des_regles(a.profil))
     with _flux_sortie(args.output) as sortie:
@@ -620,7 +630,7 @@ def _anomalies(args: argparse.Namespace) -> int:
         bilan = a.lire()
         if sys.stderr.isatty() and not args.quiet:
             sys.stderr.write("\r\x1b[K")
-        detecteur = Detecteur(a.profil, choisies)
+        detecteur = Detecteur(a.profil, choisies, GARDER_TOUT if args.details else GARDER_EXTREMITES)
         cles = cles_des_regles(a.profil)
         noms = noms_fichiers_courts(a.fichiers)
         avec_ms = date_a_millisecondes(a.profil)

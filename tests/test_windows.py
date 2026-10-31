@@ -5,7 +5,7 @@ from typing import Any, List, Optional, Tuple
 
 from analyseur_logs.config import Profil, RegleFenetre, valider_profil
 from analyseur_logs.detection import RAFALE, Detection
-from analyseur_logs.windows import Fenetre
+from analyseur_logs.windows import GARDER_EXTREMITES, GARDER_TOUT, Fenetre
 
 SEC = 10 ** 6
 DEBUT = (r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<host>\S+) (?P<message>.*)$")
@@ -29,8 +29,32 @@ def alimenter(f: Fenetre, evenements: List[Tuple[int, str]]) -> List[Optional[De
 
 
 class TestFenetre(unittest.TestCase):
+    def test_detection_ne_garde_que_les_extremites(self) -> None:
+        d = alimenter(Fenetre(regle(5)), [(i, "a") for i in range(5)])[4]
+        assert d is not None
+        self.assertEqual(d.entrees, ((0, 0, 1), (4 * SEC, 0, 5)))
+        self.assertEqual((d.nombre, d.nb_entrees), (5, 5))
+
+    def test_garder_partiel_premieres_et_derniere(self) -> None:
+        d = alimenter(Fenetre(regle(5), garder=3), [(i, "a") for i in range(5)])[4]
+        assert d is not None
+        self.assertEqual(d.entrees, ((0, 0, 1), (SEC, 0, 2), (4 * SEC, 0, 5)))
+        self.assertEqual(d.nb_entrees, 5)
+
+    def test_garder_tout_ou_assez_ne_coupe_rien(self) -> None:
+        for garder in (GARDER_TOUT, 5, 99):
+            d = alimenter(Fenetre(regle(5), garder=garder), [(i, "a") for i in range(5)])[4]
+            assert d is not None
+            self.assertEqual(len(d.entrees), 5)
+            self.assertEqual((d.nombre, d.nb_entrees), (0, 5))
+
+    def test_count_deux_garde_les_deux(self) -> None:
+        d = alimenter(Fenetre(regle(2), garder=GARDER_EXTREMITES), [(0, "a"), (1, "a")])[1]
+        assert d is not None
+        self.assertEqual((len(d.entrees), d.nb_entrees), (2, 2))
+
     def test_detection_a_count_entrees(self) -> None:
-        sorties = alimenter(Fenetre(regle(3)), [(0, "a"), (1, "a"), (2, "a")])
+        sorties = alimenter(Fenetre(regle(3), garder=GARDER_TOUT), [(0, "a"), (1, "a"), (2, "a")])
         self.assertEqual(sorties[:2], [None, None])
         d = sorties[2]
         assert d is not None

@@ -306,7 +306,7 @@ def attentes_logs() -> Dict[str, Any]:
                 "incomplet": ["R7"],
             }),
         "entree_geante.log": att(
-            1403, 5, [1, 201, 402, 1402, 1403], tronquees=2,
+            1403, 5, [1, 201, 402, 1402, 1403], tronquees=3,
             taille_entrees=[200, 201, 1000, 1, 1], lignes_gardees=[200, 200, 200, 1, 1],
             selections={"extraire-mesures": 1, "erreur-lente": 1}),
         "encodage.log": att(

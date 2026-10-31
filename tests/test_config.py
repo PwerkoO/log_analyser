@@ -468,6 +468,32 @@ class TestRegexMatcher(unittest.TestCase):
                 e = refuse(self.match_regex(motif))
                 self.assertEqual(chemins(e), ["rules[0].match.regex"])
 
+    def test_regex_lente_avertit_sans_refuser(self) -> None:
+        p = valider_profil(self.match_regex(r"(\w+\s?)+$"))
+        self.assertEqual([a.chemin for a in p.avertissements], ["rules[0].match.regex"])
+        self.assertIn("quantificateurs imbriqués", p.avertissements[0].message)
+        self.assertEqual(valider_profil(self.match_regex(r"\d{1,3}(\.\d{1,3}){3}")).avertissements, ())
+
+    def test_regex_lente_start_line_et_extract(self) -> None:
+        d = base()
+        d["start_line"] = r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<message>(\w+ ?)+)$"
+        self.assertEqual([a.chemin for a in valider_profil(d).avertissements], ["start_line"])
+        extract = {"name": "x", "action": "extract", "match": {"contains": "a"},
+                   "fields": {"n": {"regex": r"(\d+\s*)+(?P<v>\d)", "type": "int"}}}
+        avertissements = valider_profil(avec_regles(extract)).avertissements
+        self.assertEqual([a.chemin for a in avertissements], ["rules[0].fields.n.regex"])
+
+    def test_regex_invalide_prime_sur_l_avertissement(self) -> None:
+        e = refuse(self.match_regex("(a+)+["))
+        self.assertEqual(chemins(e), ["rules[0].match.regex"])
+        self.assertIn("regex invalide", e.erreurs[0].message)
+
+    def test_selection_regex_lente(self) -> None:
+        profil = valider_profil(base())
+        selection = valider_selection(profil, {"match": {"regex": "(x+)+y"}})
+        self.assertEqual(len(selection.avertissements), 1)
+        self.assertEqual(valider_selection(profil, {"match": {"regex": "ERROR"}}).avertissements, ())
+
     def test_possessifs_et_atomiques_refuses_partout(self) -> None:
         for motif in ["a++", "(?>a)", "x{2}+", "x{2,}+", "a*+"]:
             with self.subTest(motif=motif):
@@ -675,6 +701,44 @@ class TestRegles(unittest.TestCase):
                        ("within", 10), ("max_groups", 0)]:
             with self.subTest(cle=cle, v=v):
                 self.assertEqual(chemins(refuse(fenetre(**{cle: v}))), ["rules[0].%s" % cle])
+
+    def test_limites_de_longueur(self) -> None:
+        p = valider_profil(dict(base(), max_line_length=100, max_entry_length=5000, max_key_length=30))
+        self.assertEqual((p.max_line_length, p.max_entry_length, p.max_key_length), (100, 5000, 30))
+        for cle in ("max_line_length", "max_entry_length", "max_key_length"):
+            for v in (0, -1, True, "10", 1.5):
+                with self.subTest(cle=cle, v=v):
+                    self.assertEqual(chemins(refuse(dict(base(), **{cle: v}))), [cle])
+        erreur = refuse(dict(base(), max_line_length=2000, max_entry_length=1000))
+        self.assertEqual(chemins(erreur), ["max_entry_length"])
+        self.assertIn("max_line_length (2000)", erreur.erreurs[0].message)
+        # entrée par défaut plus petite que la ligne demandée : relevée, pas refusée
+        self.assertEqual(valider_profil(dict(base(), max_line_length=2_000_000)).max_entry_length, 2_000_000)
+
+    def test_plafond_etat_des_fenetres(self) -> None:
+        def fenetre(nom: str = "w", **kw: Any) -> Dict[str, Any]:
+            r = {"name": nom, "kind": "window", "match": {"contains": "a"}, "count": 2,
+                 "within": "1s"}  # type: Dict[str, Any]
+            r.update(kw)
+            return r
+        plafond = config.PLAFOND_ETAT_FENETRES
+        valider_profil(avec_regles(fenetre(count=1000, max_groups=plafond // 1000)))   # juste au plafond
+        erreur = refuse(avec_regles(fenetre(count=1000, max_groups=plafond // 1000 + 1)))
+        self.assertEqual(chemins(erreur), ["rules[0].max_groups"])
+        message = erreur.erreurs[0].message
+        self.assertIn("count × max_groups", message)
+        self.assertIn("réduire count ou max_groups", message)
+        self.assertIn("10 000 000", message)
+        # max_groups absent (défaut 10 000) : l'erreur porte sur count
+        erreur = refuse(avec_regles(fenetre(count=1001)))
+        self.assertEqual(chemins(erreur), ["rules[0].count"])
+        # la somme de plusieurs règles compte aussi
+        moitie = plafond // 2 // 1000
+        valider_profil(avec_regles(fenetre("a", count=1000, max_groups=moitie), fenetre("b", count=1000, max_groups=moitie)))
+        erreur = refuse(avec_regles(fenetre("a", count=1000, max_groups=moitie),
+                                    fenetre("b", count=1000, max_groups=moitie + 1)))
+        self.assertEqual(chemins(erreur), ["rules"])
+        self.assertIn("ensemble", erreur.erreurs[0].message)
 
     def test_group_by_double_et_inconnu(self) -> None:
         def fenetre(g: Any) -> Dict[str, Any]:

@@ -195,6 +195,35 @@ class TestEvenementsFixtures(unittest.TestCase):
                 horo = datetime.datetime.strptime(champs[0] + " " + champs[1], "%Y-%m-%d %H:%M:%S")
                 self.assertEqual(ev, (microsecondes(horo), 0, no, regle, 0, (champs[3],)))
 
+    def test_cles_longues_coupees_et_comptees(self) -> None:
+        with open(EXEMPLE, encoding="utf-8") as f:
+            donnees = json.load(f)
+        donnees["max_key_length"] = 2
+        court = valider_profil(donnees, "t")
+        stats, evenements = self.analyse("rafale.log", court)
+        regle = [r.name for r in court.rules].index("rafale-erreurs")
+        cles = [e[CLE] for e in evenements if e[REGLE] == regle]
+        self.assertEqual(len(cles), 25)
+        self.assertTrue(all(len(c[0]) == 2 for c in cles), cles)
+        self.assertEqual(stats.cles_coupees, 25)
+        stats, _ = self.analyse("rafale.log")   # limite par défaut : rien n'est coupé
+        self.assertEqual(stats.cles_coupees, 0)
+
+    def test_lecteur_de_cle_ne_coupe_que_les_textes(self) -> None:
+        from types import SimpleNamespace
+        champs = {n: SimpleNamespace(type=SimpleNamespace(nom=t)) for n, t in (("h", "str"), ("n", "int"))}
+        stats = Statistiques("t")
+        lire = moteur_module._lecteur_cle(champs, ("h", "n"), 3, stats)
+        e = SimpleNamespace(champs={"h": "abcdef", "n": 123456789})
+        self.assertEqual(lire(e), ("abc", 123456789))
+        self.assertEqual(stats.cles_coupees, 1)
+        e = SimpleNamespace(champs={"h": "ab", "n": 1})
+        self.assertEqual(lire(e), ("ab", 1))
+        self.assertEqual(stats.cles_coupees, 1)
+        seul = moteur_module._lecteur_cle(champs, ("h",), 3, stats)
+        self.assertEqual(seul(SimpleNamespace(champs={"h": "abcdef"})), ("abc",))
+        self.assertIsNone(seul(SimpleNamespace(champs={})))
+
     def test_sequence_roles_et_cles(self) -> None:
         stats, evenements = self.analyse("sequence.log")
         for nom in ("requete-sans-reponse", "requete-repondue"):

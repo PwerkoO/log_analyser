@@ -163,7 +163,7 @@ def _tableau_detections(syn: Synthese, liste: list) -> str:
     lignes = []
     for d in liste:
         debut = formater_date(horodatage_de(d.debut), syn.avec_ms)
-        localisation = " → ".join([_entree_texte(e, syn.fichiers_courts) for e in d.entrees]) if len(d.entrees) <= 2 else \
+        localisation = " → ".join([_entree_texte(e, syn.fichiers_courts) for e in d.entrees]) if d.nb_entrees <= 2 else \
             "%s … %s" % (_entree_texte(d.entrees[0], syn.fichiers_courts), _entree_texte(d.entrees[-1], syn.fichiers_courts))
         lignes.append("<tr>%s%s%s%s%s</tr>" % (_cellule(debut), _cellule(_fin_texte(d, syn.avec_ms)),
                                                _cellule(_cle_texte(d, syn.cles, syn.avec_ms)),

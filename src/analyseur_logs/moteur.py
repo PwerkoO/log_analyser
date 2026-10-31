@@ -170,17 +170,27 @@ def _etape_entrees(regles: Tuple[RegleCompilee, ...], selections: Dict[str, int]
     return appliquer
 
 
-def _lecteur_cle(profil_champs: Any, noms: Tuple[str, ...]) -> Callable[[Entree], Optional[Tuple[Any, ...]]]:
-    """Clé `group_by` / `correlate` d'une entrée, ou None si un champ manque."""
+def _lecteur_cle(profil_champs: Any, noms: Tuple[str, ...], max_longueur: int,
+                 stats: Statistiques) -> Callable[[Entree], Optional[Tuple[Any, ...]]]:
+    """Clé `group_by` / `correlate` d'une entrée, ou None si un champ manque.
+
+    Une valeur texte de plus de `max_longueur` caractères est coupée (`stats.cles_coupees`) : la clé
+    reste en mémoire dans les fenêtres, les séquences et les événements triés."""
     dates = tuple(profil_champs[n].type.nom == "date" for n in noms)
     if not noms:
         return lambda e: _VIDE
+
+    def couper(v: Any) -> Any:
+        if v.__class__ is str and len(v) > max_longueur:
+            stats.cles_coupees += 1
+            return v[:max_longueur]
+        return v
     if len(noms) == 1 and not dates[0]:
         nom = noms[0]
 
         def un_champ(e: Entree) -> Optional[Tuple[Any, ...]]:
             v = e.champs.get(nom)
-            return None if v is None else (v,)
+            return None if v is None else (couper(v),)
         return un_champ
     paires = tuple(zip(noms, dates))
 
@@ -190,7 +200,7 @@ def _lecteur_cle(profil_champs: Any, noms: Tuple[str, ...]) -> Callable[[Entree]
             v = e.champs.get(nom)
             if v is None:
                 return None
-            valeurs.append(microsecondes(v) if est_date else v)
+            valeurs.append(microsecondes(v) if est_date else couper(v))
         return tuple(valeurs)
     return plusieurs
 
@@ -225,7 +235,7 @@ def _etape_fenetre(profil: Profil, regle: RegleFenetre, predicat: Callable[[Entr
                    temps: Callable[[Entree], int],
                    hors: Optional[Callable[[Entree], bool]] = None) -> Callable[[Entree], bool]:
     nom, index = regle.name, regle.index
-    cle = _lecteur_cle(profil.champs, regle.group_by)
+    cle = _lecteur_cle(profil.champs, regle.group_by, profil.max_key_length, stats)
     sans_cle = stats.sans_cle
 
     def fenetre(e: Entree) -> bool:
@@ -245,7 +255,7 @@ def _etape_sequence(profil: Profil, regle: RegleSequence, premier: Callable[[Ent
                     fichier: int, temps: Callable[[Entree], int],
                     hors: Optional[Callable[[Entree], bool]] = None) -> Callable[[Entree], bool]:
     nom, index = regle.name, regle.index
-    cle = _lecteur_cle(profil.champs, regle.correlate)
+    cle = _lecteur_cle(profil.champs, regle.correlate, profil.max_key_length, stats)
     sans_cle = stats.sans_cle
 
     def sequence(e: Entree) -> bool:

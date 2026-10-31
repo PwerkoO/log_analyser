@@ -283,10 +283,11 @@ class TestDecoupage(unittest.TestCase):
         self.assertFalse(e.niveau_invalide)
 
     def test_ligne_de_64_ko(self) -> None:
-        entrees, stats = lire(profil(), [horo(1, suite="x" * 65536) + "\n", horo(2)])
+        # le profil relève la limite de ligne : rien n'est coupé
+        entrees, stats = lire(profil(max_line_length=70000), [horo(1, suite="x" * 65536) + "\n", horo(2)])
         self.assertEqual(len(entrees[0].champs["message"]), 65536)
         self.assertEqual(len(entrees[0].ligne), len(horo(1, suite="")) + 65536)
-        self.assertEqual(stats.entrees, 2)
+        self.assertEqual((stats.entrees, stats.lignes_coupees), (2, 0))
 
 
 class TestTroncature(unittest.TestCase):
@@ -798,6 +799,7 @@ class TestFichiers(unittest.TestCase):
                 self.fd = fd
                 self.buffer = io.BytesIO()
                 self.ferme = False
+                self.restantes = [horo(1) + "\n", horo(2) + "\n"]
 
             def __enter__(self) -> "FauxFlux":
                 return self
@@ -813,6 +815,11 @@ class TestFichiers(unittest.TestCase):
                 yield horo(2) + "\n"
                 raise OSError(5, "Erreur d'entrée/sortie")
 
+            def readline(self, taille: int = -1) -> str:
+                if not self.restantes:
+                    raise OSError(5, "Erreur d'entrée/sortie")
+                return self.restantes.pop(0)
+
         with open(chemin, "rb") as reel:
             faux = FauxFlux(reel.fileno())
             produites = []  # type: List[Entree]
@@ -824,6 +831,97 @@ class TestFichiers(unittest.TestCase):
         self.assertIn(chemin, str(ctx.exception))
         self.assertIn("erreur pendant la lecture", str(ctx.exception))
         self.assertTrue(faux.ferme)
+
+
+class TestLignesBornees(unittest.TestCase):
+    """`max_line_length` et `max_entry_length` : mémoire bornée, numérotation des lignes intacte."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def lire(self, texte: str, **surcharge: Any) -> "tuple":
+        chemin = os.path.join(self.tmp.name, "t.log")
+        with open(chemin, "w", encoding="utf-8", newline="") as f:
+            f.write(texte)
+        stats = Statistiques(chemin)
+        return list(lire_fichier(chemin, profil(**surcharge), stats)), stats
+
+    def test_ligne_geante_coupee_numerotation_intacte(self) -> None:
+        texte = horo(1) + "\n" + "x" * 3_000_000 + "\n" + "suite\n" + horo(2) + "\n" + horo(3)
+        entrees, stats = self.lire(texte, max_line_length=100)
+        self.assertEqual([e.lineno for e in entrees], [1, 4, 5])   # comme grep -n
+        self.assertEqual(stats.lignes, 5)
+        self.assertEqual(stats.lignes_coupees, 1)
+        self.assertEqual(entrees[0].lignes, [horo(1), "x" * 100, "suite"])
+        self.assertTrue(entrees[0].tronquee)
+        self.assertEqual(stats.tronquees, 1)
+
+    def test_limite_exacte_pas_coupee_limite_plus_un_coupee(self) -> None:
+        for fin in ("\n", "\r\n"):
+            with self.subTest(fin=repr(fin)):
+                entrees, stats = self.lire(horo(1) + fin + "a" * 50 + fin + horo(2), max_line_length=50)
+                self.assertEqual(stats.lignes_coupees, 0)
+                self.assertEqual(entrees[0].lignes[1], "a" * 50)
+                entrees, stats = self.lire(horo(1) + fin + "a" * 51 + fin + horo(2), max_line_length=50)
+                self.assertEqual(stats.lignes_coupees, 1)
+                self.assertEqual(entrees[0].lignes[1], "a" * 50)
+                self.assertEqual([e.lineno for e in entrees], [1, 3])
+
+    def test_derniere_ligne_coupee_sans_fin_de_ligne(self) -> None:
+        entrees, stats = self.lire(horo(1) + "\n" + "z" * 5000, max_line_length=60)
+        self.assertEqual((len(entrees), stats.lignes, stats.lignes_coupees), (1, 2, 1))
+        self.assertEqual(entrees[0].lignes[1], "z" * 60)
+
+    def test_premiere_ligne_geante_d_une_entree(self) -> None:
+        entrees, stats = self.lire(horo(1, suite="y" * 5000) + "\n" + horo(2) + "\n", max_line_length=100)
+        self.assertEqual(len(entrees[0].lignes[0]), 100)
+        self.assertTrue(entrees[0].tronquee)
+        self.assertFalse(entrees[1].tronquee)
+        self.assertEqual((stats.lignes_coupees, stats.tronquees), (1, 1))
+
+    def test_ligne_orpheline_geante(self) -> None:
+        entrees, stats = self.lire("o" * 5000 + "\n" + horo(1) + "\n", max_line_length=100)
+        self.assertEqual(stats.non_reconnus["orpheline"], 1)
+        self.assertEqual(stats.lignes_coupees, 1)
+        self.assertEqual(len(stats.elements[0].extrait), 100)
+
+    def test_fichier_vide_et_ligne_vide(self) -> None:
+        entrees, stats = self.lire("", max_line_length=10)
+        self.assertEqual((entrees, stats.lignes, stats.lignes_coupees), ([], 0, 0))
+        entrees, stats = self.lire(horo(1) + "\n\n", max_line_length=10_000)
+        self.assertEqual(entrees[0].nb_lignes, 2)
+
+    def test_une_liste_de_lignes_est_aussi_coupee(self) -> None:
+        entrees, stats = lire(profil(max_line_length=40), [horo(1), "q" * 500, horo(2)])
+        self.assertEqual(entrees[0].lignes[1], "q" * 40)
+        self.assertEqual(stats.lignes_coupees, 1)
+
+    def test_caracteres_non_ascii_comptes_en_caracteres(self) -> None:
+        entrees, stats = self.lire(horo(1) + "\n" + "é" * 40 + "\n" + horo(2), max_line_length=40)
+        self.assertEqual((stats.lignes_coupees, entrees[0].lignes[1]), (0, "é" * 40))
+
+    def test_max_entry_length_tronque_une_seule_fois(self) -> None:
+        corps = "".join("l%02d%s\n" % (i, "-" * 16) for i in range(20))   # 20 lignes de 19 caractères
+        entrees, stats = self.lire(horo(1) + "\n" + corps + horo(2) + "\n",
+                                   max_line_length=40, max_entry_length=len(horo(1)) + 19 * 3)
+        self.assertEqual(len(entrees[0].lignes), 4)           # première ligne + 3 lignes de suite
+        self.assertEqual(entrees[0].nb_lignes, 21)
+        self.assertTrue(entrees[0].tronquee)
+        self.assertEqual(stats.tronquees, 1)
+        self.assertFalse(entrees[1].tronquee)
+        self.assertEqual([e.lineno for e in entrees], [1, 22])
+
+    def test_entree_pleine_verrouillee_comme_la_relecture(self) -> None:
+        # une grosse ligne refusée, puis une ligne courte qui tiendrait : elle n'est pas gardée non plus
+        texte = horo(1) + "\n" + "g" * 90 + "\ncourte\n" + horo(2) + "\n"
+        entrees, stats = self.lire(texte, max_line_length=40, max_entry_length=50)
+        self.assertEqual(entrees[0].lignes, [horo(1)])
+        self.assertEqual((entrees[0].nb_lignes, entrees[0].tronquee, stats.tronquees), (3, True, 1))
+
+    def test_valeurs_par_defaut(self) -> None:
+        p = profil()
+        self.assertEqual((p.max_line_length, p.max_entry_length, p.max_key_length), (65536, 1048576, 200))
 
 
 class TestPickle(unittest.TestCase):

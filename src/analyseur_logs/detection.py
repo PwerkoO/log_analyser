@@ -15,4 +15,9 @@ class Detection:
     debut: int                   # µs : première entrée (rafale) ou A (séquence)
     fin: int                     # µs : dernière entrée, B, ou échéance de A (manque, incomplet)
     cle: Tuple[Any, ...]         # valeurs de group_by / correlate (une date reste en µs)
-    entrees: Tuple[Entree, ...]  # les `count` entrées d'une rafale, (A, B) d'un suivi, (A,) sinon
+    entrees: Tuple[Entree, ...]  # entrées gardées : celles d'une rafale (voir `nombre`), (A, B) d'un suivi, (A,) sinon
+    nombre: int = 0              # entrées de la rafale s'il y en a plus que celles gardées (0 : `len(entrees)`)
+
+    @property
+    def nb_entrees(self) -> int:
+        return self.nombre or len(self.entrees)

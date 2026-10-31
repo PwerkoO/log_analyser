@@ -19,7 +19,7 @@ import os
 from typing import Dict, List, Tuple
 
 from analyseur_logs.config import Profil
-from analyseur_logs.parser import ErreurLecture
+from analyseur_logs.parser import ErreurLecture, ligne_bornee
 
 TAILLE_BLOC = 1024 * 1024      # un point de reprise par mégaoctet lu
 
@@ -45,12 +45,15 @@ class Relecteur:
 
     def _lire(self, texte: io.TextIOWrapper, chemin: str, lineno: int, a_sauter: int) -> Tuple[List[str], bool]:
         match, maximum = self.profil.start_line.match, self.profil.max_entry_lines
+        max_ligne, max_caracteres = self.profil.max_line_length, self.profil.max_entry_length
         lignes = []  # type: List[str]
-        courante = 0
-        for brute in texte:
-            ligne = brute[:-1] if brute.endswith("\n") else brute
-            if ligne.endswith("\r"):
-                ligne = ligne[:-1]
+        courante = taille = 0
+        tronquee = False   # mêmes coupes que le parser, pour que --full montre l'entrée de la recherche
+        while True:
+            lue = ligne_bornee(texte, max_ligne)
+            if lue is None:
+                break
+            ligne, coupee = lue
             if courante < a_sauter:
                 courante += 1
                 continue
@@ -59,15 +62,19 @@ class Relecteur:
                     raise ErreurLecture(chemin, "la ligne %d n'est plus le début d'une entrée : le fichier a changé "
                                         "depuis la recherche" % lineno)
                 lignes.append(ligne)
+                taille = len(ligne)
+                tronquee = coupee
             elif match(ligne) is not None:
-                return lignes, False
-            elif len(lignes) < maximum:
+                return lignes, tronquee
+            elif len(lignes) < maximum and taille + len(ligne) <= max_caracteres:
                 lignes.append(ligne)
+                taille += len(ligne)
+                tronquee = tronquee or coupee
             else:
-                return lignes, True   # suite au-delà de max_entry_lines : tronquée
+                return lignes, True   # suite au-delà de max_entry_lines ou max_entry_length : tronquée
         if not lignes:
             raise ErreurLecture(chemin, "la ligne %d n'existe plus : le fichier a changé depuis la recherche" % lineno)
-        return lignes, False
+        return lignes, tronquee
 
     def _point_de_reprise(self, chemin: str, lineno: int) -> Tuple[int, int]:
         """(numéro de ligne, position en octets) du dernier point de reprise au plus égal à `lineno`."""

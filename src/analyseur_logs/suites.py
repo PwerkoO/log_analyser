@@ -34,6 +34,9 @@ ENTETE = b"ALSUITE1"
 PREFIXE_SESSION = "analyseur-logs-"
 FICHIER_PID = "pid"
 AGE_SANS_PID = 86400.0      # un dossier sans fichier `pid` n'est purgé qu'après 24 h
+ESPACE_LIBRE_MIN = 1 << 30  # en dessous, le dossier temporaire est signalé (1 Gio)
+SYSTEMES_EN_MEMOIRE = ("tmpfs", "ramfs")
+SYSTEMES_RESEAU = ("cifs", "smb3", "smbfs", "nfs", "nfs4", "9p", "drvfs", "afs", "ceph", "glusterfs")
 CLE_TRI = Tuple[int, int, int, int]
 _par_t = itemgetter(0)
 
@@ -136,6 +139,55 @@ def purger_orphelins(dossier: Optional[str] = None, *, age_sans_pid: float = AGE
     return supprimes, echecs
 
 
+def type_de_montage(chemin_reel: str, texte_montages: str) -> Optional[str]:
+    """Type du système de fichiers qui contient `chemin_reel`, d'après le texte de `/proc/mounts`.
+
+    Le point de montage le plus long qui est un préfixe du chemin l'emporte ; les espaces d'un point de
+    montage sont écrits `\\040`. `None` si rien ne correspond."""
+    meilleur, type_ = -1, None   # type: int, Optional[str]
+    for ligne in texte_montages.splitlines():
+        morceaux = ligne.split()
+        if len(morceaux) < 3:
+            continue
+        point = morceaux[1].replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\")
+        racine = point.rstrip("/")
+        if (chemin_reel == point or chemin_reel.startswith(racine + "/")) and len(racine) > meilleur:
+            meilleur, type_ = len(racine), morceaux[2]
+    return type_
+
+
+def diagnostiquer_dossier(chemin: str, montages: Optional[str] = None, libre: Optional[int] = None) -> List[str]:
+    """Avertissements sur un dossier temporaire : en mémoire (tmpfs), partage réseau, espace libre faible.
+
+    `montages` (texte de `/proc/mounts`) et `libre` (octets) sont lus sur la machine s'ils ne sont pas donnés ;
+    tout échec de lecture est silencieux : ce diagnostic ne doit jamais gêner l'analyse."""
+    avertissements = []  # type: List[str]
+    if montages is None:
+        try:
+            with open("/proc/mounts", "r", encoding="utf-8", errors="replace") as f:
+                montages = f.read()
+        except OSError:
+            montages = ""
+    try:
+        systeme = type_de_montage(os.path.realpath(chemin), montages)
+    except (OSError, ValueError):
+        systeme = None
+    if systeme in SYSTEMES_EN_MEMOIRE:
+        avertissements.append("dossier temporaire en mémoire (%s) : le tri consomme de la RAM ; "
+                              "utilisez --tmp-dir sur un disque local" % systeme)
+    elif systeme is not None and (systeme in SYSTEMES_RESEAU or systeme.startswith("fuse")):
+        avertissements.append("dossier temporaire sur un partage réseau ou virtuel (%s) : lent et fragile ; "
+                              "utilisez --tmp-dir sur un disque local" % systeme)
+    if libre is None:
+        try:
+            libre = shutil.disk_usage(chemin).free
+        except OSError:
+            libre = None
+    if libre is not None and libre < ESPACE_LIBRE_MIN:
+        avertissements.append("espace libre faible dans le dossier temporaire : %d Mo" % (libre >> 20))
+    return avertissements
+
+
 class DossierSession:
     """Dossier temporaire d'une analyse, créé à la première écriture et toujours supprimé."""
 
@@ -143,6 +195,8 @@ class DossierSession:
         self._parent = dossier
         self._chemin = None  # type: Optional[str]
         self._compteur = 0
+        self.avertissements = []  # type: List[str]   # diagnostic du dossier, fait à la première écriture
+        self._diagnostique = False
 
     @property
     def cree(self) -> bool:
@@ -179,6 +233,9 @@ class DossierSession:
     def nouveau(self, prefixe: str) -> str:
         """Chemin d'un nouveau fichier de suite (crée le dossier de session au besoin)."""
         chemin = self.preparer()
+        if not self._diagnostique:   # au premier fichier de suite seulement : une analyse sans débordement n'est pas gênée
+            self._diagnostique = True
+            self.avertissements.extend(diagnostiquer_dossier(chemin))
         self._compteur += 1
         return os.path.join(chemin, "%s-%05d.suite" % (prefixe, self._compteur))
 
@@ -291,6 +348,20 @@ def _premier_non_inferieur(evenements: List[Evenement], borne: CLE_TRI) -> int:
     return bas
 
 
+CADENCE_ECHANTILLON = 256   # un événement sur 256 est mesuré (sys.getsizeof) : coût négligeable
+CAPACITE_PLANCHER = 1000    # le tampon adapté à la taille réelle ne descend jamais sous ce nombre d'événements
+OCTETS_ENTIER = 32          # un entier hors du cache des petits entiers
+OCTETS_CASE = 8             # la case de la liste qui contient l'événement
+
+
+def taille_evenement(evenement: Evenement) -> int:
+    """Octets en mémoire d'un événement `(t, fichier, lineno, regle, role, cle)` : le tuple, ses deux grands
+    entiers (`t`, `lineno`), sa clé et les valeurs de la clé, plus sa case dans la liste du tampon."""
+    cle = evenement[5]
+    return (sys.getsizeof(evenement) + 2 * OCTETS_ENTIER + sys.getsizeof(cle)
+            + sum([sys.getsizeof(v) for v in cle]) + OCTETS_CASE)
+
+
 class TrieurFichier:
     """Trie les événements d'un fichier avec une mémoire bornée (sélection par blocs).
 
@@ -298,10 +369,19 @@ class TrieurFichier:
     basse est écrite dans la suite **principale** (sa clé ne recule jamais), les événements
     en retard sur ce qui est déjà écrit vont dans `retard` (écrit en petites suites triées),
     la moitié haute reste en mémoire. `ajouter` est la `Sortie` du `Moteur`.
+
+    Avec `budget_octets`, la taille réelle des événements (échantillon d'un sur `CADENCE_ECHANTILLON`) corrige
+    l'estimation : s'ils pèsent plus que prévu, le tampon déborde plus tôt (jamais sous
+    `CAPACITE_PLANCHER` événements) ; il ne grandit jamais au-delà de `capacite`.
     """
 
-    def __init__(self, capacite: int, session: DossierSession, fichier: int) -> None:
+    def __init__(self, capacite: int, session: DossierSession, fichier: int,
+                 budget_octets: Optional[int] = None) -> None:
         self._capacite = max(capacite, 2)
+        self._nominale = self._capacite
+        self._budget = budget_octets
+        self._somme_echantillons = 0
+        self._nb_echantillons = 0
         self._session = session
         self._prefixe = "f%03d" % fichier
         self._tampon = []  # type: List[Evenement]
@@ -315,8 +395,21 @@ class TrieurFichier:
         tampon = self._tampon
         tampon.append(evenement)
         self.recus += 1
+        if self._budget is not None and not self.recus % CADENCE_ECHANTILLON:
+            self._mesurer(evenement)
         if len(tampon) >= self._capacite:
             self._deborder(len(tampon) // 2)
+
+    def _mesurer(self, evenement: Evenement) -> None:
+        self._somme_echantillons += taille_evenement(evenement)
+        self._nb_echantillons += 1
+        moyenne = max(1, self._somme_echantillons // self._nb_echantillons)
+        assert self._budget is not None
+        self._capacite = max(min(self._nominale, self._budget // moyenne), min(self._nominale, CAPACITE_PLANCHER), 2)
+
+    @property
+    def capacite(self) -> int:
+        return self._capacite
 
     def _deborder(self, combien: int) -> None:
         tampon = self._tampon

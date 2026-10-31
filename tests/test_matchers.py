@@ -951,7 +951,7 @@ class TestBancFixtures(unittest.TestCase):
 
     def test_entree_geante_erreur_lente_malgre_troncature(self) -> None:
         entrees = list(lire_fichier(self.chemin("entree_geante.log"), self.profil))
-        self.assertEqual(sum(1 for e in entrees if e.tronquee), 2)
+        self.assertEqual(sum(1 for e in entrees if e.tronquee), 3)
         compte = self.selections("entree_geante.log")
         self.assertEqual(compte["erreur-lente"], 1)
 

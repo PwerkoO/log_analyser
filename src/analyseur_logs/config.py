@@ -23,11 +23,17 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
 
+from analyseur_logs.regex_lentes import risque_redos
 from analyseur_logs.valeurs import UNITES_CHAMP, lire_duree, valider_format_date
 
 PLAFOND_ERREURS = 50
 TAILLE_MAX_PROFIL = 1024 * 1024
 PROFONDEUR_MAX = 64
+MAX_LIGNE_DEFAUT = 65536              # caractères gardés par ligne de log
+MAX_ENTREE_DEFAUT = 1048576           # caractères gardés par entrée (toutes ses lignes)
+MAX_CLE_DEFAUT = 200                  # caractères d'une valeur de clé group_by / correlate
+PLAFOND_ETAT_FENETRES = 10_000_000   # entrées gardées au pire par toutes les fenêtres (count × max_groups, sommé)
+OCTETS_PAR_ENTREE_FENETRE = 130      # estimation, pour le message d'erreur seulement
 VERSION_GRAMMAIRE = 1
 
 INCONNU = "?"  # type d'un champ dont la définition est invalide (cascade interne)
@@ -44,7 +50,9 @@ CLES_NOEUD = OPERATEURS_LOGIQUES + OPERATEURS_FEUILLE + ("field", "ignore_case")
 
 CLES_RACINE = (
     "version", "name", "start_line", "encoding", "fields", "timestamp_field", "date_format",
-    "level_field", "levels", "unmatched", "unmatched_limit", "max_entry_lines", "rules", "search", "stats",
+    "level_field", "levels", "unmatched", "unmatched_limit", "max_entry_lines", "max_line_length", "max_entry_length",
+    "max_key_length",
+    "rules", "search", "stats",
 )
 CLES_SEARCH = ("fields",)
 CLES_STATS = ("count_by", "summary", "by", "top", "max_keys", "max_buckets")
@@ -233,6 +241,10 @@ class Profil:
     besoin_raw: bool                         # `_raw` est lu : le parser doit le construire
     search_fields: Tuple[str, ...] = ()      # champs affichés par défaut par `search` (clé `search.fields`)
     stats: Mapping[str, Any] = MappingProxyType({})   # préréglage de `stats` : seulement les clés présentes, validées
+    max_line_length: int = MAX_LIGNE_DEFAUT  # une ligne plus longue est coupée (le reste est lu mais ignoré)
+    max_entry_length: int = MAX_ENTREE_DEFAUT   # au-delà, les lignes de suite d'une entrée ne sont plus gardées
+    max_key_length: int = MAX_CLE_DEFAUT     # valeurs texte de group_by / correlate : coupées à cette longueur
+    avertissements: Tuple["ErreurValidation", ...] = ()   # regex à risque de lenteur extrême : le profil reste valide
 
 
 @dataclass(frozen=True)
@@ -253,6 +265,7 @@ class Selection:
     regles: Tuple[RegleEntree, ...]          # vide : pas de critère de règle
     champs: Tuple[str, ...]                  # champs affichés ; vide : première ligne de l'entrée
     besoin_raw: bool                         # le matcher lit `_raw` : le parser doit le construire
+    avertissements: Tuple["ErreurValidation", ...] = ()   # regex à risque de lenteur extrême
 
 
 @dataclass(frozen=True)
@@ -418,6 +431,15 @@ def _refuser_constante(nom: str) -> Any:
 
 # ------------------------------------------------------------------ outils
 
+def _espaces(n: int) -> str:
+    return "{:,}".format(n).replace(",", " ")
+
+
+def _taille_estimee(entrees: int) -> str:
+    octets = entrees * OCTETS_PAR_ENTREE_FENETRE
+    return "%.1f Go" % (octets / 2 ** 30) if octets >= 2 ** 30 else "%d Mo" % max(1, octets // 2 ** 20)
+
+
 def _cle(chemin: str, nom: str) -> str:
     nom = str(nom)
     if _IDENTIFIANT.match(nom):
@@ -501,6 +523,7 @@ class _Validateur:
     def __init__(self, source: str) -> None:
         self.source = source
         self.erreurs = []  # type: List[ErreurValidation]
+        self.avertissements = []  # type: List[ErreurValidation]   # heuristique ReDoS : jamais bloquant
         self.tronque = False
         self.champs = {
             nom: ChampConnu(nom, TypeChamp(type_), "pseudo") for nom, type_ in PSEUDO_CHAMPS.items()
@@ -522,6 +545,11 @@ class _Validateur:
             raise _Arret()
         self.erreurs.append(ErreurValidation(chemin, message))
 
+    def avertir_regex(self, chemin: str, motif: str, flags: int = 0) -> None:
+        message = risque_redos(motif, flags)
+        if message:
+            self.avertissements.append(ErreurValidation(chemin, message))
+
     # -- racine
 
     def profil(self, d: Dict[str, Any]) -> Optional[Profil]:
@@ -540,6 +568,12 @@ class _Validateur:
         unmatched = self.unmatched(d)
         unmatched_limit = self.entier(d, "unmatched_limit", "", 1000, 1)
         max_entry_lines = self.entier(d, "max_entry_lines", "", 1000, 1)
+        max_line_length = self.entier(d, "max_line_length", "", MAX_LIGNE_DEFAUT, 1)
+        max_entry_length = self.entier(d, "max_entry_length", "", MAX_ENTREE_DEFAUT, 1)
+        max_key_length = self.entier(d, "max_key_length", "", MAX_CLE_DEFAUT, 1)
+        if (max_line_length is not None and max_entry_length is not None and max_entry_length < max_line_length
+                and "max_entry_length" in d):
+            self.err("max_entry_length", "doit être supérieur ou égal à max_line_length (%d)" % max_line_length)
         regles = self.regles(d, timestamp_field)
         search_fields = self.search(d)
         self.timestamp_field = timestamp_field
@@ -558,6 +592,9 @@ class _Validateur:
             sequences=tuple(r for r in regles if isinstance(r, RegleSequence)),
             champs=MappingProxyType(self.champs), besoin_raw=self.besoin_raw,
             search_fields=search_fields, stats=MappingProxyType(stats),
+            max_line_length=max_line_length or MAX_LIGNE_DEFAUT, max_key_length=max_key_length or MAX_CLE_DEFAUT,
+            max_entry_length=max(max_entry_length or MAX_ENTREE_DEFAUT, max_line_length or MAX_LIGNE_DEFAUT),
+            avertissements=tuple(self.avertissements),
         )
 
     def version(self, d: Dict[str, Any]) -> Optional[int]:
@@ -622,6 +659,7 @@ class _Validateur:
         if motif is None:
             self.err("start_line", "regex invalide : %s" % message)
             return None, ()
+        self.avertir_regex("start_line", v)
         groupes = tuple(sorted(motif.groupindex, key=lambda nom: motif.groupindex[nom]))
         if not groupes:
             self.err("start_line", "au moins un groupe nommé « (?P<nom>…) » est nécessaire")
@@ -918,7 +956,7 @@ class _Validateur:
             else profil.search_fields
         if self.erreurs or champs is None or regles is None:
             return None
-        return Selection(match, regles, champs, self.besoin_raw)
+        return Selection(match, regles, champs, self.besoin_raw, tuple(self.avertissements))
 
     def regles_choisies(self, profil: Profil, v: Any) -> Optional[Tuple[RegleEntree, ...]]:
         if v is None:
@@ -963,6 +1001,13 @@ class _Validateur:
             regle = self.regle(i, r, noms, timestamp_field)
             if regle is not None:
                 resultat.append(regle)
+        fenetres = [r for r in resultat if isinstance(r, RegleFenetre)]
+        total = sum(r.count * r.max_groups for r in fenetres)
+        if total > PLAFOND_ETAT_FENETRES and len(fenetres) > 1 and all(
+                r.count * r.max_groups <= PLAFOND_ETAT_FENETRES for r in fenetres):
+            self.err("rules", "les fenêtres gardent ensemble au plus %s entrées (somme des count × max_groups), "
+                              "plafond %s (≈ %s) : réduire count ou max_groups"
+                     % (_espaces(total), _espaces(PLAFOND_ETAT_FENETRES), _taille_estimee(total)))
         return tuple(resultat)
 
     def regle(self, i: int, r: Any, noms: Dict[str, int],
@@ -1048,6 +1093,13 @@ class _Validateur:
         group_by = self.liste_champs(r, "group_by", chemin)
         max_groups = self.entier(r, "max_groups", chemin, 10000, 1)
         if match is None or count is None or within is None or group_by is None or max_groups is None:
+            return None
+        if count * max_groups > PLAFOND_ETAT_FENETRES:
+            self.err(_cle(chemin, "max_groups" if "max_groups" in r else "count"),
+                     "count × max_groups = %s dépasse le plafond de %s entrées gardées en mémoire (≈ %s) : "
+                     "réduire count ou max_groups"
+                     % (_espaces(count * max_groups), _espaces(PLAFOND_ETAT_FENETRES),
+                        _taille_estimee(count * max_groups)))
             return None
         return RegleFenetre(name, i, chemin, match, count, within, group_by, max_groups)
 
@@ -1220,6 +1272,8 @@ class _Validateur:
                 regex, message = _compiler(valeur, re.IGNORECASE if ignore_case else 0)
                 if regex is None:
                     self.err(cop, "regex invalide : %s" % message)
+                else:
+                    self.avertir_regex(cop, valeur, re.IGNORECASE if ignore_case else 0)
         elif operateur == "exists":
             if not isinstance(valeur, bool):
                 self.err(cop, "booléen attendu")
@@ -1344,6 +1398,7 @@ class _Validateur:
         if regex is None:
             self.err(c, "regex invalide : %s" % message)
             return None
+        self.avertir_regex(c, v)
         if "v" in regex.groupindex:
             return regex, "v"
         if regex.groups == 1:

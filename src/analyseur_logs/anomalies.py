@@ -17,7 +17,7 @@ from analyseur_logs.detection import Detection
 from analyseur_logs.moteur import CLE, FICHIER, LIGNE, REGLE, ROLE, T, Evenement, microsecondes
 from analyseur_logs.ordre import Analyse
 from analyseur_logs.sequences import Sequence
-from analyseur_logs.windows import Fenetre
+from analyseur_logs.windows import GARDER_EXTREMITES, Fenetre
 
 
 def regles_multi(profil: Profil) -> Tuple[str, ...]:
@@ -26,7 +26,9 @@ def regles_multi(profil: Profil) -> Tuple[str, ...]:
 
 
 class Detecteur:
-    def __init__(self, profil: Profil, regles: Optional[Collection[str]] = None) -> None:
+    def __init__(self, profil: Profil, regles: Optional[Collection[str]] = None,
+                 garder: int = GARDER_EXTREMITES) -> None:
+        """`garder` : entrées conservées par rafale (2 : première et dernière ; `GARDER_TOUT` : toutes)."""
         self.profil = profil
         choisies = set(regles) if regles is not None else None
         self._fenetres = {}  # type: Dict[int, Fenetre]
@@ -35,7 +37,7 @@ class Detecteur:
             if choisies is not None and regle.name not in choisies:
                 continue
             if isinstance(regle, RegleFenetre):
-                self._fenetres[regle.index] = Fenetre(regle)
+                self._fenetres[regle.index] = Fenetre(regle, garder)
             elif isinstance(regle, RegleSequence):
                 self._sequences[regle.index] = Sequence(regle)
         self._liste = [self._sequences[i] for i in sorted(self._sequences)]   # type: List[Sequence]

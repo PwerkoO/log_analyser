@@ -189,6 +189,44 @@ class TestExecuterAnalyse(unittest.TestCase):
         self.assertEqual(err, "")
 
 
+class TestRegexLentes(unittest.TestCase):
+    """Une regex à risque de lenteur extrême est signalée, jamais refusée."""
+
+    def profil_lent(self, tmp: str) -> str:
+        with open(EXEMPLE, encoding="utf-8") as f:
+            donnees = json.load(f)
+        donnees["rules"].append({"name": "lente", "match": {"field": "message", "regex": "(\\w+\\s?)+$"}})
+        chemin = os.path.join(tmp, "lent.json")
+        with open(chemin, "w", encoding="utf-8") as f:
+            json.dump(donnees, f)
+        return chemin
+
+    def test_check_avertit_et_sort_en_0(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = lancer(["check", self.profil_lent(tmp)])
+        self.assertEqual(code, CODE_OK)
+        self.assertIn("profil valide", out)
+        self.assertIn("rules[6].match.regex : avertissement : quantificateurs imbriqués", out)
+        self.assertEqual(err, "")
+
+    def test_check_sans_risque_sans_avertissement(self) -> None:
+        self.assertNotIn("avertissement", lancer(["check", EXEMPLE])[1])
+
+    def test_critere_lent_dans_le_bilan_masque_par_quiet(self) -> None:
+        code, _, err = lancer(["search", EXEMPLE, SIMPLE, "--processes", "1", "--regex", "(x+)+y", "--count"])
+        self.assertEqual(code, CODE_OK)
+        self.assertIn("critère de recherche : avertissement : quantificateurs imbriqués", err)
+        _, _, err = lancer(["search", EXEMPLE, SIMPLE, "--processes", "1", "--regex", "(x+)+y", "--count", "--quiet"])
+        self.assertEqual(err, "")
+
+    def test_profil_lent_dans_le_bilan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _, err = lancer(["search", self.profil_lent(tmp), SIMPLE, "--processes", "1", "--regex", "x",
+                                   "--count"])
+        self.assertEqual(code, CODE_OK)
+        self.assertIn("rules[6].match.regex : avertissement", err)
+
+
 class TestErreurInterne(unittest.TestCase):
     """Filet de `main` : une erreur inattendue donne un message court et le code 70, jamais une trace."""
 
@@ -279,6 +317,20 @@ class TestSearch(unittest.TestCase):
         code, out, err = chercher("--regex", "ERROR", "--quiet")
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(out)
+
+    def test_count_demande_a_ne_rien_trier(self) -> None:
+        vues = []  # type: list
+        vrai = construire_demande
+
+        def espion(args: argparse.Namespace) -> object:
+            demande = vrai(args)
+            vues.append(demande.compter)
+            return demande
+
+        with mock.patch("analyseur_logs.cli.construire_demande", espion):
+            chercher("--regex", "ERROR", "--count", "--quiet")
+            chercher("--regex", "ERROR", "--quiet")
+        self.assertEqual(vues, [True, False])
 
     def test_count(self) -> None:
         self.assertEqual(chercher("--regex", "ERROR", "--count", "--quiet")[1], "4\n")

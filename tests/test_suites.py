@@ -12,7 +12,8 @@ from unittest import mock
 
 from analyseur_logs import suites
 from analyseur_logs.suites import (DossierSession, EcrivainSuite, ErreurTri, Suite, TrieurFichier,
-                                   fusionner, lire_suite, processus_vivant, purger_orphelins)
+                                   diagnostiquer_dossier, fusionner, lire_suite, processus_vivant, purger_orphelins,
+                                   type_de_montage)
 
 Ev = Tuple[Any, ...]
 FD = "/proc/self/fd"
@@ -365,6 +366,51 @@ class TestTrieurFichier(Base):
                         self.assertEqual(sortie, sorted(evenements, key=cle_tri))
                         self.assertEqual(t.recus, n)
 
+    def evenements_a_cle(self, n: int, longueur: int) -> List[Ev]:
+        return [ev((i * 7919) % 1000, i, cle=("k" * longueur,)) for i in range(n)]
+
+    def test_taille_evenement_mesuree(self) -> None:
+        petit = suites.taille_evenement(ev(1, 1, cle=("a",)))
+        gros = suites.taille_evenement(ev(1, 1, cle=("a" * 5000,)))
+        self.assertGreater(gros - petit, 4900)
+        self.assertGreater(petit, 150)
+        self.assertEqual(suites.taille_evenement(ev(1, 1)), suites.taille_evenement(ev(1, 1)))
+
+    def test_budget_en_octets_fait_deborder_plus_tot_les_gros_evenements(self) -> None:
+        capacite, nominal, n = 10000, 250, 4000
+        petit = TrieurFichier(capacite, self.session, 0, capacite * nominal)
+        self.alimenter(petit, self.evenements_a_cle(n, 5))
+        self.assertGreater(petit.capacite, 8000)       # à peine plus lourds que l'estimation de 250 octets
+        self.assertFalse(self.session.cree)            # 4 000 petits événements tiennent dans le tampon
+        gros = TrieurFichier(capacite, self.session, 1, capacite * nominal)
+        self.alimenter(gros, self.evenements_a_cle(n, 2000))
+        self.assertLess(gros.capacite, 1500)           # ~2 Ko chacun : le tampon de 2,5 Mo en contient ~1 200
+        self.assertGreaterEqual(gros.capacite, suites.CAPACITE_PLANCHER)
+        self.assertTrue(self.session.cree)             # les mêmes 4 000 gros événements ont débordé sur disque
+        gros.abandonner()
+
+    def test_budget_en_octets_tri_toujours_exact(self) -> None:
+        evenements = self.evenements_a_cle(5000, 3000)
+        t = TrieurFichier(10000, self.session, 0, 10000 * 250)
+        self.alimenter(t, evenements)
+        sur_disque, memoire = t.terminer(0)
+        self.assertGreater(len(sur_disque), 0)
+        self.assertEqual(list(fusionner(sur_disque, [memoire], self.session)), sorted(evenements, key=cle_tri))
+
+    def test_plancher_pour_des_evenements_enormes(self) -> None:
+        t = TrieurFichier(10000, self.session, 0, 10000 * 250)
+        self.alimenter(t, self.evenements_a_cle(300, 200_000))
+        self.assertEqual(t.capacite, suites.CAPACITE_PLANCHER)
+
+    def test_sans_budget_ou_petite_capacite_rien_n_est_mesure(self) -> None:
+        t = TrieurFichier(10000, self.session, 0)
+        self.alimenter(t, self.evenements_a_cle(600, 5000))
+        self.assertEqual(t.capacite, 10000)   # sans budget : comportement inchangé
+        t = TrieurFichier(4, self.session, 0, 4 * 250)   # capacité de test minuscule : jamais au-dessus de la nominale
+        self.alimenter(t, self.evenements_a_cle(600, 5000))
+        self.assertEqual(t.capacite, 4)
+        t.abandonner()
+
     def test_egalites_de_t_gardent_l_ordre_du_fichier(self) -> None:
         evenements = motif("egalites", 50)
         t = self.trieur()
@@ -686,3 +732,74 @@ class TestPurgeOrphelins(Base):
         self.assertFalse(processus_vivant(2 ** 22 + 12345, None))
         if suites._debut_processus(os.getpid()) is not None:
             self.assertFalse(processus_vivant(os.getpid(), -1))   # pid réutilisé : autre date de début
+
+
+MONTAGES = """sysfs /sys sysfs rw,nosuid 0 0
+/dev/sda1 / ext4 rw,relatime 0 0
+tmpfs /tmp tmpfs rw,nosuid,nodev 0 0
+tmpfs /run tmpfs rw 0 0
+//srv/partage /mnt/partage cifs rw,vers=3.0 0 0
+C:\\134 /mnt/c drvfs rw 0 0
+/dev/sdb1 /mnt/disque\\040externe ext4 rw 0 0
+/dev/sdc1 /tmp/vrai-disque xfs rw 0 0
+"""
+
+
+class TestDiagnosticDossier(unittest.TestCase):
+    def test_type_de_montage_le_plus_long_l_emporte(self) -> None:
+        self.assertEqual(type_de_montage("/tmp/analyseur-logs-x", MONTAGES), "tmpfs")
+        self.assertEqual(type_de_montage("/tmp/vrai-disque/a", MONTAGES), "xfs")      # montage imbriqué
+        self.assertEqual(type_de_montage("/home/moi/tmp", MONTAGES), "ext4")
+        self.assertEqual(type_de_montage("/mnt/partage/logs", MONTAGES), "cifs")
+        self.assertEqual(type_de_montage("/mnt/c/Users", MONTAGES), "drvfs")
+        self.assertEqual(type_de_montage("/mnt/disque externe/x", MONTAGES), "ext4")   # \040 = espace
+
+    def test_prefixe_de_nom_n_est_pas_un_montage(self) -> None:
+        self.assertEqual(type_de_montage("/tmpfoo/x", MONTAGES), "ext4")   # pas /tmp
+        self.assertEqual(type_de_montage("/tmp", MONTAGES), "tmpfs")
+        self.assertIsNone(type_de_montage("/x", "tmpfs /tmp tmpfs rw 0 0\n"))
+        self.assertIsNone(type_de_montage("/tmp", ""))
+        self.assertIsNone(type_de_montage("/tmp", "ligne trop courte\n\n"))
+
+    def test_avertissements_selon_le_systeme(self) -> None:
+        with mock.patch("analyseur_logs.suites.os.path.realpath", side_effect=lambda p: p):
+            a = diagnostiquer_dossier("/tmp/s", MONTAGES, libre=10 << 30)
+            self.assertEqual(len(a), 1)
+            self.assertIn("en mémoire (tmpfs)", a[0])
+            self.assertIn("--tmp-dir", a[0])
+            a = diagnostiquer_dossier("/mnt/partage/s", MONTAGES, libre=10 << 30)
+            self.assertEqual(len(a), 1)
+            self.assertIn("partage réseau", a[0])
+            self.assertIn("cifs", a[0])
+            self.assertEqual(diagnostiquer_dossier("/home/x", MONTAGES, libre=10 << 30), [])
+
+    def test_espace_libre_faible(self) -> None:
+        with mock.patch("analyseur_logs.suites.os.path.realpath", side_effect=lambda p: p):
+            a = diagnostiquer_dossier("/home/x", MONTAGES, libre=800 << 20)
+            self.assertEqual(a, ["espace libre faible dans le dossier temporaire : 800 Mo"])
+            self.assertEqual(diagnostiquer_dossier("/home/x", MONTAGES, libre=suites.ESPACE_LIBRE_MIN), [])
+
+    def test_fuse_est_un_systeme_virtuel(self) -> None:
+        with mock.patch("analyseur_logs.suites.os.path.realpath", side_effect=lambda p: p):
+            a = diagnostiquer_dossier("/m/x", "sshfs /m fuse.sshfs rw 0 0\n", libre=10 << 30)
+        self.assertEqual(len(a), 1)
+
+    def test_lecture_impossible_est_silencieuse(self) -> None:
+        with mock.patch("builtins.open", side_effect=OSError("pas de /proc")), \
+                mock.patch("analyseur_logs.suites.shutil.disk_usage", side_effect=OSError("x")):
+            self.assertEqual(diagnostiquer_dossier("/home/x"), [])
+
+    def test_session_diagnostique_une_seule_fois_a_la_premiere_ecriture(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            session = DossierSession(tmp)
+            appels = []  # type: List[str]
+            with mock.patch("analyseur_logs.suites.diagnostiquer_dossier",
+                            side_effect=lambda chemin: appels.append(chemin) or ["alerte"]):
+                self.assertEqual(session.avertissements, [])
+                session.preparer()
+                self.assertEqual(appels, [])           # créer le dossier ne suffit pas
+                session.nouveau("a")
+                session.nouveau("b")
+            self.assertEqual(len(appels), 1)
+            self.assertEqual(session.avertissements, ["alerte"])
+            session.fermer()

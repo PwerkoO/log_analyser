@@ -39,6 +39,7 @@ class DemandeRecherche:
     depuis: Optional[int] = None             # microsecondes depuis 1970, borne incluse
     jusqua: Optional[int] = None             # microsecondes depuis 1970, borne exclue
     limite: Optional[int] = None             # chaque fichier ne garde que ses `limite` plus anciens résultats
+    compter: bool = False                    # seul le nombre de résultats compte : rien n'est gardé, trié ni écrit
 
     def donnees(self) -> Dict[str, Any]:
         """Objet à valider par `config.valider_selection`."""

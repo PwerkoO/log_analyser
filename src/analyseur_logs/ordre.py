@@ -72,6 +72,7 @@ class ResultatFichier:
     intervalle: Optional[Tuple[int, int]] = None   # (plus petit t, plus grand t) des événements
     erreur: Optional[Exception] = None             # ErreurLecture ou ArretStrict
     agregat: Optional[Agregat] = None              # statistiques du fichier (analyse avec `stats`) ; vidé une fois fusionné
+    avertissements: List[str] = field(default_factory=list)   # diagnostic du dossier temporaire (voir `DossierSession`)
 
 
 @dataclass
@@ -167,6 +168,8 @@ def agreger(par_fichier: Sequence[Statistiques], limite: int) -> Tuple[Statistiq
         total.lignes += s.lignes
         total.entrees += s.entrees
         total.tronquees += s.tronquees
+        total.lignes_coupees += s.lignes_coupees
+        total.cles_coupees += s.cles_coupees
         total.desordre += s.desordre
         total.octets_lus += s.octets_lus
         total.octets_total += s.octets_total
@@ -197,22 +200,26 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
                     garder_max: int, session: DossierSession, arret: Optional[Callable[[], bool]],
                     rapport: Optional[Callable[[Statistiques], None]],
                     recherche: Optional[Recherche] = None, filtre: Optional[FiltreMulti] = None,
-                    calcul_stats: Optional[CalculStats] = None) -> ResultatFichier:
+                    calcul_stats: Optional[CalculStats] = None,
+                    octets_evenement: int = OCTETS_PAR_EVENEMENT) -> ResultatFichier:
     """Lit un fichier, trie ses événements ; utilisé tel quel par le mode séquentiel et par les processus.
 
     Avec `recherche`, seuls les événements de la recherche sont produits (ni fenêtres ni séquences) ;
     avec `recherche.demande.limite`, seuls les plus anciens sont gardés (si la limite tient dans
     le tampon), `stats.evenements` comptant tout de même toutes les entrées trouvées.
     """
-    trieur = TrieurFichier(capacite, session, index)
+    trieur = TrieurFichier(capacite, session, index, capacite * octets_evenement)
     stats = Statistiques(chemin)
     agregat = calcul_stats.nouvel_agregat() if calcul_stats is not None else None
     limiteur = None  # type: Optional[Limiteur]
-    if recherche is not None and recherche.demande.limite is not None and recherche.demande.limite <= capacite:
+    compter = recherche is not None and recherche.demande.compter   # `stats.evenements` compte quand même tout
+    sortie = _jeter if compter else trieur.ajouter   # type: Callable[[Evenement], None]
+    if (recherche is not None and not compter and recherche.demande.limite is not None
+            and recherche.demande.limite <= capacite):
         limiteur = Limiteur(recherche.demande.limite)   # plus anciens seulement : ni tri ni disque
     try:
         resultat = analyser_fichier(chemin, profil, fichier=index,
-                                    sortie=limiteur.ajouter if limiteur is not None else trieur.ajouter,
+                                    sortie=limiteur.ajouter if limiteur is not None else sortie,
                                     predicats=predicats, arret=arret, progression=rapport, stats=stats,
                                     collecte=(recherche.etape if recherche is not None else
                                               calcul_stats.collecte(agregat) if calcul_stats is not None and agregat is not None
@@ -229,7 +236,11 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
         raise
     suites, memoire = trieur.terminer(garder_max)
     return ResultatFichier(index, stats, resultat.complet, suites, memoire, _intervalle(suites, memoire),
-                           agregat=agregat)
+                           agregat=agregat, avertissements=list(session.avertissements))
+
+
+def _jeter(evenement: Evenement) -> None:
+    """Sortie d'une recherche qui ne fait que compter (`--count`) : ni tampon, ni tri, ni disque."""
 
 
 def _taille(chemin: str) -> int:
@@ -289,6 +300,14 @@ class Analyse:
         self.recherche = Recherche(self.profil, recherche) if recherche is not None else None   # ErreurConfig
         self.octets_evenement = OCTETS_PAR_EVENEMENT + (
             OCTETS_PAR_CHAMP * len(self.recherche.champs) if self.recherche is not None else 0)
+        for avertissement in self.profil.avertissements:
+            self.avertissements.append("%s: %s : avertissement : %s"
+                                       % (source_profil, avertissement.chemin, avertissement.message))
+        critere = self.recherche.selection if self.recherche is not None else (
+            self.calcul_stats.selection if self.calcul_stats is not None else None)
+        if critere is not None:
+            for avertissement in critere.avertissements:
+                self.avertissements.append("critère de recherche : avertissement : %s" % avertissement.message)
         self._arret = arret
         self._progression = progression
         self.resultats = []  # type: List[ResultatFichier]
@@ -322,6 +341,10 @@ class Analyse:
         else:
             resultats = self._lire_sequentiel()
         self.resultats = resultats
+        for r in resultats:
+            for message in r.avertissements:   # un même dossier peut être signalé par plusieurs fichiers
+                if message not in self.avertissements:
+                    self.avertissements.append(message)
         for r in resultats:
             if r.erreur is not None:
                 raise r.erreur
@@ -359,7 +382,7 @@ class Analyse:
             rapport = self._rapport_sequentiel(index, resultats, octets_total) if self._progression else None
             resultat = traiter_fichier(index, chemin, self.profil, self.predicats, capacite, restant,
                                        self.session, self._arret, rapport, self.recherche, self.filtre,
-                                       self.calcul_stats)
+                                       self.calcul_stats, self.octets_evenement)
             self.absorber(resultat)
             resultats.append(resultat)
             restant -= len(resultat.memoire)
@@ -383,6 +406,8 @@ class Analyse:
         """Résultats de la recherche, triés par date puis fichier puis ligne (paresseux, une seule fois)."""
         if self.recherche is None:
             raise RuntimeError("trouvailles() exige une analyse créée avec une recherche")
+        if self.recherche.demande.compter:
+            raise RuntimeError("trouvailles() est inutilisable pour une recherche qui ne fait que compter")
         decoder = self.recherche.decoder
         for evenement in self.evenements():
             yield decoder(evenement)

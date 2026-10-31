@@ -183,6 +183,20 @@ class TestParallele(unittest.TestCase):
         self.assertIn("mémoire", str(ctx.exception))
         self.assertEqual(multiprocessing.active_children(), [])
 
+    def test_compter_en_parallele_sans_dossier_temporaire(self) -> None:
+        chemins = self.trois()[:2]
+        dossier = tempfile.mkdtemp()   # hors de self.tmp, que verifier_rien_laisse inspecte
+        self.addCleanup(shutil.rmtree, dossier, True)
+        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, memoire=1, dossier=dossier),
+                     recherche=DemandeRecherche()) as a:
+            attendu = a.lire().evenements
+        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, memoire=1, dossier=dossier),
+                     recherche=DemandeRecherche(compter=True)) as a:
+            bilan = a.lire()
+            self.assertEqual(bilan.evenements, attendu)
+            self.assertFalse(a.session.cree)
+            self.assertEqual(os.listdir(dossier), [])
+
     def test_echec_d_initialisation_du_fils_message_exact(self) -> None:
         # un profil que le fils ne peut pas recharger : l'erreur vient du fils, pas d'un « arrêt brutal »
         chemins = self.trois()[:2]

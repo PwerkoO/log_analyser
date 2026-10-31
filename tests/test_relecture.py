@@ -82,6 +82,40 @@ class TestEntree(Base):
         self.assertEqual(r.entree(chemin, 2)[0], [entete(2), "\tsuite"])
 
 
+class TestMemesCoupesQueLeParser(Base):
+    """`--full` doit montrer la même entrée que la recherche : mêmes coupes de ligne et d'entrée."""
+
+    def comparer(self, contenu: str, **extra: Any) -> None:
+        chemin = self.ecrire(contenu.encode("utf-8"))
+        p = profil(**extra)
+        stats = Statistiques(chemin)
+        with open(chemin, encoding="utf-8", newline="\n") as f:
+            entrees = list(lire_entrees(p, f, stats))
+        relecteur = Relecteur(p)
+        for e in entrees:
+            self.assertEqual(relecteur.entree(chemin, e.lineno), (e.lignes, e.tronquee), "ligne %d" % e.lineno)
+
+    def test_ligne_geante_dans_une_entree(self) -> None:
+        self.comparer("\n".join([entete(1), "x" * 5000, "\tsuite", entete(2), "y" * 5000 + " fin"]) + "\n",
+                      max_line_length=100)
+
+    def test_ligne_de_debut_geante_et_derniere_sans_fin_de_ligne(self) -> None:
+        self.comparer(entete(1) + "z" * 3000 + "\n" + entete(2) + "\n" + "w" * 3000, max_line_length=100)
+
+    def test_max_entry_length(self) -> None:
+        corps = "".join("detail %02d........\n" % i for i in range(30))
+        self.comparer(entete(1) + "\n" + corps + entete(2) + "\n", max_line_length=60, max_entry_length=120)
+
+    def test_grosse_ligne_puis_ligne_courte(self) -> None:
+        self.comparer("\n".join([entete(1), "g" * 90, "courte", entete(2)]) + "\n",
+                      max_line_length=40, max_entry_length=50)
+
+    def test_ligne_coupee_conservee_et_marquee(self) -> None:
+        chemin = self.ecrire((entete(1) + "\n" + "q" * 4000 + "\n" + entete(2) + "\n").encode())
+        lignes, tronquee = Relecteur(profil(max_line_length=100)).entree(chemin, 1)
+        self.assertEqual((lignes[1], tronquee), ("q" * 100, True))
+
+
 class TestChangements(Base):
     def test_fichier_modifie(self) -> None:
         chemin = self.ecrire((entete(1) + "\nplus un début\n" + entete(2) + "\n").encode())

@@ -5,16 +5,17 @@ entrée (`start_line`) à l'entrée en cours, type les groupes de `start_line` e
 les éléments non reconnus selon `unmatched`. Il n'évalue ni matchers, ni actions, ni
 fenêtres : ces modules consomment le flux d'`Entree`.
 
-Mémoire bornée : une seule entrée en cours (au plus `max_entry_lines` lignes gardées),
-des compteurs et au plus `unmatched_limit` éléments non reconnus. Seule limite connue :
-une ligne géante sans `\\n` est lue en entier (voir docs/grammaire.md §9).
+Mémoire bornée : une seule entrée en cours (au plus `max_entry_lines` lignes et `max_entry_length`
+caractères gardés), des compteurs et au plus `unmatched_limit` éléments non reconnus. Une ligne
+de plus de `max_line_length` caractères est coupée : son début est gardé, le reste est lu par
+morceaux et jeté (`Statistiques.lignes_coupees`), sans changer la numérotation des lignes.
 """
 import datetime
 import io
 import os
 import stat
 from dataclasses import dataclass, field
-from functools import cached_property
+from functools import cached_property, partial
 from typing import Any, BinaryIO, Callable, Dict, Iterable, Iterator, List, Match, Optional, TextIO, Tuple
 
 from analyseur_logs.config import Profil
@@ -24,6 +25,7 @@ RAISONS = ("orpheline", "date", "niveau")
 LONGUEUR_EXTRAIT = 200
 TAILLE_TAMPON = 1024 * 1024
 CADENCE_SUIVI = 0x10000  # `suivi` est appelé toutes les 65 536 lignes
+TAILLE_AVALEE = 65536    # caractères lus à la fois pour jeter la fin d'une ligne coupée
 
 
 class ErreurLecture(Exception):
@@ -68,6 +70,7 @@ class Statistiques:
     lignes: int = 0
     entrees: int = 0
     tronquees: int = 0
+    lignes_coupees: int = 0                 # lignes de plus de `max_line_length` caractères (début gardé, fin jetée)
     desordre: int = 0                       # entrées à horodatage valide plus anciennes que la plus récente déjà vue
                                             # (celles au niveau invalide comptent, celles à la date invalide non)
     octets_lus: int = 0                     # position dans le fichier (progression), approximative
@@ -78,6 +81,7 @@ class Statistiques:
     selections: Dict[str, int] = field(default_factory=dict)   # par règle d'entrée (rempli par le moteur)
     sans_cle: Dict[str, int] = field(default_factory=dict)     # entrées sans clé group_by / correlate
     evenements: int = 0                                        # événements émis pour fenêtres, séquences et recherches
+    cles_coupees: int = 0                                      # valeurs de group_by / correlate coupées à max_key_length
     sans_date: int = 0                                         # recherche : entrées qui correspondent mais sans date valide
     horodatage_max: Optional[datetime.datetime] = None         # date valide la plus récente lue (fin de flux des séquences)
 
@@ -162,10 +166,39 @@ def lire_fichier(chemin: str, profil: Profil, stats: Optional[Statistiques] = No
             def suivi() -> None:
                 stats.octets_lus = tampon.tell()
 
-            yield from lire_entrees(profil, f, stats, suivi)
+            lignes = iter(partial(f.readline, profil.max_line_length + 2), "")
+            yield from lire_entrees(profil, lignes, stats, suivi, partial(avaler_fin_de_ligne, f))
             stats.octets_lus = stats.octets_total
         except OSError as e:
             raise ErreurLecture(chemin, "erreur pendant la lecture : %s" % (e.strerror or e))
+
+
+def avaler_fin_de_ligne(flux: TextIO) -> None:
+    """Jette le reste de la ligne en cours (jusqu'au `\\n` ou à la fin du flux), par morceaux : mémoire bornée."""
+    while True:
+        morceau = flux.readline(TAILLE_AVALEE)
+        if not morceau or morceau.endswith("\n"):
+            return
+
+
+def ligne_bornee(flux: TextIO, maximum: int) -> Optional[Tuple[str, bool]]:
+    """Ligne suivante sans fin de ligne, coupée à `maximum` caractères : (texte, coupée) ; `None` en fin de flux.
+
+    Même règle que `lire_entrees` (fin de ligne `\\n` ou `\\r\\n` non comptée) ; utilisé par `relecture`."""
+    brute = flux.readline(maximum + 2)
+    if not brute:
+        return None
+    coupee = False
+    if len(brute) >= maximum + 2 and not brute.endswith("\n"):
+        avaler_fin_de_ligne(flux)
+        coupee = True
+    if brute.endswith("\n"):
+        brute = brute[:-1]
+    if brute.endswith("\r"):
+        brute = brute[:-1]
+    if coupee or len(brute) > maximum:
+        return brute[:maximum], True
+    return brute, False
 
 
 # ------------------------------------------------------------------ découpage
@@ -182,15 +215,23 @@ def _convertisseurs(profil: Profil) -> List[Tuple[str, Callable[[str], Optional[
 
 
 def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
-                 suivi: Optional[Callable[[], None]] = None) -> Iterator[Entree]:
+                 suivi: Optional[Callable[[], None]] = None,
+                 avaler: Optional[Callable[[], None]] = None) -> Iterator[Entree]:
     """Découpe un flux de lignes en entrées typées ; lève `ArretStrict` en mode strict.
 
     `lignes` est n'importe quel itérable de lignes avec ou sans fin de ligne (fichier
     ouvert par `ouvrir_log`, liste, générateur). `suivi`, s'il est donné, est appelé
-    toutes les 65 536 lignes (progression).
+    toutes les 65 536 lignes (progression). Toute ligne de plus de `max_line_length` caractères est
+    coupée. Si `lignes` fournit des lignes d'au plus `max_line_length + 2` caractères (`readline(n)`),
+    `avaler` jette la suite d'une ligne coupée par cette lecture.
     """
     match = profil.start_line.match
     max_lignes = profil.max_entry_lines
+    max_ligne = profil.max_line_length
+    lecture = max_ligne + 2        # `\r\n` compris : une ligne de `max_ligne` caractères tient
+    max_caracteres = profil.max_entry_length
+    taille = 0                     # caractères gardés dans l'entrée en cours
+    plein = False                  # une ligne a été refusée : l'entrée ne garde plus rien
     convertir = _convertisseurs(profil)
     niveaux = profil.levels
     champ_horodatage = profil.timestamp_field
@@ -215,10 +256,18 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
         stats.lignes = numero
         if suivi is not None and not numero & (CADENCE_SUIVI - 1):
             suivi()
+        coupee = False
+        if avaler is not None and len(ligne) >= lecture and not ligne.endswith("\n"):
+            avaler()   # la lecture s'est arrêtée au milieu de la ligne
+            coupee = True
         if ligne.endswith("\n"):
             ligne = ligne[:-1]
         if ligne.endswith("\r"):
             ligne = ligne[:-1]
+        if coupee or len(ligne) > max_ligne:
+            ligne = ligne[:max_ligne]
+            stats.lignes_coupees += 1
+            coupee = True
         trouve = match(ligne)
 
         if trouve is None:  # suite de l'entrée en cours, ou ligne orpheline
@@ -226,9 +275,15 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
                 signaler(numero, "orpheline", "ligne avant la première entrée", ligne)
             else:
                 courante.nb_lignes += 1
-                if len(courante.lignes) < max_lignes:
+                # un refus verrouille l'entrée : les lignes suivantes ne sont plus gardées (comme `relecture`)
+                garde = (not plein and len(courante.lignes) < max_lignes
+                         and taille + len(ligne) <= max_caracteres)
+                if not garde:
+                    plein = True
+                if garde:
                     courante.lignes.append(ligne)
-                elif not courante.tronquee:
+                    taille += len(ligne)
+                if (coupee or not garde) and not courante.tronquee:
                     courante.tronquee = True
                     stats.tronquees += 1
             continue
@@ -268,8 +323,12 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
         elif niveau_invalide:
             signaler(numero, "niveau", _detail_niveau(champs.get(champ_niveau)), ligne)
 
-        courante = Entree(source, numero, [ligne], 1, False, champs, horodatage, date_invalide,
+        courante = Entree(source, numero, [ligne], 1, coupee, champs, horodatage, date_invalide,
                           niveau_invalide)
+        taille = len(ligne)
+        plein = False
+        if coupee:
+            stats.tronquees += 1
 
     stats.horodatage_max = plus_recent
     if courante is not None:

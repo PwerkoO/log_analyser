@@ -48,7 +48,7 @@ class TestFixtures(unittest.TestCase):
         for d in sorties:
             par_hote[d.cle[0]] = par_hote.get(d.cle[0], 0) + 1
         self.assertEqual(par_hote, attendu["detail_rafale"])
-        self.assertTrue(all(d.genre == RAFALE and len(d.entrees) == 5 for d in sorties))
+        self.assertTrue(all(d.genre == RAFALE and d.nb_entrees == 5 and len(d.entrees) == 2 for d in sorties))
 
     def test_sequence_conforme_aux_attentes(self) -> None:
         sorties, incomplets, detecteur = detecter([fixture("sequence.log")])
