@@ -48,8 +48,8 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [ ] 🔴 Benchmark de 500 Mo (déjà listé dans « Cœur ») : toujours ouvert, à faire sur la VM cible avec I7.
 
 ### 4. Traçabilité
-- [ ] 🟡 I11 (M) — Ni version, ni empreinte du profil, ni journal : `__version__` + `--version` ; en-tête des rapports texte/CSV/HTML (version, SHA-256 du profil, version de grammaire, date, fichiers + tailles, arguments) ; `--log FICHIER` / `--debug` avec `logging` (durées par phase, débordements, avertissements).
-- [ ] 🟢 M16 (S) — Codes de sortie ambigus (2 : argparse et profil ; 4 : lecture et disque temporaire) : distinguer un 5 (disque/tri), documenter dans l'aide.
+- [x] 🟡 I11 (M) — fait : `__version__` 0.9.0 et `--version`, module `provenance` (bloc dans `report` texte/CSV/HTML : version, SHA-256 du profil, date, dossier, commande, fichiers avec taille et date), module `journal` (`--log` en ajout, `--debug` : durées par fichier et par phase, débordements sur disque, avertissements).
+- [x] 🟢 M16 (S) — fait (4 = lecture des logs, 5 = écriture et ressources, documenté dans l'aide et `docs/grammaire.md` §7) : codes de sortie ambigus (2 : argparse et profil ; 4 : lecture et disque temporaire) : distinguer un 5 (disque/tri), documenter dans l'aide.
 
 ### 5. Livraison
 - [ ] 🟡 I12 (M) — `README.md:3` périmé (annonce `check` et `search` seulement) ; `.pyz` (voir « Plus tard », à tester sous 3.9 avec `spawn`), `SHA256SUMS`, README utilisateur (commandes, codes de sortie, `--tmp-dir`, limites), liste des modules stdlib.
