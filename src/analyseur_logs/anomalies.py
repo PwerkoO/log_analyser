@@ -1,0 +1,104 @@
+"""Détection des anomalies multi-entrées : rafales (fenêtres) et séquences, sur le flux trié.
+
+`Detecteur` est le point d'entrée partagé par la CLI et l'interface : il reçoit les événements
+de `Analyse.evenements()` (triés sur l'ensemble des fichiers), les aiguille vers la `Fenetre` ou la
+`Sequence` de leur règle et rend les `Detection` au fil de l'eau, **dans l'ordre où elles sont
+constatées** (rien n'est gardé ni retrié). Les manques de séquence sont constatés quand un événement
+postérieur à l'échéance arrive, toutes règles confondues, ou en fin de flux (`terminer`).
+
+Fin de flux : un A en attente dont l'échéance est antérieure à la dernière date lue est un
+**manque** ; sinon c'est un **incomplet** (on ne sait pas si B serait venu), compté à part. Une
+analyse annulée ne doit pas appeler `terminer`.
+"""
+from typing import Collection, Dict, List, Optional, Tuple
+
+from analyseur_logs.config import Profil, RegleFenetre, RegleSequence
+from analyseur_logs.detection import Detection
+from analyseur_logs.moteur import CLE, FICHIER, LIGNE, REGLE, ROLE, T, Evenement
+from analyseur_logs.sequences import Sequence
+from analyseur_logs.windows import Fenetre
+
+
+def regles_multi(profil: Profil) -> Tuple[str, ...]:
+    """Noms des règles de fenêtre et de séquence du profil, dans l'ordre."""
+    return tuple(r.name for r in profil.rules if isinstance(r, (RegleFenetre, RegleSequence)))
+
+
+class Detecteur:
+    def __init__(self, profil: Profil, regles: Optional[Collection[str]] = None) -> None:
+        self.profil = profil
+        choisies = set(regles) if regles is not None else None
+        self._fenetres = {}  # type: Dict[int, Fenetre]
+        self._sequences = {}  # type: Dict[int, Sequence]
+        for regle in profil.rules:
+            if choisies is not None and regle.name not in choisies:
+                continue
+            if isinstance(regle, RegleFenetre):
+                self._fenetres[regle.index] = Fenetre(regle)
+            elif isinstance(regle, RegleSequence):
+                self._sequences[regle.index] = Sequence(regle)
+        self._liste = [self._sequences[i] for i in sorted(self._sequences)]   # type: List[Sequence]
+        self.detections = {}  # type: Dict[str, int]    # par règle : rafales, suivis et manques
+        self.incomplets = {}  # type: Dict[str, int]    # par règle, rempli par `terminer`
+        for regle in profil.rules:
+            if (regle.index in self._fenetres) or (regle.index in self._sequences):
+                self.detections[regle.name] = 0
+
+    # -- compteurs d'état borné
+
+    @property
+    def evictions(self) -> int:
+        return sum(f.evictions for f in self._fenetres.values())
+
+    @property
+    def debordements(self) -> int:
+        return sum(s.debordements for s in self._liste)
+
+    @property
+    def then_seuls(self) -> int:
+        return sum(s.then_seuls for s in self._liste)
+
+    # -- flux
+
+    def traiter(self, evenement: Evenement) -> List[Detection]:
+        """Détections constatées à l'arrivée de `evenement` (manques échus d'abord)."""
+        t = evenement[T]
+        sorties = self._expirer(t) if self._liste else []
+        index = evenement[REGLE]
+        fenetre = self._fenetres.get(index)
+        if fenetre is not None:
+            d = fenetre.ajouter(t, evenement[FICHIER], evenement[LIGNE], evenement[CLE])
+        else:
+            sequence = self._sequences.get(index)
+            if sequence is None:
+                return sorties
+            d = sequence.ajouter(t, evenement[FICHIER], evenement[LIGNE], evenement[ROLE], evenement[CLE])
+        if d is not None:
+            sorties.append(d)
+            self.detections[d.regle] += 1
+        return sorties
+
+    def terminer(self, t_fin: Optional[int]) -> Tuple[List[Detection], List[Detection]]:
+        """(manques, incomplets) de fin de flux ; `t_fin` = dernière date lue (µs), None si aucune."""
+        manques = self._expirer(t_fin) if t_fin is not None else []
+        incomplets = [d for s in self._liste for d in s.incomplets()]
+        for d in incomplets:
+            self.incomplets[d.regle] = self.incomplets.get(d.regle, 0) + 1
+        return manques, incomplets
+
+    def _expirer(self, t: int) -> List[Detection]:
+        """Manques dont l'échéance est strictement avant `t`, du plus ancien au plus récent."""
+        sorties = []  # type: List[Detection]
+        while True:
+            meilleure = None  # type: Optional[Sequence]
+            meilleure_echeance = t
+            for s in self._liste:
+                e = s.echeance()
+                if e is not None and e < meilleure_echeance:
+                    meilleure, meilleure_echeance = s, e
+            if meilleure is None:
+                return sorties
+            d = meilleure.expirer_un()
+            if d is not None:
+                sorties.append(d)
+                self.detections[d.regle] += 1

@@ -1,0 +1,117 @@
+"""Tests de analyseur_logs.anomalies : Detecteur sur les fixtures, ordre de constat, fin de flux."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from typing import Any, Dict, List, Optional, Tuple
+
+from analyseur_logs.anomalies import Detecteur, regles_multi
+from analyseur_logs.config import charger_profil_texte, lire_texte_profil
+from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
+from analyseur_logs.moteur import microsecondes
+from analyseur_logs.ordre import Analyse, Reglages
+
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURES = os.path.join(RACINE, "tests", "fixtures")
+EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
+with open(os.path.join(FIXTURES, "attentes.json"), encoding="utf-8") as _f:
+    ATTENTES = json.load(_f)["logs"]
+
+
+def detecter(chemins: List[str], regles: Optional[List[str]] = None, texte: Optional[str] = None,
+             reglages: Reglages = Reglages(processus=1)) -> Tuple[List[Detection], List[Detection], Detecteur]:
+    """(détections dans l'ordre de constat y compris les manques de fin de flux, incomplets, détecteur)."""
+    texte = texte if texte is not None else lire_texte_profil(EXEMPLE)
+    with Analyse(chemins, texte, "exemple", reglages) as a:
+        bilan = a.lire()
+        detecteur = Detecteur(a.profil, regles)
+        sorties = []  # type: List[Detection]
+        for evenement in a.evenements():
+            sorties.extend(detecteur.traiter(evenement))
+        t_fin = microsecondes(bilan.total.horodatage_max) if bilan.total.horodatage_max is not None else None
+        manques, incomplets = detecteur.terminer(t_fin)
+    return sorties + manques, incomplets, detecteur
+
+
+def fixture(nom: str) -> str:
+    return os.path.join(FIXTURES, nom)
+
+
+class TestFixtures(unittest.TestCase):
+    def test_rafale_conforme_aux_attentes(self) -> None:
+        sorties, incomplets, detecteur = detecter([fixture("rafale.log")])
+        attendu = ATTENTES["rafale.log"]
+        self.assertEqual({r: n for r, n in detecteur.detections.items() if n}, attendu["detections"])
+        self.assertEqual(incomplets, [])
+        par_hote = {}  # type: Dict[str, int]
+        for d in sorties:
+            par_hote[d.cle[0]] = par_hote.get(d.cle[0], 0) + 1
+        self.assertEqual(par_hote, attendu["detail_rafale"])
+        self.assertTrue(all(d.genre == RAFALE and len(d.entrees) == 5 for d in sorties))
+
+    def test_sequence_conforme_aux_attentes(self) -> None:
+        sorties, incomplets, detecteur = detecter([fixture("sequence.log")])
+        attendu = ATTENTES["sequence.log"]
+        self.assertEqual({r: n for r, n in detecteur.detections.items() if n}, attendu["detections"])
+        suivis = sorted(d.cle[0] for d in sorties if d.genre == SUIVI)
+        manques = sorted(d.cle[0] for d in sorties if d.genre == MANQUE)
+        self.assertEqual(suivis, sorted(attendu["detail_sequences"]["requete-repondue"]))
+        self.assertEqual(manques, sorted(attendu["detail_sequences"]["requete-sans-reponse"]))
+        self.assertEqual([(d.genre, d.cle[0]) for d in incomplets], [(INCOMPLET, "R7")])
+        self.assertEqual(detecteur.incomplets, attendu["incomplets"])
+
+    def test_ordre_de_constat(self) -> None:
+        sorties, _, _ = detecter([fixture("sequence.log")], ["requete-sans-reponse", "requete-repondue"])
+        constat = [d.fin for d in sorties]
+        self.assertEqual(constat, sorted(constat))   # croissant sur la date de constat
+
+    def test_choix_des_regles(self) -> None:
+        sorties, incomplets, detecteur = detecter([fixture("sequence.log")], ["requete-repondue"])
+        self.assertEqual({d.genre for d in sorties}, {SUIVI})
+        self.assertEqual(list(detecteur.detections), ["requete-repondue"])
+        self.assertEqual(incomplets, [])
+
+    def test_regles_multi(self) -> None:
+        profil = charger_profil_texte(lire_texte_profil(EXEMPLE), "exemple")
+        self.assertEqual(regles_multi(profil), ("rafale-erreurs", "requete-sans-reponse", "requete-repondue"))
+
+    def test_fichier_vide(self) -> None:
+        sorties, incomplets, detecteur = detecter([fixture("vide.log")])
+        self.assertEqual((sorties, incomplets, sum(detecteur.detections.values())), ([], [], 0))
+
+
+class TestPlusieursFichiers(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def ecrire(self, nom: str, lignes: List[str]) -> str:
+        chemin = os.path.join(self.tmp.name, nom)
+        with open(chemin, "w", encoding="utf-8", newline="") as f:
+            f.writelines(lignes)
+        return chemin
+
+    def test_sequence_coupee_en_deux_rangee_a_l_envers(self) -> None:
+        with open(fixture("sequence.log"), encoding="utf-8", newline="") as f:
+            lignes = f.read().splitlines(True)
+        seul, _, _ = detecter([fixture("sequence.log")])
+        # a.log reçoit la fin, b.log le début : l'ordre des fichiers est l'inverse de l'ordre du temps
+        a = self.ecrire("a.log", lignes[8:])
+        b = self.ecrire("b.log", lignes[:8])
+        coupe, incomplets, _ = detecter([a, b])
+        cles = lambda ds: sorted((d.genre, d.regle, d.cle) for d in ds)   # noqa: E731
+        self.assertEqual(cles(coupe), cles(seul))
+        self.assertEqual([d.cle[0] for d in incomplets], ["R7"])
+
+    def test_sequentiel_et_parallele_identiques(self) -> None:
+        chemins = [fixture("rafale.log"), fixture("sequence.log"), fixture("simple.log")]
+        un, inc_un, _ = detecter(chemins, reglages=Reglages(processus=1, dossier=self.tmp.name))
+        deux, inc_deux, _ = detecter(chemins, reglages=Reglages(processus=2, dossier=self.tmp.name))
+        self.assertTrue(un)
+        self.assertEqual(deux, un)
+        self.assertEqual(inc_deux, inc_un)
+
+
+if __name__ == "__main__":
+    unittest.main()
