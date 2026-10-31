@@ -82,7 +82,7 @@ Une règle d'entrée a un `match` et une `action` **facultative** : sans `action
 - Au plus `max_groups` groupes (défaut 10000) ; le groupe inactif le plus ancien est évincé (évictions comptées).
 - Bornes incluses : avec `within` de 60 s, deux entrées à exactement 60 s d'écart restent dans la même fenêtre (purge des valeurs strictement plus vieilles que `t - within`).
 - Une entrée dont un champ de `group_by` est absent ou `null` est exclue de la règle et comptée dans `sans_cle` (comme pour `correlate`, §5).
-- Horodatages qui reculent : tolérés (pas de purge en arrière), comptés dans « désordre ».
+- Désordre : les événements arrivent triés par date sur l'ensemble des fichiers (`ordre`), donc l'horodatage ne recule jamais pour la fenêtre ; une entrée écrite en retard est replacée à sa date. Les entrées en retard dans leur fichier sont comptées dans « désordre ».
 
 ## 5. Séquences
 
@@ -96,7 +96,8 @@ Une règle d'entrée a un `match` et une `action` **facultative** : sans `action
 - `mode` : `"followed_by"` (détection quand B suit A dans le délai) ou `"missing"` (détection quand le délai expire sans B).
 - `correlate` : champs communs à A et B (peut être vide). B solde le plus ancien A de même clé (FIFO). À chaque entrée, on purge d'abord les A expirés, puis l'entrée est testée comme B, puis comme A. Borne incluse : un B à exactement `within` après A solde A. Une entrée dont un champ de `correlate` est absent ou `null` n'est ni A ni B et est comptée à part (`sans_cle`).
 - État : files FIFO par clé et file globale triée par échéance ; purge à chaque entrée horodatée. Plafond `max_pending` (défaut 10000) : le plus ancien A est retiré et signalé « débordement ».
-- Fin de fichier : en mode `missing`, les A encore dans leur délai sont signalés **« incomplet »**, à part des vrais manques. En mode `followed_by`, un A sans suite n'est pas une anomalie et n'est pas signalé.
+- Fin de flux : en mode `missing`, un A dont l'échéance (`t_A + within`) est antérieure à la dernière date lue est un **manque** ; sinon le A est **« incomplet »**, affiché à part et sans compter comme détection (on ne sait pas si B serait venu). Avec `--to`, la dernière date est ramenée à la veille de `--to`. En mode `followed_by`, un A sans suite n'est pas une anomalie et n'est pas signalé.
+- Ordre : les expirations se font à chaque événement du flux trié, toutes règles confondues (un A expire quand un événement est strictement postérieur à son échéance) ; les manques sortent donc dans l'ordre chronologique. À horodatage égal, l'ordre est celui du flux : numéro de fichier (chemin absolu trié), puis ligne ; un B de même seconde que A mais placé avant lui ne le solde pas (conseil : millisecondes `%f` dans le profil).
 - Chaînes A→B→C : hors v1.
 
 ## 6. Éléments non reconnus (`unmatched`)
@@ -121,7 +122,7 @@ Une entrée à la fois à date et niveau invalides compte pour **un seul** élé
 | Code | Sens |
 |---|---|
 | 0 | Succès. |
-| 1 | Détections trouvées (avec `--fail-on-detection`) : **pas encore implémenté**, aucune commande de détection n'existe. |
+| 1 | `anomalies --fail-on-detection` : au moins une détection (rafale, suivi ou manque ; les incomplets ne comptent pas). Les codes d'erreur (2, 3, 4, 130) restent prioritaires. |
 | 2 | Configuration invalide. |
 | 3 | Arrêt en mode `strict`. |
 | 4 | Log illisible (introuvable, dossier, droits, erreur d'entrée-sortie) ; fichier temporaire du tri illisible ou abîmé, dossier temporaire inutilisable, disque plein (`ErreurTri`, avec une suggestion `--tmp-dir`). |
@@ -156,7 +157,7 @@ Format : `profil.json: <chemin> : <message>`. Toutes les erreurs sont collectée
 
 ## 9. Mémoire
 
-Lecture ligne par ligne (générateur), une seule entrée en cours (≤ `max_entry_lines`). Fenêtres bornées par `max_groups × count`, séquences par `max_pending`, mode `liste` par `unmatched_limit`, `search --limit N` par un tas de N+1 événements par fichier. Toutes les regex sont compilées au chargement. `_raw` n'est construit que s'il est demandé. Limites connues : la stdlib ne protège pas des regex catastrophiques (ReDoS) ; une ligne géante sans `\n` (fichier d'une seule ligne de plusieurs Go) est lue en entier en mémoire, les numéros de ligne restant ceux de `grep -n`.
+Lecture ligne par ligne (générateur), une seule entrée en cours (≤ `max_entry_lines`). Fenêtres bornées par `max_groups × count`, séquences par `max_pending`, mode `liste` par `unmatched_limit`, `search --limit N` par un tas de N+1 événements par fichier. Les détections de `anomalies` ne sont jamais gardées : elles s'écrivent au fil de l'eau, l'état est borné par `max_groups × count` et `max_pending`. Toutes les regex sont compilées au chargement. `_raw` n'est construit que s'il est demandé. Limites connues : la stdlib ne protège pas des regex catastrophiques (ReDoS) ; une ligne géante sans `\n` (fichier d'une seule ligne de plusieurs Go) est lue en entier en mémoire, les numéros de ligne restant ceux de `grep -n`.
 
 ## 10. Exemple complet
 
@@ -224,3 +225,11 @@ Comportements du chargement qui complètent les §1 à §8.
 - Tri par `(t, fichier, lineno)` avec le tri d'`ordre` ; l'étape de collecte ne garde rien en mémoire. Fenêtres et séquences ne sont pas évaluées pendant une recherche.
 - `--limit N` : les N plus anciens. Si N+1 tient dans le tampon de tri, un tas borné (`Limiteur`) garde les N+1 plus anciens de chaque fichier (le +1 sert à annoncer « limite atteinte ») ; sinon le tri habituel s'applique et la sortie est coupée. `Statistiques.evenements` compte toutes les entrées trouvées.
 - Le tampon de tri compte environ 100 octets de plus par champ affiché (`ordre.OCTETS_PAR_CHAMP`). `Analyse(recherche=DemandeRecherche(…))` puis `trouvailles()` rendent les résultats décodés ; `lire()` ne s'appelle qu'une fois par analyse (`RuntimeError` sinon).
+
+**Anomalies (modules `windows`, `sequences`, `anomalies`, `detection`, sous-commande `anomalies`).**
+- `Detecteur` reçoit les événements de `Analyse.evenements()` (flux trié) et rend des `Detection` (`rafale`, `suivi`, `manque`, `incomplet`) dans l'ordre où elles sont constatées, sans rien retrier ni garder. Les logiques `Fenetre` et `Sequence` sont pures et testées seules.
+- Fenêtre : état `OrderedDict` clé → entrées, rangé par activité ; un groupe inactif depuis plus de `within` est retiré sans bruit ; au-delà de `max_groups`, le groupe le moins actif est évincé (comptage partiel perdu, compté et signalé dans le bilan avec le conseil d'augmenter `max_groups`).
+- Séquence : `OrderedDict` des A en attente (ordre d'insertion = ordre des échéances, `within` fixe par règle : pas de tas) et une file FIFO par clé ; au-delà de `max_pending`, le plus ancien A est abandonné (compté, conseil d'augmenter `max_pending`) ; un B sans A en attente est compté. Une entrée à la fois A et B est testée comme B puis comme A.
+- `Statistiques.horodatage_max` (date valide la plus récente lue, agrégée par `ordre`) donne la fin de flux : un manque se distingue d'un incomplet.
+- `FiltreMulti(regles, depuis, jusqua)` (transmis aux processus) limite les événements produits, donc triés sur disque : seules les règles choisies par `--rule` et la période `[--from, --to[` comptent.
+- Affichage : première et dernière entrée d'une rafale (toutes avec `--details`), date de fin en heure seule si c'est le même jour ; la fin d'un manque est la fin du délai. CSV : `type,regle,debut,fin,duree_s,cle,nb_entrees,fichier_debut,ligne_debut,fichier_fin,ligne_fin` (+ `entrees` avec `--details`).
