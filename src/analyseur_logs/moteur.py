@@ -21,7 +21,7 @@ entrée et par règle, donc `role` et `cle` ne sont jamais comparés au tri.
 """
 import datetime
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from analyseur_logs.actions import compiler_action
 from analyseur_logs.config import Profil, RegleEntree, RegleFenetre, RegleSequence
@@ -32,11 +32,12 @@ Evenement = Tuple[int, int, int, int, int, Tuple[Any, ...]]
 Sortie = Callable[[Evenement], None]
 T, FICHIER, LIGNE, REGLE, ROLE, CLE = range(6)
 ROLE_FENETRE, ROLE_FIRST, ROLE_THEN = 0, 1, 2
-CADENCE_ARRET = 0x1000  # `arret` et `progression` sont consultés toutes les 4096 entrées (puissance de 2)
+CADENCE_ARRET = 0x1000  # `arret` et `progression` sont consultés toutes les 4096 entrées
 
 _EPOCH = datetime.datetime(1970, 1, 1)
 _UNE_MICROSECONDE = datetime.timedelta(microseconds=1)
 _VIDE = ()  # type: Tuple[Any, ...]
+RegleCompilee = Tuple[str, Callable[[Entree], bool], Optional[Callable[[Entree], None]]]  # (nom, prédicat, action)
 
 
 def microsecondes(horodatage: datetime.datetime) -> int:
@@ -73,7 +74,7 @@ class Moteur:
         for entree in entrees:
             traiter(entree)
             n += 1
-            if not n & (CADENCE_ARRET - 1):
+            if n % CADENCE_ARRET == 0:
                 if progression is not None:
                     progression(self.stats)
                 if arret is not None and arret():
@@ -85,8 +86,9 @@ def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], f
                 predicats: Predicats) -> Callable[[Entree], bool]:
     """Fonction `traiter(entree) -> bool` (vrai si une règle d'entrée a sélectionné l'entrée)."""
     selections, sans_cle = stats.selections, stats.sans_cle
+    temps = _temps()  # un cache pour toutes les étapes : un Moteur sert un fichier, un thread
     etapes = []  # type: List[Callable[[Entree], bool]]
-    bloc = []  # type: List[Tuple[str, Callable[[Entree], bool], Optional[Callable[[Entree], None]]]]
+    bloc = []  # type: List[RegleCompilee]
     i_entree = i_fenetre = i_sequence = 0
     for regle in profil.rules:
         if isinstance(regle, RegleEntree):
@@ -97,12 +99,12 @@ def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], f
         if isinstance(regle, RegleFenetre):
             predicat_fenetre = predicats.fenetres[i_fenetre]
             i_fenetre += 1
-            etape = (_etape_fenetre(profil, regle, predicat_fenetre, stats, sortie, fichier)
+            etape = (_etape_fenetre(profil, regle, predicat_fenetre, stats, sortie, fichier, temps)
                      if sortie is not None else None)
         else:
             predicat_first, predicat_then = predicats.sequences[i_sequence]
             i_sequence += 1
-            etape = (_etape_sequence(profil, regle, predicat_first, predicat_then, stats, sortie, fichier)
+            etape = (_etape_sequence(profil, regle, predicat_first, predicat_then, stats, sortie, fichier, temps)
                      if sortie is not None else None)
         sans_cle[regle.name] = 0
         if etape is not None:
@@ -127,7 +129,7 @@ def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], f
     return traiter
 
 
-def _etape_entrees(regles: Tuple[Any, ...], selections: Any) -> Callable[[Entree], bool]:
+def _etape_entrees(regles: Tuple[RegleCompilee, ...], selections: Dict[str, int]) -> Callable[[Entree], bool]:
     """Règles d'entrée consécutives : toutes évaluées, action appliquée si sélectionnée."""
     def appliquer(e: Entree) -> bool:
         choisie = False
@@ -180,10 +182,10 @@ def _temps() -> Callable[[Entree], int]:
 
 
 def _etape_fenetre(profil: Profil, regle: RegleFenetre, predicat: Callable[[Entree], bool],
-                   stats: Statistiques, sortie: Sortie, fichier: int) -> Callable[[Entree], bool]:
+                   stats: Statistiques, sortie: Sortie, fichier: int,
+                   temps: Callable[[Entree], int]) -> Callable[[Entree], bool]:
     nom, index = regle.name, regle.index
     cle = _lecteur_cle(profil.champs, regle.group_by)
-    temps = _temps()
     sans_cle = stats.sans_cle
 
     def fenetre(e: Entree) -> bool:
@@ -200,10 +202,9 @@ def _etape_fenetre(profil: Profil, regle: RegleFenetre, predicat: Callable[[Entr
 
 def _etape_sequence(profil: Profil, regle: RegleSequence, premier: Callable[[Entree], bool],
                     second: Callable[[Entree], bool], stats: Statistiques, sortie: Sortie,
-                    fichier: int) -> Callable[[Entree], bool]:
+                    fichier: int, temps: Callable[[Entree], int]) -> Callable[[Entree], bool]:
     nom, index = regle.name, regle.index
     cle = _lecteur_cle(profil.champs, regle.correlate)
-    temps = _temps()
     sans_cle = stats.sans_cle
 
     def sequence(e: Entree) -> bool:
@@ -233,7 +234,8 @@ def analyser_fichier(chemin: str, profil: Profil, *, fichier: int = 0, sortie: O
     """Lit un fichier de log et lui applique les règles du profil.
 
     `sortie` reçoit les événements des fenêtres et séquences ; `arret()` (annulation) et
-    `progression(stats)` sont consultés toutes les `CADENCE_ARRET` entrées. Lève
+    `progression(stats)` sont consultés toutes les `CADENCE_ARRET` entrées (pas à la fin : les valeurs
+    finales sont dans `Resultat.stats`). Un `Moteur` sert un seul fichier et un seul thread. Lève
     `ErreurLecture` (log illisible) ou `ArretStrict` (mode strict) : c'est l'appelant, CLI
     ou interface, qui les traduit. Le fichier est toujours refermé, même annulé. Pour lire les
     compteurs partiels après une de ces exceptions, passer son propre `Statistiques`.

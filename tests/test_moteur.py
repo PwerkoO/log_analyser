@@ -593,18 +593,12 @@ class TestAnalyserFichier(Base):
         profil = profil_de([entree_seule("r")], unmatched="strict")
         chemin = self.ecrire("pas une entree\n")
         chemin2 = self.ecrire(ligne(0) + "\n9999-99-99 00:00:00 [INFO] h1 m\n")
-        captures = []  # type: List[Statistiques]
-
-        def fabrique(source: str) -> Statistiques:
-            s = Statistiques(source)
-            captures.append(s)
-            return s
+        captures = [Statistiques(chemin), Statistiques(chemin2)]
         avant = nb_fd()
-        with mock.patch.object(moteur_module, "Statistiques", side_effect=fabrique):
-            with self.assertRaises(ArretStrict):
-                analyser_fichier(chemin, profil)
-            with self.assertRaises(ArretStrict) as cm:
-                analyser_fichier(chemin2, profil)
+        with self.assertRaises(ArretStrict):
+            analyser_fichier(chemin, profil, stats=captures[0])
+        with self.assertRaises(ArretStrict) as cm:
+            analyser_fichier(chemin2, profil, stats=captures[1])
         self.assertEqual(nb_fd(), avant)
         self.assertEqual(cm.exception.ligne, 2)
         self.assertEqual(cm.exception.raison, "date")
@@ -651,6 +645,13 @@ class TestAnalyserFichier(Base):
         self.assertTrue(res.complet)
         self.assertEqual([n for _, n in vus], [4, 8])
         self.assertTrue(all(s is res.stats for s, _ in vus))
+
+    def test_cadence_qui_n_est_pas_une_puissance_de_2(self) -> None:
+        chemin = self.ecrire("".join(ligne(i) + "\n" for i in range(10)))
+        vus = []  # type: List[int]
+        with mock.patch.object(moteur_module, "CADENCE_ARRET", 3):
+            analyser_fichier(chemin, self.profil, progression=lambda s: vus.append(s.selections["r"]))
+        self.assertEqual(vus, [3, 6, 9])
 
     def test_progression_pas_appelee_sous_la_cadence(self) -> None:
         chemin = self.ecrire("".join(ligne(i) + "\n" for i in range(10)))
