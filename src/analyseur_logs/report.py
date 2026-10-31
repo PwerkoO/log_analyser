@@ -6,7 +6,7 @@ viennent du profil, les couleurs ne dépendent d'aucune valeur du log.
 """
 import csv
 import datetime
-from typing import Any, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, TextIO, Tuple
 
 from analyseur_logs.config import Profil, RegleFenetre, RegleSequence
 from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
@@ -264,7 +264,7 @@ def _texte_csv(texte: str) -> str:
     return "'" + texte if texte.startswith(_DEBUTS_FORMULE) else texte
 
 
-def ecrire_csv_detections(detections: Sequence[Detection], sortie: TextIO, cles: ClesRegles,
+def ecrire_csv_detections(detections: Iterable[Detection], sortie: TextIO, cles: ClesRegles,
                           fichiers_courts: Sequence[str], avec_ms: bool = False, details: bool = False,
                           entete: bool = True) -> int:
     """CSV `type,regle,debut,fin,duree_s,cle,nb_entrees,fichier_debut,ligne_debut,fichier_fin,ligne_fin`

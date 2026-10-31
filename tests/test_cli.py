@@ -12,7 +12,7 @@ import unittest
 from typing import List, Tuple
 from unittest import mock
 
-from analyseur_logs.cli import (CODE_CONFIG_INVALIDE, CODE_OK, construire_demande, construire_parseur,
+from analyseur_logs.cli import (CODE_CONFIG_INVALIDE, CODE_DETECTION, CODE_OK, construire_demande, construire_parseur,
                                 _progression, executer_analyse, lire_date, lire_taille, main)
 from analyseur_logs.config import ErreurConfig, ErreurValidation
 from analyseur_logs.ordre import Progression
@@ -322,6 +322,123 @@ class TestSearch(unittest.TestCase):
                 main(["search", "--help"])
         self.assertEqual(ctx.exception.code, 0)
         for option in ("--regex", "--rule", "--match", "--fields", "--from", "--limit", "--format", "--tmp-dir"):
+            self.assertIn(option, out.getvalue())
+
+
+RAFALE = os.path.join(FIX, "rafale.log")
+SEQUENCE = os.path.join(FIX, "sequence.log")
+
+
+def anomalies(*options: str, fichiers: Tuple[str, ...] = (RAFALE, SEQUENCE)) -> Tuple[int, str, str]:
+    return lancer(["anomalies", EXEMPLE] + list(fichiers) + ["--processes", "1"] + list(options))
+
+
+class TestAnomalies(unittest.TestCase):
+    def test_detections_dans_l_ordre_de_constat_et_bilan(self) -> None:
+        code, out, err = anomalies()
+        self.assertEqual(code, 0)
+        lignes = out.splitlines()
+        self.assertEqual(sum(1 for l in lignes if "rafale-erreurs" in l), 3)
+        self.assertEqual(sum(1 for l in lignes if "requete-repondue" in l), 3)
+        self.assertEqual(sum(1 for l in lignes if "requete-sans-reponse" in l and "sans suite en 30s" in l), 3)
+        self.assertIn("rafale.log:3 … rafale.log:8", out)
+        self.assertIn("req_id=R3  sans suite en 30s  sequence.log:3", out)
+        self.assertIn("9 détection(s)", err)
+        self.assertIn("1 incomplet(s)", err)
+
+    def test_incomplets_a_part(self) -> None:
+        _, out, _ = anomalies()
+        avant, _, apres = out.partition("--- incomplets")
+        self.assertNotIn("R7", avant)
+        self.assertIn("req_id=R7", apres)
+        _, out, _ = anomalies("--no-incomplete")
+        self.assertNotIn("R7", out)
+        self.assertNotIn("incomplets", out)
+
+    def test_details(self) -> None:
+        _, out, _ = anomalies("--rule", "rafale-erreurs", "--details")
+        self.assertIn("rafale.log:3 rafale.log:4 rafale.log:5 rafale.log:6 rafale.log:8", out)
+
+    def test_choix_des_regles(self) -> None:
+        code, out, err = anomalies("--rule", "requete-repondue", "--quiet")
+        self.assertEqual(len(out.splitlines()), 3)
+        self.assertNotIn("rafale", out)
+        self.assertEqual(err, "")
+
+    def test_count(self) -> None:
+        _, out, _ = anomalies("--count", "--quiet")
+        self.assertEqual(out.splitlines(), ["rafale-erreurs : 3", "requete-sans-reponse : 3", "requete-repondue : 3"])
+
+    def test_csv(self) -> None:
+        _, out, _ = anomalies("--format", "csv", "--rule", "requete-sans-reponse", "--quiet")
+        lignes = out.splitlines()
+        self.assertTrue(lignes[0].startswith("type,regle,debut,fin,duree_s,cle,"))
+        self.assertEqual([l.split(",")[0] for l in lignes[1:]], ["manque", "manque", "manque", "incomplet"])
+
+    def test_code_de_sortie_fail_on_detection(self) -> None:
+        self.assertEqual(anomalies()[0], CODE_OK)
+        self.assertEqual(anomalies("--fail-on-detection")[0], CODE_DETECTION)
+        code, _, _ = anomalies("--fail-on-detection", fichiers=(SIMPLE,))
+        self.assertEqual(code, CODE_OK)   # rien détecté
+        code, _, _ = anomalies("--fail-on-detection", fichiers=(os.path.join(FIX, "vide.log"),))
+        self.assertEqual(code, CODE_OK)
+
+    def test_incomplets_ne_declenchent_pas_le_code_1(self) -> None:
+        # seule la fin du lot (R7) est incomplète : avec la seule règle « suivi » ou en coupant avant, rien à signaler
+        code, out, _ = anomalies("--fail-on-detection", "--rule", "requete-sans-reponse", "--from", "2026-10-28 19:00:34")
+        self.assertEqual(code, CODE_OK)
+        self.assertIn("R7", out)
+
+    def test_to_rend_incomplet_ce_dont_le_delai_depasse(self) -> None:
+        _, out, _ = anomalies("--rule", "requete-sans-reponse", "--to", "2026-10-28 19:00:20", "--quiet")
+        avant, _, apres = out.partition("--- incomplets")
+        self.assertEqual(avant, "")                   # aucun manque : leur échéance dépasse --to
+        self.assertIn("req_id=R3", apres)
+        self.assertIn("req_id=R6", apres)
+
+    def test_erreurs_de_criteres_code_2(self) -> None:
+        cas = ((("--rule", "zzz"), "anomalies: --rule[0] : règle inconnue « zzz »"),
+               (("--rule", "erreur-lente"), "--rule[0] : « erreur-lente » est une règle d'entrée"),
+               (("--from", "28/10"), "anomalies: --from : date invalide"),
+               (("--from", "2026-10-29", "--to", "2026-10-28"), "--from : doit être antérieure"))
+        for options, attendu in cas:
+            code, out, err = anomalies(*options)
+            self.assertEqual((code, out), (2, ""), options)
+            self.assertIn(attendu, err)
+
+    def test_profil_sans_regle_multi(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            profil = os.path.join(tmp, "p.json")
+            with open(EXEMPLE, encoding="utf-8") as f:
+                donnees = json.load(f)
+            donnees["rules"] = [r for r in donnees["rules"] if r.get("kind", "entry") == "entry"]
+            with open(profil, "w", encoding="utf-8") as f:
+                json.dump(donnees, f)
+            code, _, err = lancer(["anomalies", profil, SIMPLE, "--processes", "1"])
+        self.assertEqual(code, 2)
+        self.assertIn("aucune règle de fenêtre ni de séquence", err)
+
+    def test_fichier_introuvable_code_4(self) -> None:
+        code, _, err = anomalies(fichiers=(os.path.join(FIX, "absent.log"),))
+        self.assertEqual(code, 4)
+
+    def test_tube_ferme(self) -> None:
+        with mock.patch("analyseur_logs.cli.ecrire_csv_detections", side_effect=BrokenPipeError()), \
+                mock.patch("os.dup2"), mock.patch("os.open", return_value=3):
+            code, _, _ = anomalies("--format", "csv")
+        self.assertEqual(code, 0)
+
+    def test_parallele_identique(self) -> None:
+        un = lancer(["anomalies", EXEMPLE, RAFALE, SEQUENCE, "--processes", "1", "--quiet"])
+        deux = lancer(["anomalies", EXEMPLE, RAFALE, SEQUENCE, "--processes", "2", "--quiet"])
+        self.assertEqual(un, deux)
+
+    def test_aide(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit) as ctx:
+                main(["anomalies", "--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        for option in ("--rule", "--fail-on-detection", "--details", "--no-incomplete", "--count", "--from"):
             self.assertIn(option, out.getvalue())
 
 

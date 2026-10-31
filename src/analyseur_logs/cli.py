@@ -1,7 +1,8 @@
 """Ligne de commande : analyse des arguments et appel des modules (aucune logique ici).
 
-Sous-commandes disponibles : `check` (valide un profil) et `search` (recherche condensée sur
-plusieurs fichiers). Les autres (`stats`, `anomalies`, `report`) viendront avec leurs modules.
+Sous-commandes disponibles : `check` (valide un profil), `search` (recherche condensée sur
+plusieurs fichiers) et `anomalies` (rafales et séquences). Les autres (`stats`, `report`) viendront
+avec leurs modules.
 """
 import argparse
 import datetime
@@ -12,31 +13,37 @@ import re
 import sys
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
-from analyseur_logs.config import ErreurConfig, ErreurValidation, charger_profil, lire_texte_profil
-from analyseur_logs.moteur import microsecondes
+from analyseur_logs.anomalies import Detecteur, regles_multi
+from analyseur_logs.config import (ErreurConfig, ErreurValidation, Profil, charger_profil, charger_profil_texte,
+                                   lire_texte_profil)
+from analyseur_logs.detection import INCOMPLET, Detection
+from analyseur_logs.moteur import FiltreMulti, microsecondes
 from analyseur_logs.ordre import Analyse, Progression, Reglages
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
-from analyseur_logs.report import (couleur_active, date_a_millisecondes, ecrire_csv, ligne_condensee,
-                                   lignes_bilan, noms_fichiers_courts)
+from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
+                                   ecrire_csv_detections, ligne_condensee, ligne_detection, lignes_bilan,
+                                   lignes_bilan_anomalies, noms_fichiers_courts)
 from analyseur_logs.suites import ErreurTri
 
 CODE_OK = 0
 CODE_CONFIG_INVALIDE = 2  # profil refusé ; argparse utilise aussi 2 pour un mauvais usage
 CODE_ARRET_STRICT = 3     # mode `strict` : premier élément non reconnu
 CODE_LECTURE = 4          # fichier illisible, ou fichier temporaire / disque (tri externe)
+CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection
 CODE_INTERROMPU = 130     # Ctrl+C
 SOURCE_RECHERCHE = "recherche"
+SOURCE_ANOMALIES = "anomalies"
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]{1,6})?)?)?")
 _TAILLE = re.compile(r"([0-9]+)([KMG]?)", re.IGNORECASE)
 _MULTIPLES = {"": 1, "K": 2 ** 10, "M": 2 ** 20, "G": 2 ** 30}
 
 
-def _erreur_recherche(option: str, message: str) -> ErreurConfig:
-    return ErreurConfig(SOURCE_RECHERCHE, [ErreurValidation(option, message)])
+def _erreur_recherche(option: str, message: str, source: str = SOURCE_RECHERCHE) -> ErreurConfig:
+    return ErreurConfig(source, [ErreurValidation(option, message)])
 
 
-def lire_date(texte: str, option: str) -> int:
+def lire_date(texte: str, option: str, source: str = SOURCE_RECHERCHE) -> int:
     """`AAAA-MM-JJ[ HH:MM[:SS]]` -> microsecondes depuis 1970 (même forme sur tous les Python 3.x)."""
     if _DATE.fullmatch(texte):
         entier, point, fraction = texte.partition(".")
@@ -44,7 +51,7 @@ def lire_date(texte: str, option: str) -> int:
             return microsecondes(datetime.datetime.fromisoformat(entier + point + fraction.ljust(6, "0") if point else texte))
         except ValueError:
             pass   # jour ou heure impossible : même message que pour une forme incorrecte
-    raise _erreur_recherche(option, "date invalide « %s » (attendu AAAA-MM-JJ[ HH:MM[:SS]])" % texte)
+    raise _erreur_recherche(option, "date invalide « %s » (attendu AAAA-MM-JJ[ HH:MM[:SS]])" % texte, source)
 
 
 def lire_taille(texte: str) -> int:
@@ -160,6 +167,23 @@ def construire_parseur() -> argparse.ArgumentParser:
     search.add_argument("--format", choices=("texte", "csv"), default="texte", help="format de sortie")
     search.add_argument("--count", action="store_true", help="afficher seulement le nombre de résultats")
     search.set_defaults(fonction=commande_search)
+    anomalies = sous.add_parser(
+        "anomalies", parents=[_parent()], help="repère les rafales et les séquences (A sans B, A suivi de B)",
+        description="Applique les règles de fenêtre (kind « window ») et de séquence (kind « sequence ») du "
+                    "profil sur l'ensemble des fichiers, triés par date. Détections sur la sortie standard, dans "
+                    "l'ordre où elles sont constatées ; bilan sur la sortie d'erreur. Un `| head` qui ferme la "
+                    "sortie arrête proprement (code 0, sans bilan).")
+    anomalies.add_argument("--rule", action="append", metavar="NOM",
+                           help="règle de fenêtre ou de séquence à appliquer (répétable ; défaut : toutes)")
+    anomalies.add_argument("--format", choices=("texte", "csv"), default="texte", help="format de sortie")
+    anomalies.add_argument("--count", action="store_true", help="afficher seulement le nombre de détections par règle")
+    anomalies.add_argument("--details", action="store_true", help="toutes les lignes d'une rafale (défaut : première et dernière)")
+    anomalies.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
+                           help="ne pas afficher les « incomplets » (délai encore ouvert à la fin des fichiers)")
+    anomalies.add_argument("--fail-on-detection", action="store_true",
+                           help="code de sortie 1 s'il y a au moins une détection (rafale, suivi ou manque ; "
+                                "les incomplets ne comptent pas)")
+    anomalies.set_defaults(fonction=commande_anomalies)
     return parseur
 
 
@@ -245,6 +269,98 @@ def _search(args: argparse.Namespace) -> int:
         for ligne in lignes_bilan(bilan, trouvees, limite_atteinte[0]):
             print(ligne, file=sys.stderr)
     return CODE_OK
+
+
+def _regles_anomalies(profil: Profil, noms: Optional[List[str]]) -> List[str]:
+    """Règles à appliquer : celles demandées par `--rule` (fenêtres et séquences seulement), sinon toutes."""
+    multi = regles_multi(profil)
+    if not multi:
+        raise _erreur_recherche("(profil)", "aucune règle de fenêtre ni de séquence dans ce profil", SOURCE_ANOMALIES)
+    if not noms:
+        return list(multi)
+    par_nom = {r.name: r for r in profil.rules}
+    erreurs = []  # type: List[ErreurValidation]
+    for j, nom in enumerate(noms):
+        if nom not in par_nom:
+            erreurs.append(ErreurValidation("--rule[%d]" % j, "règle inconnue « %s »" % nom))
+        elif nom not in multi:
+            erreurs.append(ErreurValidation("--rule[%d]" % j, "« %s » est une règle d'entrée : seules les règles "
+                                            "de fenêtre et de séquence détectent des anomalies" % nom))
+    if erreurs:
+        raise ErreurConfig(SOURCE_ANOMALIES, erreurs)
+    return list(dict.fromkeys(noms))
+
+
+def commande_anomalies(args: argparse.Namespace) -> int:
+    return executer_analyse(lambda: _anomalies(args))
+
+
+def _anomalies(args: argparse.Namespace) -> int:
+    texte = lire_texte_profil(args.profil)
+    profil = charger_profil_texte(texte, args.profil)
+    choisies = _regles_anomalies(profil, args.rule)
+    depuis = lire_date(args.depuis, "--from", SOURCE_ANOMALIES) if args.depuis is not None else None
+    jusqua = lire_date(args.jusqua, "--to", SOURCE_ANOMALIES) if args.jusqua is not None else None
+    if depuis is not None and jusqua is not None and depuis >= jusqua:
+        raise _erreur_recherche("--from", "doit être antérieure à --to", SOURCE_ANOMALIES)
+    filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in choisies), depuis, jusqua)
+    reglages = Reglages(args.processes, args.memory, args.tmp_dir)
+    reconfigurer = getattr(sys.stdout, "reconfigure", None)
+    if reconfigurer is not None:
+        reconfigurer(errors="replace")
+    with Analyse(args.fichiers, texte, args.profil, reglages, progression=_progression(args.quiet),
+                 filtre=filtre) as a:
+        bilan = a.lire()
+        if sys.stderr.isatty() and not args.quiet:
+            sys.stderr.write("\r\x1b[K")
+        detecteur = Detecteur(a.profil, choisies)
+        cles = cles_des_regles(a.profil)
+        noms = noms_fichiers_courts(a.fichiers)
+        avec_ms = date_a_millisecondes(a.profil)
+        flux = _detections(a, detecteur, bilan.total.horodatage_max, jusqua, args.sans_incomplets)
+        if args.count:
+            for _ in flux:
+                pass
+            for nom, n in detecteur.detections.items():
+                print("%s : %d" % (nom, n))
+        elif args.format == "csv":
+            ecrire_csv_detections(flux, sys.stdout, cles, noms, avec_ms, args.details)
+        else:
+            couleur = couleur_active(args.color, sys.stdout, os.environ)
+            separe = False
+            for d in flux:
+                if d.genre == INCOMPLET and not separe:
+                    print("--- incomplets : délai encore ouvert à la fin des fichiers ---")
+                    separe = True
+                print(ligne_detection(d, cles, noms, avec_ms, couleur, args.details))
+        sys.stdout.flush()
+        total = sum(detecteur.detections.values())
+        complet = a.complet
+    if not args.quiet:
+        for ligne in lignes_bilan_anomalies(bilan, detecteur.detections, detecteur.incomplets,
+                                            detecteur.evictions, detecteur.debordements, detecteur.then_seuls):
+            print(ligne, file=sys.stderr)
+    return CODE_DETECTION if args.fail_on_detection and total and complet else CODE_OK
+
+
+def _detections(analyse: Analyse, detecteur: Detecteur, derniere_date: Optional[Any], jusqua: Optional[int],
+                sans_incomplets: bool) -> Iterator[Detection]:
+    """Détections au fil du flux trié, puis manques et incomplets de fin de flux (si l'analyse est complète).
+
+    Fin de flux = dernière date lue, ramenée à la veille de `--to` : une requête dont le délai dépasse la
+    période est incomplète, pas un manque.
+    """
+    for evenement in analyse.evenements():
+        yield from detecteur.traiter(evenement)
+    if not analyse.complet:
+        return
+    t_fin = microsecondes(derniere_date) if derniere_date is not None else None
+    if t_fin is not None and jusqua is not None:
+        t_fin = min(t_fin, jusqua - 1)
+    manques, incomplets = detecteur.terminer(t_fin)
+    yield from manques
+    if not sans_incomplets:
+        yield from incomplets
 
 
 def executer_analyse(travail: Callable[[], int]) -> int:
