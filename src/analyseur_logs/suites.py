@@ -19,7 +19,10 @@ import itertools
 import marshal
 import os
 import shutil
+import stat
+import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from operator import itemgetter
 from typing import Any, BinaryIO, Callable, Iterable, Iterator, List, Optional, Sequence, Tuple
@@ -28,6 +31,9 @@ from analyseur_logs.moteur import Evenement
 
 BLOC = 4096                 # événements par bloc marshal (mémoire d'un lecteur de suite)
 ENTETE = b"ALSUITE1"
+PREFIXE_SESSION = "analyseur-logs-"
+FICHIER_PID = "pid"
+AGE_SANS_PID = 86400.0      # un dossier sans fichier `pid` n'est purgé qu'après 24 h
 CLE_TRI = Tuple[int, int, int, int]
 _par_t = itemgetter(0)
 
@@ -42,6 +48,92 @@ class Suite:
     n: int
     premier: CLE_TRI     # préfixe unique du premier et du dernier événement
     dernier: CLE_TRI
+
+
+def _debut_processus(pid: int) -> Optional[int]:
+    """Date de début du processus (champ 22 de `/proc/<pid>/stat`, en ticks), `None` si illisible."""
+    try:
+        with open("/proc/%d/stat" % pid, "r", encoding="ascii", errors="replace") as f:
+            texte = f.read()
+        return int(texte[texte.rindex(")") + 2:].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def processus_vivant(pid: int, debut: Optional[int]) -> bool:
+    """Le processus `pid` existe-t-il encore ? Un pid réutilisé (autre date de début) compte comme mort."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass      # existe, mais appartient à quelqu'un d'autre
+    except (OSError, OverflowError, ValueError):
+        return False
+    if debut is not None:
+        actuel = _debut_processus(pid)
+        if actuel is not None and actuel != debut:
+            return False
+    return True
+
+
+def _hote() -> str:
+    return os.uname().nodename if hasattr(os, "uname") else ""
+
+
+def _lire_pid(dossier: str) -> Optional[Tuple[int, Optional[int], str]]:
+    """(pid, début, hôte) du fichier `pid` d'un dossier de session, `None` s'il manque ou est abîmé."""
+    try:
+        with open(os.path.join(dossier, FICHIER_PID), "r", encoding="utf-8", errors="replace") as f:
+            lignes = f.read(512).split("\n")
+        debut = int(lignes[1]) if lignes[1].strip() else None
+        pid = int(lignes[0])
+        if pid <= 0:   # os.kill(0, 0) et os.kill(-1, 0) réussissent toujours : un tel pid ne prouve rien
+            raise ValueError(pid)
+        return pid, debut, lignes[2]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def purger_orphelins(dossier: Optional[str] = None, *, age_sans_pid: float = AGE_SANS_PID,
+                     maintenant: Optional[float] = None,
+                     vivant: Optional[Callable[[int, Optional[int]], bool]] = None
+                     ) -> Tuple[List[str], List[str]]:
+    """Supprime les dossiers `analyseur-logs-*` abandonnés par une analyse tuée (SIGKILL, coupure de session).
+
+    Retourne (supprimés, non supprimables). Un dossier n'est touché que s'il est un vrai dossier (pas un
+    lien) à nous, écrit par cette machine, dont le processus n'existe plus (ou a une autre date de début) ;
+    sans fichier `pid`, seulement s'il a plus de `age_sans_pid` secondes. Un autre hôte n'est jamais touché.
+    """
+    parent = dossier or tempfile.gettempdir()
+    vivant = vivant or processus_vivant
+    maintenant = time.time() if maintenant is None else maintenant
+    supprimes, echecs = [], []  # type: List[str], List[str]
+    try:
+        entrees = sorted(os.scandir(parent), key=lambda e: e.name)
+    except OSError:
+        return supprimes, echecs
+    uid = os.getuid() if hasattr(os, "getuid") else None
+    for entree in entrees:
+        if not entree.name.startswith(PREFIXE_SESSION):
+            continue
+        try:
+            infos = entree.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if entree.is_symlink() or not stat.S_ISDIR(infos.st_mode) or (uid is not None and infos.st_uid != uid):
+            continue
+        identite = _lire_pid(entree.path)
+        if identite is None:
+            if maintenant - infos.st_mtime < age_sans_pid:
+                continue
+        else:
+            pid, debut, hote = identite
+            if hote != _hote() or vivant(pid, debut):
+                continue
+        shutil.rmtree(entree.path, ignore_errors=True)
+        (echecs if os.path.lexists(entree.path) else supprimes).append(entree.path)
+    return supprimes, echecs
 
 
 class DossierSession:
@@ -67,10 +159,22 @@ class DossierSession:
         """Crée le dossier de session maintenant et rend son chemin (analyse parallèle)."""
         if self._chemin is None:
             try:
-                self._chemin = tempfile.mkdtemp(prefix="analyseur-logs-", dir=self._parent)
+                self._chemin = tempfile.mkdtemp(prefix=PREFIXE_SESSION, dir=self._parent)
             except OSError as e:
                 raise ErreurTri("dossier temporaire inutilisable (%s) : %s" % (self._parent or "défaut", e))
+            self._ecrire_pid()
         return self._chemin
+
+    def _ecrire_pid(self) -> None:
+        """Note qui possède le dossier (pid, début du processus, hôte) pour la purge des orphelins."""
+        chemin = os.path.join(self._chemin or "", FICHIER_PID)
+        try:
+            debut = _debut_processus(os.getpid())
+            with open(chemin + ".tmp", "w", encoding="utf-8") as f:
+                f.write("%d\n%s\n%s\n" % (os.getpid(), "" if debut is None else debut, _hote()))
+            os.replace(chemin + ".tmp", chemin)
+        except OSError:
+            pass   # sans fichier `pid`, la purge attend 24 h : on ne bloque pas l'analyse pour autant
 
     def nouveau(self, prefixe: str) -> str:
         """Chemin d'un nouveau fichier de suite (crée le dossier de session au besoin)."""
@@ -78,11 +182,26 @@ class DossierSession:
         self._compteur += 1
         return os.path.join(chemin, "%s-%05d.suite" % (prefixe, self._compteur))
 
-    def fermer(self) -> None:
-        """Supprime le dossier et tout ce qu'il contient (idempotent)."""
-        if self._chemin is not None:
-            shutil.rmtree(self._chemin, ignore_errors=True)
-            self._chemin = None
+    def fermer(self) -> Optional[str]:
+        """Supprime le dossier et tout ce qu'il contient (idempotent).
+
+        Rend un message si le dossier existe encore après (verrou, partage qui ne répond plus), sinon `None`."""
+        if self._chemin is None:
+            return None
+        chemin, self._chemin = self._chemin, None
+        premiere = []  # type: List[BaseException]
+        def garder(fonction: Any, chemin_en_erreur: str, info: Any) -> None:
+            if not premiere:   # `onerror` reçoit (type, valeur, trace), `onexc` (valeur) : 3.12 a changé de nom
+                premiere.append(info[1] if isinstance(info, tuple) else info)
+
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(chemin, onexc=garder)   # type: ignore[call-arg]
+        else:
+            shutil.rmtree(chemin, onerror=garder)
+        if not os.path.lexists(chemin):
+            return None
+        raison = " (%s)" % premiere[0] if premiere else ""
+        return "dossier temporaire non supprimé : %s%s ; il sera retiré au prochain lancement" % (chemin, raison)
 
 
 class EcrivainSuite:

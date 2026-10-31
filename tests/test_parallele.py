@@ -6,8 +6,8 @@ import os
 import shutil
 import tempfile
 import unittest
-from concurrent.futures import Future
-from concurrent.futures.process import BrokenProcessPool
+import threading
+import time
 from typing import Any, List, Optional, Tuple
 from unittest import mock
 
@@ -147,7 +147,7 @@ class TestParallele(unittest.TestCase):
 
     def test_annulation_avant_demarrage(self) -> None:
         chemins = self.trois()
-        with mock.patch.object(parallele, "ProcessPoolExecutor", side_effect=AssertionError("processus lancé")):
+        with mock.patch.object(parallele, "_lancer", side_effect=AssertionError("processus lancé")):
             with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
                          arret=lambda: True) as a:
                 bilan = a.lire()
@@ -165,27 +165,93 @@ class TestParallele(unittest.TestCase):
         self.assertTrue(bilan.complet)
         self.assertTrue(any("parallèle indisponible" in a for a in bilan.avertissements), bilan.avertissements)
 
-    def test_processus_mort_message_clair(self) -> None:
-        # pas de processus réel mort : un faux pool dont les futures échouent comme un pool cassé
-        class FauxPool:
-            def __init__(self, *args: Any, **kw: Any) -> None:
-                pass
+    def test_processus_tue_message_clair(self) -> None:
+        tues = []  # type: List[int]
 
-            def submit(self, fn: Any, *args: Any) -> Future:
-                f = Future()  # type: Future
-                f.set_exception(BrokenProcessPool("mort"))
-                return f
-
-            def shutdown(self, *args: Any, **kw: Any) -> None:
-                pass
+        def progression(_: Any) -> None:
+            for ouvrier in multiprocessing.active_children():
+                if ouvrier.pid not in tues:
+                    tues.append(ouvrier.pid)
+                    ouvrier.kill()   # comme l'OOM-killer
 
         chemins = self.trois()
-        with mock.patch.object(parallele, "ProcessPoolExecutor", FauxPool):
-            with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name)) as a:
-                with self.assertRaises(ErreurTri) as ctx:
-                    a.lire()
+        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
+                     progression=progression) as a:
+            with self.assertRaises(ErreurTri) as ctx:
+                a.lire()
         self.assertIn("démarrage", str(ctx.exception))
         self.assertIn("mémoire", str(ctx.exception))
+        self.assertEqual(multiprocessing.active_children(), [])
+
+    def test_echec_d_initialisation_du_fils_message_exact(self) -> None:
+        # un profil que le fils ne peut pas recharger : l'erreur vient du fils, pas d'un « arrêt brutal »
+        chemins = self.trois()[:2]
+        a = Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name))
+        self.addCleanup(a.session.fermer)
+        a._texte_profil = "{ pas du json"
+        with self.assertRaises(Exception) as ctx:
+            parallele.executer(a, 2, delai_grace=1.0, delai_kill=1.0)
+        self.assertNotIn("brutalement", str(ctx.exception))
+        self.assertEqual(multiprocessing.active_children(), [])
+
+    def test_echec_de_lancement_arrete_les_fils_deja_partis(self) -> None:
+        compteur = {"n": 0}
+
+        class Contexte:
+            def __init__(self, ctx: Any) -> None:
+                self.ctx = ctx
+
+            def Process(self, *args: Any, **kw: Any) -> Any:
+                compteur["n"] += 1
+                if compteur["n"] == 2:
+                    raise OSError("trop de processus")
+                return self.ctx.Process(*args, **kw)
+
+            def __getattr__(self, nom: str) -> Any:
+                return getattr(self.ctx, nom)
+
+        vrai_ctx = multiprocessing.get_context("spawn")
+        with mock.patch.object(multiprocessing, "get_context", return_value=Contexte(vrai_ctx)):
+            a = Analyse(self.trois(), self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name))
+            self.addCleanup(a.session.fermer)
+            with self.assertRaises(ErreurTri) as ctx:
+                parallele.executer(a, 2, delai_grace=1.0, delai_kill=1.0)
+        self.assertIn("--processes 1", str(ctx.exception))
+        self.assertEqual(multiprocessing.active_children(), [])
+
+    def test_erreur_non_transportable_remplacee(self) -> None:
+        class Illisible(Exception):
+            def __init__(self, a: int, b: int) -> None:
+                super().__init__("seul message")   # args != (a, b) : pickle.loads échoue
+
+        transporte = parallele._transportable(Illisible(1, 2))
+        self.assertIsInstance(transporte, ErreurTri)
+        self.assertIn("Illisible", str(transporte))
+        simple = ValueError("x")
+        self.assertIs(parallele._transportable(simple), simple)
+
+    def test_fils_bloques_rendent_la_main(self) -> None:
+        # deux tubes sans fin : les fils restent bloqués en lecture, sans jamais consulter l'arrêt
+        chemins, fds = [], []
+        for nom in ("a.log", "b.log"):
+            chemin = os.path.join(self.tmp.name, nom)
+            os.mkfifo(chemin)
+            fds.append(os.open(chemin, os.O_RDWR))   # un écrivain existe : pas de fin de fichier
+            chemins.append(chemin)
+        self.addCleanup(lambda: [os.close(fd) for fd in fds])
+        appels = {"n": 0}
+
+        def arret() -> bool:
+            appels["n"] += 1
+            return appels["n"] > 8   # laisse les fils démarrer et se bloquer
+
+        debut = time.monotonic()
+        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
+                     arret=arret) as a:
+            resultats = parallele.executer(a, 2, delai_grace=0.5, delai_kill=1.0)
+        self.assertLess(time.monotonic() - debut, 15)
+        self.assertEqual(resultats, [])
+        self.assertEqual(multiprocessing.active_children(), [])
 
     def test_annulation_en_cours_de_lecture(self) -> None:
         lignes = "".join("2026-10-28 10:%02d:%02d [INFO] web-01 message %d\n" % (i // 60 % 60, i % 60, i)
@@ -209,6 +275,87 @@ class TestParallele(unittest.TestCase):
             self.assertFalse(a.complet)
             with self.assertRaises(RuntimeError):
                 list(a.evenements())
+
+
+class FauxProcessus:
+    def __init__(self, pid: int, mort_a: str) -> None:
+        self.pid = pid
+        self._mort_a = mort_a   # "terminate", "kill" ou "jamais"
+        self.vivant = True
+        self.appels = []  # type: List[str]
+
+    def is_alive(self) -> bool:
+        return self.vivant
+
+    def join(self, delai: float = 0) -> None:
+        pass
+
+    def terminate(self) -> None:
+        self.appels.append("terminate")
+        if self._mort_a == "terminate":
+            self.vivant = False
+
+    def kill(self) -> None:
+        self.appels.append("kill")
+        if self._mort_a in ("terminate", "kill"):
+            self.vivant = False
+
+
+class TestArreter(unittest.TestCase):
+    def arreter(self, ouvriers: List[FauxProcessus]) -> Tuple[List[int], int]:
+        temps = [0.0]
+        vidages = [0]
+
+        def horloge() -> float:
+            temps[0] += 0.1
+            return temps[0]
+
+        def vider() -> None:
+            vidages[0] += 1
+
+        return parallele._arreter(ouvriers, vider, 1.0, 1.0, horloge), vidages[0]
+
+    def test_sains_pas_de_signal(self) -> None:
+        o = FauxProcessus(1, "jamais")
+        o.vivant = False
+        self.assertEqual(self.arreter([o])[0], [])
+        self.assertEqual(o.appels, [])
+
+    def test_terminate_suffit(self) -> None:
+        o = FauxProcessus(1, "terminate")
+        survivants, vidages = self.arreter([o])
+        self.assertEqual((survivants, o.appels), ([], ["terminate"]))
+        self.assertGreater(vidages, 1)   # les files sont lues pendant l'attente
+
+    def test_escalade_vers_kill(self) -> None:
+        o = FauxProcessus(2, "kill")
+        self.assertEqual(self.arreter([o])[0], [])
+        self.assertEqual(o.appels, ["terminate", "kill"])
+
+    def test_apres_terminate_seule_la_file_de_progression_est_lue(self) -> None:
+        o = FauxProcessus(1, "terminate")
+        avant, apres = [0], [0]
+        temps = [0.0]
+
+        def horloge() -> float:
+            temps[0] += 0.1
+            return temps[0]
+
+        parallele._arreter([o], lambda: avant.__setitem__(0, avant[0] + 1), 1.0, 1.0, horloge,
+                           lambda: apres.__setitem__(0, apres[0] + 1))
+        self.assertGreater(avant[0], 0)
+        o.appels.clear()
+        # `vider` (file des résultats) n'est jamais rappelée une fois terminate() envoyé
+        vues = []  # type: List[str]
+        o2 = FauxProcessus(2, "kill")
+        parallele._arreter([o2], lambda: vues.append("vider:" + ",".join(o2.appels)), 0.3, 0.3, horloge,
+                           lambda: vues.append("apres:" + ",".join(o2.appels)))
+        self.assertTrue(all(v == "vider:" for v in vues if v.startswith("vider")), vues)
+        self.assertTrue(any(v.startswith("apres:terminate") for v in vues), vues)
+
+    def test_survivant_signale(self) -> None:
+        sain, bloque = FauxProcessus(1, "terminate"), FauxProcessus(7, "jamais")
+        self.assertEqual(self.arreter([sain, bloque])[0], [7])
 
 
 if __name__ == "__main__":

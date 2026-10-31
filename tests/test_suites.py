@@ -12,7 +12,7 @@ from unittest import mock
 
 from analyseur_logs import suites
 from analyseur_logs.suites import (DossierSession, EcrivainSuite, ErreurTri, Suite, TrieurFichier,
-                                   fusionner, lire_suite)
+                                   fusionner, lire_suite, processus_vivant, purger_orphelins)
 
 Ev = Tuple[Any, ...]
 FD = "/proc/self/fd"
@@ -71,6 +71,30 @@ class TestDossierSession(Base):
         self.assertFalse(os.path.exists(dossier))
         self.assertFalse(self.session.cree)
         self.session.fermer()
+
+    def test_fermer_rend_none_si_tout_est_supprime(self) -> None:
+        self.session.nouveau("x")
+        self.assertIsNone(self.session.fermer())
+        self.assertIsNone(self.session.fermer())
+
+    def test_fermer_avertit_si_le_dossier_reste(self) -> None:
+        dossier = os.path.dirname(self.session.nouveau("x"))
+
+        def refuser(chemin: str, onerror: Any = None, onexc: Any = None, **kw: Any) -> None:
+            if onexc is not None:   # Python 3.12 et suivants
+                onexc(os.rmdir, chemin, OSError("verrouillé"))
+            else:
+                onerror(os.rmdir, chemin, (OSError, OSError("verrouillé"), None))
+
+        with mock.patch("analyseur_logs.suites.shutil.rmtree", refuser):
+            message = self.session.fermer()
+        self.assertIsNotNone(message)
+        self.assertIn(dossier, message or "")
+        self.assertIn("verrouillé", message or "")
+        self.assertIn("prochain lancement", message or "")
+        self.assertNotIn("rm ", message or "")
+        self.assertFalse(self.session.cree)
+        self.assertIsNone(self.session.fermer())
 
     def test_parent_inexistant(self) -> None:
         parent = os.path.join(self.tmp.name, "absent")
@@ -561,3 +585,104 @@ class TestFusionner(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPurgeOrphelins(Base):
+    """`purger_orphelins` ne supprime que ce qui est sûrement abandonné."""
+
+    def dossier(self, nom: str = "analyseur-logs-abc", pid: Optional[str] = "999999\n123\n", hote: Optional[str] = None,
+                age: float = 0.0) -> str:
+        chemin = os.path.join(self.tmp.name, nom)
+        os.mkdir(chemin)
+        if pid is not None:
+            with open(os.path.join(chemin, "pid"), "w", encoding="utf-8") as f:
+                f.write(pid + (suites._hote() if hote is None else hote) + "\n")
+        with open(os.path.join(chemin, "x-00001.suite"), "wb") as f:
+            f.write(b"x")
+        passe = os.stat(chemin).st_mtime - age
+        os.utime(chemin, (passe, passe))
+        return chemin
+
+    def purger(self, vivant: bool = False, **kw: Any) -> Tuple[List[str], List[str]]:
+        return purger_orphelins(self.tmp.name, vivant=lambda pid, debut: vivant, **kw)
+
+    def test_processus_mort_supprime(self) -> None:
+        chemin = self.dossier()
+        self.assertEqual(self.purger(), ([chemin], []))
+        self.assertFalse(os.path.exists(chemin))
+
+    def test_processus_vivant_garde(self) -> None:
+        chemin = self.dossier()
+        self.assertEqual(self.purger(vivant=True), ([], []))
+        self.assertTrue(os.path.isdir(chemin))
+
+    def test_autre_hote_jamais_touche(self) -> None:
+        chemin = self.dossier(hote="une-autre-machine")
+        self.assertEqual(self.purger(), ([], []))
+        self.assertTrue(os.path.isdir(chemin))
+
+    def test_sans_pid_recent_garde_ancien_supprime(self) -> None:
+        recent = self.dossier("analyseur-logs-r", pid=None)
+        ancien = self.dossier("analyseur-logs-a", pid=None, age=2 * 86400)
+        self.assertEqual(self.purger(), ([ancien], []))
+        self.assertTrue(os.path.isdir(recent))
+
+    def test_pid_illisible_traite_comme_absent(self) -> None:
+        recent = self.dossier("analyseur-logs-r", pid="pas un nombre\n")
+        ancien = self.dossier("analyseur-logs-a", pid="\n", age=2 * 86400)
+        self.assertEqual(self.purger(), ([ancien], []))
+        self.assertTrue(os.path.isdir(recent))
+
+    def test_pid_nul_ou_negatif_traite_comme_abime(self) -> None:
+        # os.kill(0, 0) réussit toujours : un tel pid ne doit pas rendre le dossier « vivant » pour toujours
+        recent = self.dossier("analyseur-logs-r", pid="0\n\n")
+        ancien = self.dossier("analyseur-logs-a", pid="-1\n\n", age=2 * 86400)
+        self.assertEqual(self.purger(), ([ancien], []))
+        self.assertTrue(os.path.isdir(recent))
+
+    def test_age_reglable(self) -> None:
+        chemin = self.dossier(pid=None, age=100)
+        self.assertEqual(self.purger(age_sans_pid=50.0), ([chemin], []))
+
+    def test_noms_liens_et_fichiers_ignores(self) -> None:
+        autre = self.dossier("autre-dossier")
+        cible = self.dossier("cible")
+        lien = os.path.join(self.tmp.name, "analyseur-logs-lien")
+        os.symlink(cible, lien)
+        fichier = os.path.join(self.tmp.name, "analyseur-logs-fichier")
+        with open(fichier, "w", encoding="utf-8"):
+            pass
+        self.assertEqual(self.purger(), ([], []))
+        for chemin in (autre, cible, lien, fichier):
+            self.assertTrue(os.path.lexists(chemin), chemin)
+
+    def test_dossier_non_supprimable_liste(self) -> None:
+        chemin = self.dossier()
+        with mock.patch("analyseur_logs.suites.shutil.rmtree"):
+            self.assertEqual(self.purger(), ([], [chemin]))
+
+    def test_dossier_parent_absent(self) -> None:
+        self.assertEqual(purger_orphelins(os.path.join(self.tmp.name, "absent")), ([], []))
+
+    def test_session_courante_jamais_purgee(self) -> None:
+        chemin = os.path.dirname(self.session.nouveau("x"))
+        self.assertEqual(purger_orphelins(self.tmp.name), ([], []))   # vrai test de vivacité
+        self.assertTrue(os.path.isdir(chemin))
+
+    def test_preparer_ecrit_pid_existante_non(self) -> None:
+        chemin = os.path.dirname(self.session.nouveau("x"))
+        with open(os.path.join(chemin, "pid"), encoding="utf-8") as f:
+            lignes = f.read().split("\n")
+        self.assertEqual(lignes[0], str(os.getpid()))
+        self.assertEqual(lignes[2], suites._hote())
+        self.assertEqual(os.listdir(chemin).count("pid.tmp"), 0)
+        autre = DossierSession.existante(os.path.join(self.tmp.name, "dossier-parent"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "dossier-parent", "pid")))
+        self.assertTrue(autre.cree)
+
+    def test_processus_vivant(self) -> None:
+        self.assertTrue(processus_vivant(os.getpid(), None))
+        self.assertTrue(processus_vivant(os.getpid(), suites._debut_processus(os.getpid())))
+        self.assertFalse(processus_vivant(2 ** 22 + 12345, None))
+        if suites._debut_processus(os.getpid()) is not None:
+            self.assertFalse(processus_vivant(os.getpid(), -1))   # pid réutilisé : autre date de début

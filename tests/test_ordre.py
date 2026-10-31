@@ -217,6 +217,40 @@ class TestElargirDossiers(Base):
         self.assertEqual(len(avertissements), 1)
 
 
+class TestAvertirDossierRestant(Base):
+    def test_avertit_si_le_dossier_temporaire_reste(self) -> None:
+        messages = []  # type: List[str]
+        with self.analyse([fixture("simple.log")], avertir=messages.append) as a:
+            a.lire()
+            a.session = mock.Mock(fermer=mock.Mock(return_value="dossier temporaire non supprimé : /x"))
+        self.assertEqual(messages, ["dossier temporaire non supprimé : /x"])
+
+    def test_silencieux_sinon(self) -> None:
+        messages = []  # type: List[str]
+        with self.analyse([fixture("simple.log")], avertir=messages.append) as a:
+            a.lire()
+        self.assertEqual(messages, [])
+        with self.analyse([fixture("simple.log")]) as a:   # sans rappel : rien ne plante
+            a.session = mock.Mock(fermer=mock.Mock(return_value="reste"))
+
+
+class TestPurgeAuDemarrage(Base):
+    def test_orphelin_supprime_et_signale_dans_le_bilan(self) -> None:
+        orphelin = os.path.join(self.tmp.name, "analyseur-logs-vieux")
+        os.mkdir(orphelin)
+        with open(os.path.join(orphelin, "pid"), "w", encoding="utf-8") as f:
+            f.write("999999\n\n%s\n" % os.uname().nodename)
+        with self.analyse([fixture("simple.log")], Reglages(processus=1, dossier=self.tmp.name)) as a:
+            bilan = a.lire()
+        self.assertFalse(os.path.exists(orphelin))
+        self.assertTrue(any("1 dossier(s) temporaire(s) abandonné(s)" in w for w in bilan.avertissements))
+
+    def test_rien_a_purger_pas_d_avertissement(self) -> None:
+        with self.analyse([fixture("simple.log")], Reglages(processus=1, dossier=self.tmp.name)) as a:
+            bilan = a.lire()
+        self.assertEqual(bilan.avertissements, [])
+
+
 # --------------------------------------------------------------------- agreger
 
 def stats(source: str, **kw: Any) -> Statistiques:
