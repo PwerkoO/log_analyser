@@ -16,4 +16,5 @@ La référence complète est `docs/grammaire.md` (version 1) : à relire avant d
 - Une seule action en v1 : `extract` (`action` facultative sur une règle d'entrée : sans elle, la règle sélectionne et compte) (registre fixe ; le JSON ne contient pas de code). Règles multi-entrées : `kind` `window` et `sequence`, horodatage du log (jamais l'horloge système), états bornés (`max_groups`, `max_pending`).
 - `unmatched` : `strict` (sortie 3), `liste`, `ignore`. Non reconnu = orpheline, horodatage invalide, niveau hors `levels`.
 - Fixtures de référence : `profiles/exemple.json`, `tests/fixtures/` (générées par `scripts/generer_fixtures.py`, chiffres attendus dans `attentes.json`) ; ne pas les éditer à la main.
+- Validation : `src/analyseur_logs/config.py` (modèle `Profil`, `ErreurConfig`), `docs/grammaire.md` §11 pour les précisions. Les regex doivent aussi compiler en Python 3.9 (pas de `(?>…)`, quantificateur possessif ni `\z`). `ACTIONS` (config) est le registre des actions ; `actions.py` devra en rester la parité.
 - Toute clé inconnue ou valeur invalide est refusée au chargement, avec son chemin ; erreurs collectées (50 max), sortie 2.

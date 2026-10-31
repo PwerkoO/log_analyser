@@ -153,3 +153,28 @@ Lecture ligne par ligne (générateur), une seule entrée en cours (≤ `max_ent
 ## 10. Exemple complet
 
 Voir `profiles/exemple.json`. Les logs fictifs et profils de test qui l'illustrent sont dans `tests/fixtures/` (voir son `README.md` et `attentes.json`).
+
+## 11. Précisions de validation (module `config`)
+
+Comportements du chargement qui complètent les §1 à §8.
+
+**Fichier.** Fichier ordinaire (ni dossier, ni FIFO) de 1 Mo au plus, en UTF-8 (BOM toléré), non vide. JSON standard : `NaN`, `Infinity`, clés en double et imbrication excessive sont refusés. Chemin d'erreur `(fichier)`.
+
+**Regex.** Compilées avec le `re` de Python. Les avertissements de `re` (`DeprecationWarning`, `FutureWarning`) sont des erreurs. Comme le développement peut tourner sur un Python plus récent que la cible (3.9), les constructions que 3.9 refuserait le sont aussi : groupe atomique `(?>…)`, quantificateurs possessifs (`*+`, `++`, `?+`, `{n,m}+`) et échappements de lettre inconnus de 3.9 (ex. `\z`). Lettres admises après `\` : `A b B d D s S w W Z a f n r t v x u U N`.
+
+**Formats de date.** Directives admises : `a A b B d f H I j m M p S U w W y Y G u V %`. Refusés : `%z` et `%Z` (fuseaux hors v1), `%c` `%x` `%X` (dépendent de la locale), un `%` final, un format vide ou inutilisable (vérifié par un aller-retour `strftime` / `strptime`).
+
+**Champs.**
+- Un champ `date` exige un `format` ou, à défaut, le `date_format` de la racine.
+- Les options sont réservées à leur type : `format` à `date`, `unit` à `duration`, `decimal` à `float`.
+- `unit` d'un champ : `ms`, `s`, `min`, `h` (les durées de `within` acceptent aussi `d`).
+- `timestamp_field` et `level_field` désignent des groupes de `start_line` ; `levels` exige un `level_field` de type `str`.
+- Un horodatage est implicite seulement si le groupe `date` est déclaré de type `date`. Une fenêtre ou une séquence sans horodatage est refusée (chemin `rules[i].kind`).
+
+**Extraction.** `fields` est non vide et exige `action: "extract"`. Le nom d'un champ extrait est un identifiant sans `_` initial. La `source` est un champ de type `str`. Un champ n'est visible qu'aux règles **suivantes** : l'utiliser avant (même dans la règle qui l'extrait) est refusé.
+
+**Matchers.** Profondeur maximale : 64 niveaux. `all`, `any` et `not` refusent `field` et `ignore_case`. Un opérateur de texte exige un champ `str`. `gt` `gte` `lt` `lte` : un entier pour un champ `int`, un nombre pour `float`, un nombre (secondes) ou une durée (`"500ms"`) pour `duration`. `ignore_case` n'est valable que sur un champ `str`, avec un opérateur de texte, `equals` ou `in`.
+
+**Fenêtres et séquences.** `group_by` et `correlate` : champs connus, sans doublon, pseudo-champs (`_raw`, `_line`, `_lineno`) interdits (la clé garderait le texte de l'entrée).
+
+**Modèle et messages.** Le `Profil` chargé est immuable (`champs` et `types_debut` en lecture seule). Les valeurs fautives citées dans les messages sont tronquées à 60 caractères.

@@ -7,7 +7,7 @@ Légende : 🔴 prioritaire · 🟡 utile · 🟢 plus tard · `[x]` fait.
 - [x] 🔴 Écrire des logs fictifs (`tests/fixtures/`) couvrant : entrées simples, multi-lignes, lignes non reconnues, dates mal formées, fichier vide.
 
 ## Cœur
-- [ ] 🔴 `config` : chargement et validation stricte du JSON (erreurs avec chemin).
+- [x] 🔴 `config` : chargement et validation stricte du JSON (erreurs avec chemin). Livré avec `valeurs` et la sous-commande `check`.
 - [ ] 🔴 `parser` : lecture en flux, découpage en entrées (`start_line`), multi-lignes.
 - [ ] 🔴 `matchers` : `all` / `any` / `not` et feuilles.
 - [ ] 🔴 `actions` : registre, action « extraire des champs » (v1).
