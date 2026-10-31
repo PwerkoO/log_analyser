@@ -6,6 +6,7 @@ import io
 import itertools
 import json
 import os
+import pickle
 import tempfile
 import unittest
 from unittest import mock
@@ -805,6 +806,22 @@ class TestFichiers(unittest.TestCase):
         self.assertIn(chemin, str(ctx.exception))
         self.assertIn("erreur pendant la lecture", str(ctx.exception))
         self.assertTrue(faux.ferme)
+
+
+class TestPickle(unittest.TestCase):
+    def test_erreur_lecture(self) -> None:
+        e = ErreurLecture("a.log", "illisible")
+        e2 = pickle.loads(pickle.dumps(e))
+        self.assertIsInstance(e2, ErreurLecture)
+        self.assertEqual((e2.source, e2.message, str(e2)), (e.source, e.message, str(e)))
+
+    def test_arret_strict(self) -> None:
+        e = ArretStrict("a.log", 12, "orpheline", "détail é", "extrait")
+        e2 = pickle.loads(pickle.dumps(e))
+        self.assertIsInstance(e2, ArretStrict)
+        for attr in ("source", "ligne", "raison", "detail", "extrait"):
+            self.assertEqual(getattr(e2, attr), getattr(e, attr))
+        self.assertEqual(str(e2), str(e))
 
 
 if __name__ == "__main__":

@@ -77,6 +77,9 @@ class ErreurConfig(Exception):
         self.erreurs = tuple(erreurs)
         self.tronque = tronque
 
+    def __reduce__(self) -> Any:  # passage entre processus (init à plusieurs arguments)
+        return (ErreurConfig, (self.source, list(self.erreurs), self.tronque))
+
     def lignes(self) -> List[str]:
         lignes = ["%s: %s : %s" % (self.source, e.chemin, e.message) for e in self.erreurs]
         if self.tronque:
@@ -243,6 +246,16 @@ def _cles_actions() -> Tuple[str, ...]:
 
 def charger_profil(chemin: str) -> Profil:
     """Lit, valide et rend le profil du fichier `chemin` ; lève `ErreurConfig`."""
+    return charger_profil_texte(lire_texte_profil(chemin), chemin)
+
+
+def lire_texte_profil(chemin: str) -> str:
+    """Texte du fichier de profil (UTF-8, BOM retiré) ; lève `ErreurConfig` s'il est illisible.
+
+    Séparé de `charger_profil` pour transmettre le **texte** aux processus d'une analyse
+    parallèle : chacun le valide lui-même (un `Profil` n'est pas sérialisable) et tous
+    voient le même profil même si le fichier change entre-temps.
+    """
     try:
         etat = os.stat(chemin)
     except FileNotFoundError:
@@ -263,7 +276,7 @@ def charger_profil(chemin: str) -> Profil:
         raise _erreur_fichier(chemin, "le profil n'est pas de l'UTF-8")
     except OSError as e:
         raise _erreur_fichier(chemin, "lecture impossible : %s" % (e.strerror or e))
-    return charger_profil_texte(texte, chemin)
+    return texte
 
 
 def charger_profil_texte(texte: str, source: str = "<texte>") -> Profil:

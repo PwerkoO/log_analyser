@@ -1,5 +1,6 @@
 """Tests de analyseur_logs.cli et du lancement `python -m analyseur_logs`."""
 import contextlib
+import importlib
 import io
 import os
 import subprocess
@@ -7,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from typing import List, Tuple
+from unittest import mock
 
 from analyseur_logs.cli import CODE_CONFIG_INVALIDE, CODE_OK, main
 
@@ -135,6 +137,17 @@ class TestModuleExecutable(unittest.TestCase):
         r = self.executer()
         self.assertEqual(r.returncode, 2)
         self.assertNotIn("Traceback", r.stderr)
+
+
+class TestGardeMain(unittest.TestCase):
+    def test_import_ne_lance_pas_la_cli(self) -> None:
+        sys.modules.pop("analyseur_logs.__main__", None)
+        try:
+            with mock.patch.object(sys, "argv", ["x"]):
+                module = importlib.import_module("analyseur_logs.__main__")
+        finally:
+            sys.modules.pop("analyseur_logs.__main__", None)
+        self.assertTrue(callable(module.main))
 
 
 if __name__ == "__main__":

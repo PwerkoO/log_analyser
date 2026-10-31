@@ -34,6 +34,9 @@ class ErreurLecture(Exception):
         self.source = source
         self.message = message
 
+    def __reduce__(self) -> Any:  # passage entre processus (init à plusieurs arguments)
+        return (ErreurLecture, (self.source, self.message))
+
 
 class ArretStrict(Exception):
     """Mode `strict` : premier élément non reconnu rencontré."""
@@ -45,6 +48,9 @@ class ArretStrict(Exception):
         self.raison = raison
         self.detail = detail
         self.extrait = extrait
+
+    def __reduce__(self) -> Any:
+        return (ArretStrict, (self.source, self.ligne, self.raison, self.detail, self.extrait))
 
 
 @dataclass(frozen=True)

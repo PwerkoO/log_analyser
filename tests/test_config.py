@@ -5,6 +5,7 @@ import dataclasses
 import datetime
 import json
 import os
+import pickle
 import re
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ from unittest import mock
 
 from analyseur_logs import config
 from analyseur_logs.config import (ACTIONS, ErreurConfig, Feuille, Profil, charger_profil,
-                                   charger_profil_texte, valider_profil)
+                                   charger_profil_texte, lire_texte_profil, valider_profil)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
@@ -1059,6 +1060,80 @@ class TestFichiersSpeciaux(unittest.TestCase):
                 charger_profil(tmp)
         self.assertEqual(chemins(ctx.exception), ["(fichier)"])
         self.assertIn("dossier", ctx.exception.erreurs[0].message)
+
+
+class TestLireTexteProfil(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def ecrire(self, octets: bytes) -> str:
+        chemin = os.path.join(self.tmp.name, "p.json")
+        with open(chemin, "wb") as f:
+            f.write(octets)
+        return chemin
+
+    def test_profil_valide_sans_bom(self) -> None:
+        texte = lire_texte_profil(EXEMPLE)
+        self.assertFalse(texte.startswith("\ufeff"))
+        self.assertIn("start_line", texte)
+
+    def test_bom_retire(self) -> None:
+        chemin = self.ecrire(b"\xef\xbb\xbf{\"a\": 1}")
+        self.assertEqual(lire_texte_profil(chemin), '{"a": 1}')
+
+    def test_introuvable(self) -> None:
+        with self.assertRaises(ErreurConfig) as ctx:
+            lire_texte_profil(os.path.join(self.tmp.name, "absent.json"))
+        self.assertEqual(chemins(ctx.exception), ["(fichier)"])
+        self.assertIn("introuvable", ctx.exception.erreurs[0].message)
+
+    def test_dossier(self) -> None:
+        with self.assertRaises(ErreurConfig) as ctx:
+            lire_texte_profil(self.tmp.name)
+        self.assertEqual(chemins(ctx.exception), ["(fichier)"])
+        self.assertIn("dossier", ctx.exception.erreurs[0].message)
+
+    def test_trop_gros(self) -> None:
+        chemin = self.ecrire(b" " * 50)
+        with mock.patch.object(config, "TAILLE_MAX_PROFIL", 10):
+            with self.assertRaises(ErreurConfig) as ctx:
+                lire_texte_profil(chemin)
+        self.assertEqual(chemins(ctx.exception), ["(fichier)"])
+        self.assertIn("trop gros", ctx.exception.erreurs[0].message)
+
+    def test_non_utf8(self) -> None:
+        chemin = self.ecrire(b'{"a": "\xe9"}')
+        with self.assertRaises(ErreurConfig) as ctx:
+            lire_texte_profil(chemin)
+        self.assertEqual(chemins(ctx.exception), ["(fichier)"])
+        self.assertIn("UTF-8", ctx.exception.erreurs[0].message)
+
+    def test_equivalent_a_charger_profil(self) -> None:
+        a = charger_profil(EXEMPLE)
+        b = charger_profil_texte(lire_texte_profil(EXEMPLE), EXEMPLE)
+        self.assertEqual(type(a), type(b))
+        self.assertEqual(len(a.rules), len(b.rules))
+        self.assertEqual(a.start_line.pattern, b.start_line.pattern)
+
+
+class TestErreurConfigPickle(unittest.TestCase):
+    def test_aller_retour(self) -> None:
+        with self.assertRaises(ErreurConfig) as ctx:
+            charger_profil_texte("{", "src.json")
+        e = ctx.exception
+        e2 = pickle.loads(pickle.dumps(e))
+        self.assertEqual(e2.source, e.source)
+        self.assertEqual(e2.erreurs, e.erreurs)
+        self.assertEqual(e2.tronque, e.tronque)
+        self.assertEqual(e2.lignes(), e.lignes())
+
+    def test_tronque_conserve(self) -> None:
+        with self.assertRaises(ErreurConfig) as ctx:
+            charger_profil(os.path.join(PROFILS_FIXTURES, "erreurs_plafond.json"))
+        e2 = pickle.loads(pickle.dumps(ctx.exception))
+        self.assertEqual(e2.tronque, ctx.exception.tronque)
+        self.assertEqual(e2.lignes(), ctx.exception.lignes())
 
 
 if __name__ == "__main__":
