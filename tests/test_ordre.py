@@ -491,14 +491,14 @@ class TestFluxUneFois(Base):
                 with self.assertRaises(RuntimeError):
                     list(a.evenements())
 
-    def test_lire_deux_fois_ne_casse_pas_le_flux(self) -> None:
-        # constat : lire() relit tout et remplace les résultats ; le flux reste correct
+    def test_lire_deux_fois_refuse_et_flux_intact(self) -> None:
+        # une seconde lecture doublerait l'usage disque : refusée, le flux reste correct
         chemins = [fixture("rafale.log"), fixture("sequence.log")]
         attendu = self.reference(chemins)
         with self.analyse(chemins) as a:
-            premier = a.lire()
-            second = a.lire()
-            self.assertEqual(second.total, premier.total)
+            a.lire()
+            with self.assertRaises(RuntimeError):
+                a.lire()
             self.assertEqual(list(a.evenements()), attendu)
 
 

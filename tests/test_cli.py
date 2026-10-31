@@ -10,7 +10,10 @@ import unittest
 from typing import List, Tuple
 from unittest import mock
 
-from analyseur_logs.cli import CODE_CONFIG_INVALIDE, CODE_OK, main
+from analyseur_logs.cli import CODE_CONFIG_INVALIDE, CODE_OK, executer_analyse, main
+from analyseur_logs.config import ErreurConfig, ErreurValidation
+from analyseur_logs.parser import ArretStrict, ErreurLecture
+from analyseur_logs.suites import ErreurTri
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
@@ -105,6 +108,56 @@ class TestMain(unittest.TestCase):
                 main(["--help"])
         self.assertEqual(ctx.exception.code, 0)
         self.assertIn("check", out.getvalue())
+
+
+def lever(erreur: BaseException):  # type: ignore[no-untyped-def]
+    def travail() -> int:
+        raise erreur
+    return travail
+
+
+class TestExecuterAnalyse(unittest.TestCase):
+    def executer(self, travail) -> Tuple[int, str]:  # type: ignore[no-untyped-def]
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = executer_analyse(travail)
+        return code, err.getvalue()
+
+    def test_retour_normal(self) -> None:
+        self.assertEqual(self.executer(lambda: 0), (0, ""))
+
+    def test_config(self) -> None:
+        code, err = self.executer(lever(ErreurConfig("p.json", [ErreurValidation("levels", "absent")])))
+        self.assertEqual(code, 2)
+        self.assertIn("p.json: levels : absent", err)
+
+    def test_strict(self) -> None:
+        code, err = self.executer(lever(ArretStrict("a.log", 3, "ligne", "ligne non reconnue", "x")))
+        self.assertEqual(code, 3)
+        self.assertIn("a.log:3", err)
+
+    def test_lecture(self) -> None:
+        code, err = self.executer(lever(ErreurLecture("a.log", "introuvable")))
+        self.assertEqual(code, 4)
+        self.assertIn("a.log: introuvable", err)
+
+    def test_tri_disque_plein(self) -> None:
+        code, err = self.executer(lever(ErreurTri("disque plein")))
+        self.assertEqual(code, 4)
+        self.assertIn("disque plein", err)
+        self.assertIn("--tmp-dir", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_interruption(self) -> None:
+        code, err = self.executer(lever(KeyboardInterrupt()))
+        self.assertEqual(code, 130)
+        self.assertIn("annulée", err)
+
+    def test_tube_ferme(self) -> None:
+        with mock.patch("os.dup2"), mock.patch("os.open", return_value=3):
+            code, err = self.executer(lever(BrokenPipeError()))
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
 
 
 class TestModuleExecutable(unittest.TestCase):

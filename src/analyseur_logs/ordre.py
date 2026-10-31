@@ -209,6 +209,7 @@ class Analyse:
         self.resultats = []  # type: List[ResultatFichier]
         self.complet = True
         self._lu = False
+        self._lecture_demandee = False
         self._flux_demande = False
 
     def __enter__(self) -> "Analyse":
@@ -221,7 +222,11 @@ class Analyse:
 
     def lire(self) -> Bilan:
         """Lit tous les fichiers. Lève `ErreurLecture` ou `ArretStrict` pour le premier fichier (dans
-        l'ordre des numéros) qui échoue : `self.resultats` garde les compteurs partiels."""
+        l'ordre des numéros) qui échoue : `self.resultats` garde les compteurs partiels.
+        Un seul appel par analyse (une seconde lecture doublerait l'usage disque)."""
+        if self._lecture_demandee:
+            raise RuntimeError("lire() ne peut être appelé qu'une fois par analyse")
+        self._lecture_demandee = True
         processus = processus_effectifs(self.reglages.processus, len(self.fichiers))
         if processus > 1 and len(self.fichiers) > 1:
             from analyseur_logs import parallele
