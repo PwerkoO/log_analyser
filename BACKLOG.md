@@ -14,6 +14,7 @@ Légende : 🔴 prioritaire · 🟡 utile · 🟢 plus tard · `[x]` fait.
 - [ ] 🟡 `windows` : règles par fenêtre de temps (N entrées en T secondes).
 - [ ] 🟡 `sequences` : A suivi de B, A sans B, état borné.
 - [ ] 🟡 CLI : `search`, `stats`, `anomalies`, `report`.
+- [ ] 🟡 Profil et log fictif Logback (cible : un projet Java) : `profiles/java-logback.json` et un log fictif avec millisecondes (`%d{yyyy-MM-dd HH:mm:ss.SSS}` lu par `%f`), thread entre crochets, logger, niveaux dont `TRACE`, piles d'appels (`\tat …`, `Caused by:`, `... n more`). Le motif exact (`pattern` du `logback.xml`) est à récupérer auprès de l'utilisateur. Rien de propre à Java dans le code : tout reste dans le profil.
 
 ## Sorties
 - [ ] 🟡 Rapport texte (terminal), CSV, HTML autonome.
