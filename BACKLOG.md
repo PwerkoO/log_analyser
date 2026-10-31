@@ -52,7 +52,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [x] 🟢 M16 (S) — fait (4 = lecture des logs, 5 = écriture et ressources, documenté dans l'aide et `docs/grammaire.md` §7) : codes de sortie ambigus (2 : argparse et profil ; 4 : lecture et disque temporaire) : distinguer un 5 (disque/tri), documenter dans l'aide.
 
 ### 5. Livraison
-- [ ] 🟡 I12 (M) — `README.md:3` périmé (annonce `check` et `search` seulement) ; `.pyz` (voir « Plus tard », à tester sous 3.9 avec `spawn`), `SHA256SUMS`, README utilisateur (commandes, codes de sortie, `--tmp-dir`, limites), liste des modules stdlib.
+- [x] 🟡 I12 (M) — fait (voir « Livraison en réseau fermé ») : `README.md:3` périmé (annonce `check` et `search` seulement) ; `.pyz` (voir « Plus tard », à tester sous 3.9 avec `spawn`), `SHA256SUMS`, README utilisateur (commandes, codes de sortie, `--tmp-dir`, limites), liste des modules stdlib.
 
 ### 6. Maintenabilité
 - [ ] 🟢 M1 (S) — CLI : factoriser `reconfigure(errors="replace")`, lecture de `--from`/`--to`, effacement de la progression (`cli.py:348, 440, 526, 600`).
@@ -89,7 +89,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 
 ## Plus tard
 - [ ] 🟢 Fichiers compressés (`.gz`, `.bz2`) et rotation de logs (import différé de `gzip`/`bz2`, message clair si le module manque).
-- [ ] 🟢 Livraison en réseau fermé : archive `.pyz` (`zipapp`, stdlib) à un seul fichier, avec empreinte (hash) pour le contrôle ; liste des modules stdlib utilisés pour l'audit.
+- [x] 🟢 Livraison en réseau fermé : `scripts/construire_pyz.py` (archive `.pyz` reproductible, `SHA256SUMS`, `MODULES-STDLIB.txt`), README utilisateur ; l'archive tourne sous 3.9.24, `spawn` compris. Reste : la tester sur la VM cible.
 - [ ] 🟢 Fuseaux horaires.
 - [ ] 🟢 Suivi en direct (`tail -f`).
 - [ ] 🟢 Autres actions : compter / agréger, marquer / alerter, ignorer / regrouper.
