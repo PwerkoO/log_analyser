@@ -1,6 +1,6 @@
 # Analyseur de logs
 
-**Statut :** 🔍 en étude
+**Statut :** en cours de réalisation : cœur, `check`, `search` et tri de plusieurs fichiers livrés
 **Date :** 2026-10-28
 
 ## L'idée
@@ -71,4 +71,4 @@ Lire à la main des logs de plusieurs Go est impossible. Un outil sans installat
 - Suivi en direct (`tail -f`) : hors périmètre pour l'instant.
 
 ## Prochaine étape
-Grammaire fixée (`docs/grammaire.md`) et fixtures écrites (`tests/fixtures/`, `profiles/exemple.json`). Étape suivante : le cœur, en commençant par `config` (chargement et validation du JSON avec erreurs à chemin).
+Grammaire fixée (`docs/grammaire.md`), fixtures (`tests/fixtures/`, `profiles/exemple.json`), cœur, sous-commandes `check` et `search`. Étapes suivantes : `stats`, `anomalies`, `report`, puis l'interface graphique (voir `BACKLOG.md`).

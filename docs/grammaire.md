@@ -19,6 +19,7 @@ Référence de ce que le JSON a le droit de contenir. Le code n'en suppose rien 
 | `unmatched_limit` | entier ≥ 1 | non | `1000` | Éléments gardés en mode `liste`. |
 | `max_entry_lines` | entier ≥ 1 | non | `1000` | Plafond de lignes d'une entrée multi-lignes ; au-delà, troncature (attribut `tronquee` de l'entrée) : les lignes suivantes sont lues mais non gardées. Borne la mémoire. |
 | `rules` | liste (peut être vide) | oui | — | Règles évaluées dans l'ordre. |
+| `search` | objet | non | — | Préréglage de la sous-commande `search` ; seule clé : `fields` (liste de champs affichés, §11). |
 
 Règles générales :
 - Toute clé inconnue est refusée, à tous les niveaux. Une clé en double dans le JSON est refusée (`object_pairs_hook`).
@@ -44,7 +45,7 @@ Une feuille a un seul opérateur, plus `field` (sinon la cible est `_raw`) et `i
 | `in` | liste non vide de scalaires | Appartenance. |
 | `exists` | booléen | Champ présent et non `null`. |
 
-Un champ absent ou `null` donne `false` pour la feuille (et `true` sous un `not`). Au chargement, un littéral de type incohérent avec le champ est refusé. `ignore_case` est refusé sur un champ ou un littéral non texte. Pas de `not_equals` (écrire `not` + `equals`). Pas de comparaison de dates dans les matchers en v1 (filtrage par période via `--from` / `--to` de la CLI).
+Un champ absent ou `null` donne `false` pour la feuille (et `true` sous un `not`). Au chargement, un littéral de type incohérent avec le champ est refusé. `ignore_case` est refusé sur un champ ou un littéral non texte. Pas de `not_equals` (écrire `not` + `equals`). Pas de comparaison de dates dans les matchers en v1 (filtrage par période via `--from` / `--to` de la CLI, sous-commande `search`).
 
 ## 3. Champs typés et action `extract`
 
@@ -120,10 +121,13 @@ Une entrée à la fois à date et niveau invalides compte pour **un seul** élé
 | Code | Sens |
 |---|---|
 | 0 | Succès. |
-| 1 | Détections trouvées (avec `--fail-on-detection`). |
+| 1 | Détections trouvées (avec `--fail-on-detection`) : **pas encore implémenté**, aucune commande de détection n'existe. |
 | 2 | Configuration invalide. |
 | 3 | Arrêt en mode `strict`. |
-| 4 | Log illisible (introuvable, dossier, droits, erreur d'entrée-sortie). |
+| 4 | Log illisible (introuvable, dossier, droits, erreur d'entrée-sortie) ; fichier temporaire du tri illisible ou abîmé, dossier temporaire inutilisable, disque plein (`ErreurTri`, avec une suggestion `--tmp-dir`). |
+| 130 | Interruption (Ctrl+C) : analyse annulée, dossier temporaire nettoyé. |
+
+Sortie fermée par le lecteur (`analyseur_logs search … | head`) : code 0, sans trace.
 
 ## 8. Erreurs de validation
 
@@ -148,10 +152,11 @@ Format : `profil.json: <chemin> : <message>`. Toutes les erreurs sont collectée
 | `rules[i].group_by[j]`, `.correlate[j]` | Champ inconnu. |
 | `rules[i].first` / `.then` / `.mode` | Absent ou invalide. |
 | `rules[i].max_groups` / `.max_pending` | Entier < 1. |
+| `search`, `search.<clé>`, `search.fields[j]` | Objet attendu ; clé inconnue ; champ inconnu ; `_raw` refusé (non affichable, utiliser `_line`) ; doublon. |
 
 ## 9. Mémoire
 
-Lecture ligne par ligne (générateur), une seule entrée en cours (≤ `max_entry_lines`). Fenêtres bornées par `max_groups × count`, séquences par `max_pending`, mode `liste` par `unmatched_limit`. Toutes les regex sont compilées au chargement. `_raw` n'est construit que s'il est demandé. Limites connues : la stdlib ne protège pas des regex catastrophiques (ReDoS) ; une ligne géante sans `\n` (fichier d'une seule ligne de plusieurs Go) est lue en entier en mémoire, les numéros de ligne restant ceux de `grep -n`.
+Lecture ligne par ligne (générateur), une seule entrée en cours (≤ `max_entry_lines`). Fenêtres bornées par `max_groups × count`, séquences par `max_pending`, mode `liste` par `unmatched_limit`, `search --limit N` par un tas de N+1 événements par fichier. Toutes les regex sont compilées au chargement. `_raw` n'est construit que s'il est demandé. Limites connues : la stdlib ne protège pas des regex catastrophiques (ReDoS) ; une ligne géante sans `\n` (fichier d'une seule ligne de plusieurs Go) est lue en entier en mémoire, les numéros de ligne restant ceux de `grep -n`.
 
 ## 10. Exemple complet
 
@@ -210,3 +215,12 @@ Comportements du chargement qui complètent les §1 à §8.
 - Mémoire bornée : les événements d'un fichier sont triés par blocs (tampon dont la taille dépend du budget `memoire`, 512 Mo par défaut, partagé entre les processus) ; au-delà, des suites triées sont écrites dans un dossier temporaire privé (dossier du système ou option), supprimé à la fin même en cas d'erreur ou d'annulation (sauf `SIGKILL`). Prévoir environ 50 octets de disque par événement écrit. Un fichier presque trié tenant en mémoire n'écrit rien.
 - Lecture parallèle : par défaut `min(fichiers, processeurs, 4)` processus (méthode « spawn »), chacun recharge le profil depuis son texte ; repli séquentiel avec avertissement si `multiprocessing` est indisponible. Résultat identique au mode séquentiel. Annulation coopérative (consultée toutes les 4096 entrées) : une lecture bloquée sur le réseau n'est pas interrompue.
 - `Analyse` s'utilise dans un `with` : `lire()` (lecture et tri par fichier, rend un `Bilan` avec statistiques par fichier et totales, intervalle de temps de chaque fichier) puis `evenements()` (flux trié, **à consommer une seule fois**). Après une annulation, `complet` est faux : ne pas produire les « incomplets » de fin de flux.
+
+**Recherche (modules `recherche` et `config.valider_selection`, sous-commande `search`).**
+- Le critère (`match`, `rules`, `fields`) se valide contre le profil avec `valider_selection` : mêmes règles et mêmes chemins que le JSON, source « recherche ». La CLI traduit les chemins en options (`--regex`, `--in`, `-i`, `--match…`, `--rule[j]`, `--fields[j]`).
+- `match` : même grammaire que `rules[].match`. `rules` : noms de règles d'entrée (`kind` `entry`) ; plusieurs noms se combinent en OU, puis en ET avec `match`. Une règle choisie est réévaluée sur l'entrée complète, avec les champs de fin de pipeline. Sans `match` ni `rules`, toutes les entrées sont candidates.
+- `fields` : champs connus, sans doublon, `_raw` refusé. À défaut, `search.fields` de la racine ; à défaut encore, `_line` (première ligne de l'entrée).
+- Le profil doit avoir un horodatage (`timestamp_field`) : sans lui, la recherche est refusée. Une entrée retenue sans date valide n'est pas affichée : elle est comptée dans `Statistiques.sans_date` (bilan). Une entrée à niveau invalide mais à date valide est retenue.
+- Tri par `(t, fichier, lineno)` avec le tri d'`ordre` ; l'étape de collecte ne garde rien en mémoire. Fenêtres et séquences ne sont pas évaluées pendant une recherche.
+- `--limit N` : les N plus anciens. Si N+1 tient dans le tampon de tri, un tas borné (`Limiteur`) garde les N+1 plus anciens de chaque fichier (le +1 sert à annoncer « limite atteinte ») ; sinon le tri habituel s'applique et la sortie est coupée. `Statistiques.evenements` compte toutes les entrées trouvées.
+- Le tampon de tri compte environ 100 octets de plus par champ affiché (`ordre.OCTETS_PAR_CHAMP`). `Analyse(recherche=DemandeRecherche(…))` puis `trouvailles()` rendent les résultats décodés ; `lire()` ne s'appelle qu'une fois par analyse (`RuntimeError` sinon).
