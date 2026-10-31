@@ -1,0 +1,655 @@
+"""Tests de analyseur_logs.ordre : préparation des fichiers, agrégation, flux trié multi-fichiers."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from typing import Any, Dict, List, Optional, Tuple
+from unittest import mock
+
+from analyseur_logs import moteur, ordre
+from analyseur_logs.config import ErreurConfig, charger_profil_texte, lire_texte_profil
+from analyseur_logs.matchers import compiler_profil
+from analyseur_logs.moteur import analyser_fichier, microsecondes
+from analyseur_logs.ordre import (Analyse, Progression, Reglages, agreger, capacite_tampon,
+                                  preparer_fichiers, processus_effectifs, traiter_fichier)
+from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
+from analyseur_logs.suites import DossierSession, ErreurTri
+
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURES = os.path.join(RACINE, "tests", "fixtures")
+EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
+SEQ = Reglages(processus=1)
+
+
+def fixture(nom: str) -> str:
+    return os.path.join(FIXTURES, nom)
+
+
+def texte_exemple(**extra: Any) -> str:
+    donnees = json.loads(lire_texte_profil(EXEMPLE))
+    donnees.update(extra)
+    return json.dumps(donnees)
+
+
+def lignes_de(nom: str) -> List[str]:
+    with open(fixture(nom), encoding="utf-8", newline="") as f:
+        return f.read().splitlines(True)
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.texte = texte_exemple()
+
+    def chemin(self, nom: str) -> str:
+        return os.path.join(self.tmp.name, nom)
+
+    def copie(self, nom: str, source: str) -> str:
+        chemin = self.chemin(nom)
+        shutil.copyfile(fixture(source), chemin)
+        return chemin
+
+    def ecrire(self, nom: str, lignes: List[str]) -> str:
+        chemin = self.chemin(nom)
+        with open(chemin, "w", encoding="utf-8", newline="") as f:
+            f.writelines(lignes)
+        return chemin
+
+    def analyse(self, chemins: List[str], reglages: Reglages = SEQ, texte: Optional[str] = None,
+                **kw: Any) -> Analyse:
+        return Analyse(chemins, self.texte if texte is None else texte, "exemple", reglages, **kw)
+
+    def flux(self, chemins: List[str], reglages: Reglages = SEQ) -> Tuple[List[Any], Any]:
+        with self.analyse(chemins, reglages) as a:
+            bilan = a.lire()
+            return list(a.evenements()), bilan
+
+    def reference(self, chemins: List[str]) -> List[Any]:
+        """Événements de chaque fichier (index = rang du chemin absolu trié), triés sur (t, fichier, ligne, règle)."""
+        profil = charger_profil_texte(self.texte, "exemple")
+        tous = []  # type: List[Any]
+        for i, chemin in enumerate(sorted(os.path.abspath(c) for c in chemins)):
+            analyser_fichier(chemin, profil, fichier=i, sortie=tous.append)
+        return sorted(tous, key=lambda e: e[:4])
+
+    def strict(self) -> str:
+        return texte_exemple(unmatched="strict")
+
+
+# ------------------------------------------------------------ preparer_fichiers
+
+class TestPreparerFichiers(Base):
+    def test_liste_vide(self) -> None:
+        self.assertEqual(preparer_fichiers([]), ((), []))
+
+    def test_tri_par_chemin_absolu(self) -> None:
+        b, a, c = self.copie("b.log", "simple.log"), self.copie("a.log", "simple.log"), self.copie("c.log", "vide.log")
+        fichiers, avert = preparer_fichiers([c, b, a])
+        self.assertEqual(fichiers, (a, b, c))
+        self.assertEqual(avert, [])
+
+    def test_chemin_relatif_rendu_absolu(self) -> None:
+        a = self.copie("a.log", "simple.log")
+        fichiers, _ = preparer_fichiers([os.path.relpath(a)])
+        self.assertEqual(fichiers, (a,))
+
+    def test_doublon_meme_chemin(self) -> None:
+        a = self.copie("a.log", "simple.log")
+        fichiers, avert = preparer_fichiers([a, a])
+        self.assertEqual(fichiers, (a,))
+        self.assertEqual(len(avert), 1)
+        self.assertIn(a, avert[0])
+
+    def test_doublon_lien_symbolique(self) -> None:
+        a = self.copie("a.log", "simple.log")
+        lien = self.chemin("z-lien.log")
+        try:
+            os.symlink(a, lien)
+        except (OSError, NotImplementedError):
+            self.skipTest("liens symboliques indisponibles")
+        fichiers, avert = preparer_fichiers([a, lien])
+        self.assertEqual(fichiers, (a,))
+        self.assertEqual(len(avert), 1)
+        self.assertIn(lien, avert[0])
+
+    def test_doublon_lien_physique(self) -> None:
+        a = self.copie("a.log", "simple.log")
+        lien = self.chemin("b.log")
+        try:
+            os.link(a, lien)
+        except (OSError, NotImplementedError):
+            self.skipTest("liens physiques indisponibles")
+        fichiers, avert = preparer_fichiers([lien, a])
+        self.assertEqual(len(fichiers), 1)
+        self.assertEqual(len(avert), 1)
+
+    def test_introuvable(self) -> None:
+        absent = self.chemin("absent.log")
+        with self.assertRaises(ErreurLecture) as ctx:
+            preparer_fichiers([self.copie("a.log", "simple.log"), absent])
+        self.assertEqual(ctx.exception.source, "(fichiers)")
+        self.assertIn(absent, str(ctx.exception))
+        self.assertIn("introuvable", str(ctx.exception))
+
+    def test_tous_les_illisibles_sont_listes(self) -> None:
+        absent = self.chemin("absent.log")
+        with self.assertRaises(ErreurLecture) as ctx:
+            preparer_fichiers([absent, self.tmp.name, fixture("simple.log")])
+        message = str(ctx.exception)
+        self.assertIn("2 fichier(s) illisible(s)", message)
+        self.assertIn(absent, message)
+        self.assertIn(self.tmp.name, message)
+        self.assertIn("dossier", message)
+        self.assertNotIn("simple.log", message)
+
+    def test_analyse_refuse_fichier_introuvable(self) -> None:
+        with self.assertRaises(ErreurLecture):
+            self.analyse([self.chemin("absent.log")])
+
+
+# --------------------------------------------------------------------- agreger
+
+def stats(source: str, **kw: Any) -> Statistiques:
+    s = Statistiques(source)
+    for nom, valeur in kw.items():
+        setattr(s, nom, valeur)
+    return s
+
+
+class TestAgreger(unittest.TestCase):
+    def test_compteurs_sommes(self) -> None:
+        a = stats("a", lignes=10, entrees=5, tronquees=1, desordre=2, octets_lus=100, octets_total=100, evenements=3,
+                  non_reconnus={"orpheline": 1, "date": 0, "niveau": 2}, invalides={"duree": 1},
+                  selections={"r1": 4}, sans_cle={"f": 1})
+        b = stats("b", lignes=7, entrees=4, tronquees=2, desordre=1, octets_lus=50, octets_total=60, evenements=2,
+                  non_reconnus={"orpheline": 3, "date": 1, "niveau": 0}, invalides={"duree": 2, "cpu": 1},
+                  selections={"r1": 1, "r2": 9}, sans_cle={"g": 2})
+        total, elements = agreger([a, b], 10)
+        self.assertEqual(total.source, "(2 fichiers)")
+        self.assertEqual((total.lignes, total.entrees, total.tronquees, total.desordre), (17, 9, 3, 3))
+        self.assertEqual((total.octets_lus, total.octets_total, total.evenements), (150, 160, 5))
+        self.assertEqual(total.non_reconnus, {"orpheline": 4, "date": 1, "niveau": 2})
+        self.assertEqual(total.invalides, {"duree": 3, "cpu": 1})
+        self.assertEqual(total.selections, {"r1": 5, "r2": 9})
+        self.assertEqual(total.sans_cle, {"f": 1, "g": 2})
+        self.assertEqual(elements, [])
+
+    def test_entrees_non_modifiees(self) -> None:
+        a = stats("a", selections={"r": 1})
+        agreger([a, a], 10)
+        self.assertEqual(a.selections, {"r": 1})
+
+    def test_elements_plafonnes_au_total(self) -> None:
+        def nr(n: int) -> NonReconnu:
+            return NonReconnu(n, "orpheline", "d", "x")
+        a = stats("a", elements=[nr(1), nr(2), nr(3)])
+        b = stats("b", elements=[nr(4), nr(5), nr(6)])
+        total, elements = agreger([a, b], 4)
+        self.assertEqual(elements, [(0, nr(1)), (0, nr(2)), (0, nr(3)), (1, nr(4))])
+        self.assertEqual(agreger([a, b], 0)[1], [])
+
+    def test_source_singulier_et_vide(self) -> None:
+        self.assertEqual(agreger([stats("a")], 5)[0].source, "(1 fichier)")
+        self.assertEqual(agreger([], 5)[0].source, "(0 fichier)")
+
+
+# ------------------------------------------------------- réglages et capacités
+
+class TestReglagesCalculs(unittest.TestCase):
+    def test_capacite_minimum(self) -> None:
+        self.assertEqual(capacite_tampon(1, 1), ordre.CAPACITE_MIN)
+        self.assertEqual(capacite_tampon(0, 4), ordre.CAPACITE_MIN)
+
+    def test_capacite_divisee_par_processus(self) -> None:
+        memoire = 10 ** 10
+        unite = ordre.OCTETS_PAR_EVENEMENT * ordre.MARGE_MEMOIRE * ordre.FACTEUR_PIC
+        self.assertEqual(capacite_tampon(memoire, 1), int(memoire / unite))
+        self.assertEqual(capacite_tampon(memoire, 4), int(memoire / (4 * unite)))
+        self.assertEqual(capacite_tampon(memoire, 0), capacite_tampon(memoire, 1))
+
+    def test_processus_explicite_borne_par_les_fichiers(self) -> None:
+        self.assertEqual(processus_effectifs(1, 5), 1)
+        self.assertEqual(processus_effectifs(8, 3), 3)
+        self.assertEqual(processus_effectifs(3, 0), 1)
+
+    def test_processus_automatique(self) -> None:
+        for n in (0, 1, 2, 10):
+            self.assertTrue(1 <= processus_effectifs(0, n) <= max(n, 1))
+            self.assertLessEqual(processus_effectifs(0, n), ordre.PROCESSUS_MAX)
+
+
+# -------------------------------------------------------------- traiter_fichier
+
+class TestTraiterFichier(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        self.profil = charger_profil_texte(self.texte, "exemple")
+        self.predicats = compiler_profil(self.profil)
+        self.session = DossierSession(self.tmp.name)
+        self.addCleanup(self.session.fermer)
+
+    def traiter(self, chemin: str, profil: Any = None, capacite: int = 10000) -> Any:
+        profil = profil or self.profil
+        return traiter_fichier(3, chemin, profil, compiler_profil(profil), capacite, 10000, self.session, None, None)
+
+    def test_intervalle_et_rien_sur_disque(self) -> None:
+        r = self.traiter(fixture("rafale.log"))
+        self.assertEqual(r.index, 3)
+        self.assertTrue(r.complet)
+        self.assertIsNone(r.erreur)
+        self.assertEqual(r.suites, [])
+        self.assertEqual(len(r.memoire), 25)
+        self.assertEqual(r.stats.evenements, 25)
+        self.assertEqual(r.intervalle, (microsecondes(self.horo("2026-10-28 18:00:00")),
+                                        microsecondes(self.horo("2026-10-28 18:01:01"))))
+        self.assertTrue(all(e[1] == 3 for e in r.memoire))
+        self.assertFalse(self.session.cree)
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
+    @staticmethod
+    def horo(texte: str) -> Any:
+        import datetime
+        return datetime.datetime.strptime(texte, "%Y-%m-%d %H:%M:%S")
+
+    def test_fichier_vide_sans_intervalle(self) -> None:
+        r = self.traiter(fixture("vide.log"))
+        self.assertIsNone(r.intervalle)
+        self.assertEqual(r.memoire, [])
+        self.assertTrue(r.complet)
+
+    def test_intervalle_avec_debordement(self) -> None:
+        r = self.traiter(fixture("rafale.log"), capacite=4)
+        self.assertTrue(self.session.cree)
+        self.assertTrue(r.suites)
+        self.assertEqual(r.intervalle[0], microsecondes(self.horo("2026-10-28 18:00:00")))
+        self.assertEqual(r.intervalle[1], microsecondes(self.horo("2026-10-28 18:01:01")))
+
+    def test_erreur_strict_capturee_avec_stats_partielles(self) -> None:
+        profil = charger_profil_texte(self.strict(), "strict")
+        r = self.traiter(fixture("orphelines.log"), profil)
+        self.assertIsInstance(r.erreur, ArretStrict)
+        self.assertFalse(r.complet)
+        self.assertGreaterEqual(r.stats.lignes, 1)
+        self.assertIsNone(r.intervalle)
+
+    def test_erreur_lecture_capturee(self) -> None:
+        r = self.traiter(self.chemin("absent.log"))
+        self.assertIsInstance(r.erreur, ErreurLecture)
+        self.assertFalse(r.complet)
+
+
+# --------------------------------------------------------------------- Analyse
+
+class TestFluxTrie(Base):
+    def test_plusieurs_fixtures_egal_reference(self) -> None:
+        chemins = [fixture(n) for n in ("simple.log", "sequence.log", "rafale.log", "vide.log", "multilignes.log")]
+        evenements, bilan = self.flux(chemins)
+        self.assertEqual(evenements, self.reference(chemins))
+        self.assertTrue(bilan.complet)
+        self.assertEqual(bilan.evenements, len(evenements))
+        self.assertEqual(bilan.fichiers, tuple(sorted(chemins)))
+
+    def test_sequence_coupee_en_deux_rangee_a_l_envers(self) -> None:
+        lignes = lignes_de("sequence.log")
+        # la fin dans le fichier de plus petit nom : les heures reculent d'un fichier à l'autre
+        a = self.ecrire("a.log", lignes[7:])
+        b = self.ecrire("b.log", lignes[:7])
+        evenements, bilan = self.flux([b, a])
+        self.assertEqual(evenements, self.reference([a, b]))
+        self.assertEqual(evenements, sorted(evenements, key=lambda e: e[:4]))
+        self.assertTrue(evenements)
+        self.assertEqual(bilan.fichiers, (a, b))
+        # le début (fichier b = numéro 1) passe avant la fin (fichier a = numéro 0)
+        self.assertEqual(evenements[0][1], 1)
+        self.assertEqual(evenements[-1][1], 0)
+
+    def test_rafale_en_double_copie_departagee_par_fichier(self) -> None:
+        a = self.copie("a.log", "rafale.log")
+        b = self.copie("b.log", "rafale.log")
+        evenements, _ = self.flux([b, a])
+        self.assertEqual(len(evenements), 50)
+        self.assertEqual(evenements, self.reference([a, b]))
+        par_entree = {}  # type: Dict[Any, List[int]]
+        for e in evenements:
+            par_entree.setdefault((e[0], e[2], e[3]), []).append(e[1])
+        self.assertEqual(len(par_entree), 25)
+        self.assertTrue(all(v == [0, 1] for v in par_entree.values()))
+
+    def test_horodatages_egaux_departages_par_fichier_puis_ligne(self) -> None:
+        texte = ["2026-10-28 18:00:00 [ERROR] h %s\n" % m for m in ("x", "y")]
+        a = self.ecrire("a.log", texte)
+        b = self.ecrire("b.log", texte)
+        evenements, _ = self.flux([a, b])
+        self.assertEqual([(e[1], e[2]) for e in evenements], [(0, 1), (0, 2), (1, 1), (1, 2)])
+        self.assertEqual(len({e[0] for e in evenements}), 1)
+
+    def test_debordement_force_meme_flux_qu_en_memoire(self) -> None:
+        a = self.copie("a.log", "rafale.log")
+        b = self.copie("b.log", "sequence.log")
+        c = self.copie("c.log", "rafale.log")
+        attendu, _ = self.flux([a, b, c])
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        reglages = Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            with self.analyse([a, b, c], reglages) as an:
+                an.lire()
+                self.assertTrue(an.session.cree)
+                self.assertEqual(len(os.listdir(dossier)), 1)
+                self.assertEqual(list(an.evenements()), attendu)
+        self.assertEqual(attendu, self.reference([a, b, c]))
+        self.assertEqual(os.listdir(dossier), [])
+
+    def deborde(self, dossier: str) -> Analyse:
+        a, b = self.copie("a.log", "rafale.log"), self.copie("b.log", "rafale.log")
+        return self.analyse([a, b], Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier))
+
+    def test_dossier_supprime_apres_exception_dans_le_with(self) -> None:
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            with self.assertRaises(KeyError):
+                with self.deborde(dossier) as a:
+                    a.lire()
+                    self.assertEqual(len(os.listdir(dossier)), 1)
+                    raise KeyError("x")
+        self.assertEqual(os.listdir(dossier), [])
+
+    def test_dossier_supprime_apres_break_du_consommateur(self) -> None:
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            with self.deborde(dossier) as a:
+                a.lire()
+                for i, _ in enumerate(a.evenements()):
+                    if i == 4:
+                        break
+        self.assertEqual(os.listdir(dossier), [])
+
+    def test_rien_sur_disque_quand_tout_tient(self) -> None:
+        with self.analyse([fixture("rafale.log"), fixture("sequence.log")],
+                          Reglages(processus=1, dossier=self.tmp.name)) as a:
+            a.lire()
+            list(a.evenements())
+            self.assertFalse(a.session.cree)
+            self.assertEqual(os.listdir(self.tmp.name), [])
+
+    def test_fichiers_tous_vides(self) -> None:
+        chemins = [self.copie("a.log", "vide.log"), self.copie("b.log", "vide.log")]
+        evenements, bilan = self.flux(chemins)
+        self.assertEqual(evenements, [])
+        self.assertTrue(bilan.complet)
+        self.assertEqual(bilan.evenements, 0)
+        self.assertEqual(bilan.intervalles, [None, None])
+        self.assertEqual(bilan.total.source, "(2 fichiers)")
+
+    def test_un_fichier_vide_parmi_d_autres(self) -> None:
+        chemins = [self.copie("a.log", "vide.log"), self.copie("b.log", "rafale.log")]
+        evenements, bilan = self.flux(chemins)
+        self.assertEqual(len(evenements), 25)
+        self.assertEqual(evenements, self.reference(chemins))
+        self.assertIsNone(bilan.intervalles[0])
+        self.assertIsNotNone(bilan.intervalles[1])
+        self.assertEqual({e[1] for e in evenements}, {1})
+
+    def test_aucun_fichier(self) -> None:
+        with self.analyse([], Reglages(processus=1, dossier=self.tmp.name)) as a:
+            bilan = a.lire()
+            self.assertEqual(list(a.evenements()), [])
+            self.assertFalse(a.session.cree)
+        self.assertTrue(bilan.complet)
+        self.assertEqual(bilan.fichiers, ())
+        self.assertEqual(bilan.par_fichier, [])
+        self.assertEqual(bilan.evenements, 0)
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
+    def test_bilan_fichiers_intervalles_avertissements(self) -> None:
+        b, a = self.copie("b.log", "rafale.log"), self.copie("a.log", "sequence.log")
+        _, bilan = self.flux([b, a, b])
+        self.assertEqual(bilan.fichiers, (a, b))
+        self.assertEqual([s.source for s in bilan.par_fichier], [a, b])
+        self.assertEqual(len(bilan.avertissements), 1)
+        self.assertIn(b, bilan.avertissements[0])
+        self.assertEqual(len(bilan.intervalles), 2)
+        for (bas, haut) in bilan.intervalles:
+            self.assertLessEqual(bas, haut)
+        self.assertEqual(bilan.total.evenements, sum(s.evenements for s in bilan.par_fichier))
+        self.assertEqual(bilan.total.lignes, 14 + 26)
+
+    def test_elements_non_reconnus_avec_index_du_fichier(self) -> None:
+        a = self.copie("a.log", "orphelines.log")
+        b = self.copie("b.log", "niveaux.log")
+        with self.analyse([b, a]) as an:
+            bilan = an.lire()
+        self.assertTrue(bilan.elements)
+        self.assertEqual([i for i, _ in bilan.elements], sorted(i for i, _ in bilan.elements))
+        self.assertEqual({i for i, _ in bilan.elements}, {0, 1})
+        self.assertEqual(len(bilan.elements), sum(len(s.elements) for s in bilan.par_fichier))
+
+    def test_elements_plafonnes(self) -> None:
+        a = self.copie("a.log", "orphelines.log")
+        b = self.copie("b.log", "orphelines.log")
+        with self.analyse([a, b], texte=texte_exemple(unmatched_limit=3)) as an:
+            bilan = an.lire()
+        self.assertEqual(len(bilan.elements), 3)
+
+    @unittest.skipUnless(os.path.isdir("/proc/self/fd"), "nécessite /proc/self/fd")
+    def test_pas_de_descripteur_ouvert_apres_analyse(self) -> None:
+        avant = len(os.listdir("/proc/self/fd"))
+        a, b = self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log")
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            self.flux([a, b], Reglages(processus=1, memoire=1, fusion_max=2, dossier=self.tmp.name))
+        self.assertEqual(len(os.listdir("/proc/self/fd")), avant)
+
+
+class TestFluxUneFois(Base):
+    """Régression : evenements() ne se rappelle pas (la fusion consomme les suites)."""
+
+    def trois_fichiers(self) -> List[str]:
+        return [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
+                self.copie("c.log", "rafale.log")]
+
+    def test_deuxieme_appel_apres_flux_consomme(self) -> None:
+        with self.analyse([fixture("rafale.log")]) as a:
+            a.lire()
+            self.assertTrue(list(a.evenements()))
+            with self.assertRaises(RuntimeError):
+                list(a.evenements())
+
+    def test_deuxieme_appel_avec_fusion_par_passes(self) -> None:
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        reglages = Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            with self.analyse(self.trois_fichiers(), reglages) as a:
+                a.lire()
+                self.assertGreaterEqual(sum(len(r.suites) for r in a.resultats), 3)
+                self.assertTrue(list(a.evenements()))
+                with self.assertRaises(RuntimeError):
+                    list(a.evenements())   # et non une ErreurTri tardive (suites supprimées)
+
+    def test_deuxieme_appel_sans_consommer_le_premier(self) -> None:
+        with self.analyse([fixture("rafale.log")]) as a:
+            a.lire()
+            premier = a.evenements()   # générateur non démarré : rien n'est encore demandé
+            next(premier)
+            with self.assertRaises(RuntimeError):
+                next(a.evenements())
+            premier.close()
+
+    def test_abandon_du_premier_flux_puis_second_appel(self) -> None:
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        reglages = Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            with self.analyse(self.trois_fichiers(), reglages) as a:
+                a.lire()
+                for _ in a.evenements():
+                    break
+                with self.assertRaises(RuntimeError):
+                    list(a.evenements())
+
+    def test_lire_deux_fois_ne_casse_pas_le_flux(self) -> None:
+        # constat : lire() relit tout et remplace les résultats ; le flux reste correct
+        chemins = [fixture("rafale.log"), fixture("sequence.log")]
+        attendu = self.reference(chemins)
+        with self.analyse(chemins) as a:
+            premier = a.lire()
+            second = a.lire()
+            self.assertEqual(second.total, premier.total)
+            self.assertEqual(list(a.evenements()), attendu)
+
+
+class TestMemoireBornee(Base):
+    def test_formule_capacite(self) -> None:
+        facteur = ordre.OCTETS_PAR_EVENEMENT * ordre.MARGE_MEMOIRE * ordre.FACTEUR_PIC
+        for memoire, p in ((1, 1), (10 ** 6, 1), (10 ** 9, 3), (10 ** 10, 4)):
+            self.assertEqual(capacite_tampon(memoire, p),
+                             max(ordre.CAPACITE_MIN, int(memoire / (p * facteur))))
+
+    def test_sequentiel_memoire_gardee_bornee_puis_disque(self) -> None:
+        chemins = [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
+                   self.copie("c.log", "rafale.log")]
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        reglages = Reglages(processus=1, memoire=1, dossier=dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 40):
+            with self.analyse(chemins, reglages) as a:
+                a.lire()
+                restant = 40 // 4
+                garde = 0
+                disque = 0
+                for r in a.resultats:
+                    garde += len(r.memoire)
+                    disque += len(r.suites)
+                    self.assertLessEqual(garde, restant)
+                    # les fichiers qui dépassent le budget restant écrivent sur disque
+                self.assertTrue(a.session.cree)
+                self.assertGreater(disque, 0)
+                self.assertEqual(list(a.evenements()), self.reference(chemins))
+
+
+class TestEtatEtErreurs(Base):
+    def test_evenements_avant_lire(self) -> None:
+        with self.analyse([fixture("rafale.log")]) as a:
+            with self.assertRaises(RuntimeError):
+                list(a.evenements())
+
+    def test_profil_invalide(self) -> None:
+        with self.assertRaises(ErreurConfig):
+            self.analyse([fixture("simple.log")], texte="{")
+        with self.assertRaises(ErreurConfig):
+            self.analyse([fixture("simple.log")], texte="")
+
+    def test_dossier_temporaire_inexistant(self) -> None:
+        with self.assertRaises(ErreurTri) as ctx:
+            self.analyse([fixture("simple.log")], Reglages(processus=1, dossier=self.chemin("absent")))
+        self.assertIn("absent", str(ctx.exception))
+
+    def test_strict_dans_deux_fichiers_l_erreur_du_premier(self) -> None:
+        a = self.copie("a.log", "orphelines.log")
+        b = self.copie("b.log", "orphelines.log")
+        with self.analyse([b, a], texte=self.strict()) as an:
+            with self.assertRaises(ArretStrict) as ctx:
+                an.lire()
+            self.assertEqual(ctx.exception.source, a)
+            self.assertEqual(len(an.resultats), 1)
+            self.assertGreaterEqual(an.resultats[0].stats.lignes, 1)
+            with self.assertRaises(RuntimeError):
+                list(an.evenements())
+
+    def test_strict_apres_un_fichier_sain(self) -> None:
+        a = self.copie("a.log", "rafale.log")
+        b = self.copie("b.log", "orphelines.log")
+        c = self.copie("c.log", "orphelines.log")
+        with self.analyse([c, b, a], texte=self.strict()) as an:
+            with self.assertRaises(ArretStrict) as ctx:
+                an.lire()
+            self.assertEqual(ctx.exception.source, b)
+            self.assertEqual([r.index for r in an.resultats], [0, 1])
+            self.assertTrue(an.resultats[0].complet)
+            self.assertEqual(an.resultats[0].stats.evenements, 25)
+            self.assertIsNotNone(an.resultats[1].erreur)
+
+    def test_fichier_disparu_avant_la_lecture(self) -> None:
+        a, b = self.copie("a.log", "rafale.log"), self.copie("b.log", "rafale.log")
+        with self.analyse([a, b]) as an:
+            os.remove(b)
+            with self.assertRaises(ErreurLecture) as ctx:
+                an.lire()
+            self.assertIn(b, str(ctx.exception))
+
+
+class TestAnnulation(Base):
+    def test_arret_avant_de_commencer(self) -> None:
+        with self.analyse([fixture("rafale.log"), fixture("sequence.log")], arret=lambda: True) as a:
+            bilan = a.lire()
+            self.assertFalse(bilan.complet)
+            self.assertFalse(a.complet)
+            with self.assertRaises(RuntimeError):
+                list(a.evenements())
+
+    def test_arret_pendant_evenements(self) -> None:
+        etat = {"arret": False}
+        with mock.patch.object(moteur, "CADENCE_ARRET", 2):
+            with self.analyse([fixture("rafale.log"), fixture("sequence.log")],
+                              arret=lambda: etat["arret"]) as a:
+                self.assertTrue(a.lire().complet)
+                etat["arret"] = True
+                flux = list(a.evenements())
+                self.assertEqual(len(flux), 2)
+                self.assertFalse(a.complet)
+                with self.assertRaises(RuntimeError):
+                    list(a.evenements())
+
+    def test_arret_pendant_la_lecture(self) -> None:
+        etat = {"appels": 0}
+
+        def arret() -> bool:
+            etat["appels"] += 1
+            return etat["appels"] > 3
+        with mock.patch.object(moteur, "CADENCE_ARRET", 2):
+            with self.analyse([fixture("rafale.log")], arret=arret) as a:
+                bilan = a.lire()
+                self.assertFalse(bilan.complet)
+                with self.assertRaises(RuntimeError):
+                    list(a.evenements())
+
+
+class TestProgression(Base):
+    def test_phase_lecture(self) -> None:
+        chemins = [fixture("rafale.log"), fixture("sequence.log")]
+        recus = []  # type: List[Progression]
+        with mock.patch.object(moteur, "CADENCE_ARRET", 2):
+            with self.analyse(chemins, progression=lambda p: recus.append(Progression(**p.__dict__))) as a:
+                a.lire()
+        self.assertTrue(recus)
+        taille = sum(os.path.getsize(c) for c in chemins)
+        for p in recus:
+            self.assertEqual(p.phase, "lecture")
+            self.assertEqual(p.fichiers_total, 2)
+            self.assertEqual(p.octets_total, taille)
+            self.assertLessEqual(p.octets_lus, taille)
+        self.assertEqual(recus[-1].fichiers_finis, 1)
+        self.assertEqual([p.entrees for p in recus], sorted(p.entrees for p in recus))
+
+    def test_phase_fusion(self) -> None:
+        recus = []  # type: List[Progression]
+        with mock.patch.object(moteur, "CADENCE_ARRET", 10):
+            with self.analyse([fixture("rafale.log")], progression=recus.append) as a:
+                a.lire()
+                n = len(list(a.evenements()))
+        fusion = [p for p in recus if p.phase == "fusion"]
+        self.assertEqual(n, 25)
+        self.assertEqual([p.fusionnes for p in fusion], [10, 20])
+        self.assertTrue(all(p.evenements == 25 and p.fichiers_total == 1 for p in fusion))
+
+    def test_sans_progression_sans_erreur(self) -> None:
+        with mock.patch.object(moteur, "CADENCE_ARRET", 2):
+            self.flux([fixture("rafale.log")])
+
+
+if __name__ == "__main__":
+    unittest.main()

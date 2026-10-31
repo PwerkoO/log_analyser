@@ -1,0 +1,299 @@
+"""Analyse de plusieurs fichiers de log : un seul flux d'événements globalement trié.
+
+Les fichiers peuvent se chevaucher ou arriver dans le désordre (le fichier suivant peut être
+plus ancien) ; aucun n'est ignoré et une entrée écrite en retard est prise en compte. Chaque
+fichier passe par le moteur (`moteur.analyser_fichier`) ; ses événements sont triés avec une
+mémoire bornée (`suites.TrieurFichier`, repli sur fichiers temporaires), puis fusionnés à la
+demande (`suites.fusionner`). Les fichiers sont lus l'un après l'autre ou, au besoin, en
+parallèle, un processus par fichier (`parallele`) : le résultat est le même.
+
+Usage (identique pour la CLI et l'interface graphique) :
+
+    with Analyse(chemins, texte_profil, source_profil, Reglages(), arret=..., progression=...) as a:
+        bilan = a.lire()                     # phase 1 : lecture des fichiers, tri par fichier
+        if bilan.complet:
+            for evenement in a.evenements():  # phase 2 : flux trié, paresseux
+                ...
+
+Les fichiers sont numérotés par **chemin absolu trié** (le numéro départage deux événements de
+même heure) : le même ensemble de fichiers donne toujours la même analyse.
+"""
+import os
+from dataclasses import dataclass, field
+from typing import Callable, Iterator, List, Optional, Sequence, Tuple
+
+from analyseur_logs import moteur
+from analyseur_logs.config import Profil, charger_profil_texte
+from analyseur_logs.matchers import Predicats, compiler_profil
+from analyseur_logs.moteur import Evenement, analyser_fichier
+from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
+from analyseur_logs.suites import DossierSession, ErreurTri, Suite, TrieurFichier, fusionner
+
+OCTETS_PAR_EVENEMENT = 250   # estimation en mémoire d'un événement (à confirmer par mesure)
+MARGE_MEMOIRE = 1.25
+FACTEUR_PIC = 2             # pic du tri ≈ tampon + événements en retard (< tampon) : le tampon vaut la moitié du budget
+CAPACITE_MIN = 10000
+PROCESSUS_MAX = 4
+GARDER_MAX_PARALLELE = 8192  # événements gardés en mémoire par fichier, renvoyés au processus parent
+
+
+@dataclass(frozen=True)
+class Reglages:
+    processus: int = 0                 # 0 = automatique : min(fichiers, processeurs, 4) ; 1 = séquentiel
+    memoire: int = 512 * 2 ** 20       # octets de tampon de tri, tous processus confondus
+    dossier: Optional[str] = None      # dossier des fichiers temporaires (défaut : celui du système)
+    fusion_max: int = 64               # suites fusionnées en même temps (descripteurs ouverts)
+
+
+@dataclass
+class Progression:
+    phase: str                         # "lecture" ou "fusion"
+    fichiers_finis: int = 0
+    fichiers_total: int = 0
+    octets_lus: int = 0
+    octets_total: int = 0
+    entrees: int = 0
+    evenements: int = 0
+    fusionnes: int = 0
+
+
+@dataclass
+class ResultatFichier:
+    """Résultat d'un fichier (sérialisable : il peut venir d'un autre processus)."""
+    index: int
+    stats: Statistiques
+    complet: bool
+    suites: List[Suite] = field(default_factory=list)
+    memoire: List[Evenement] = field(default_factory=list)
+    intervalle: Optional[Tuple[int, int]] = None   # (plus petit t, plus grand t) des événements
+    erreur: Optional[Exception] = None             # ErreurLecture ou ArretStrict
+
+
+@dataclass
+class Bilan:
+    fichiers: Tuple[str, ...]
+    par_fichier: List[Statistiques]
+    total: Statistiques
+    elements: List[Tuple[int, NonReconnu]]         # (index du fichier, élément non reconnu)
+    evenements: int
+    intervalles: List[Optional[Tuple[int, int]]]
+    complet: bool                                  # False si l'analyse a été annulée
+    avertissements: List[str]
+
+
+# ---------------------------------------------------------------- préparation
+
+def preparer_fichiers(chemins: Sequence[str]) -> Tuple[Tuple[str, ...], List[str]]:
+    """(chemins retenus triés, avertissements) ; `ErreurLecture` si des fichiers sont illisibles.
+
+    Un fichier donné plusieurs fois (même fichier, lien) n'est gardé qu'une fois.
+    """
+    illisibles = []  # type: List[str]
+    vus = {}  # type: dict
+    avertissements = []  # type: List[str]
+    for chemin in chemins:
+        try:
+            etat = os.stat(chemin)
+        except FileNotFoundError:
+            illisibles.append("%s (introuvable)" % chemin)
+            continue
+        except OSError as e:
+            illisibles.append("%s (%s)" % (chemin, e.strerror or e))
+            continue
+        if os.path.isdir(chemin):
+            illisibles.append("%s (c'est un dossier)" % chemin)
+            continue
+        identite = (etat.st_dev, etat.st_ino)
+        if identite in vus:
+            avertissements.append("fichier donné plusieurs fois, gardé une seule fois : %s" % chemin)
+            continue
+        vus[identite] = os.path.abspath(chemin)
+    if illisibles:
+        raise ErreurLecture("(fichiers)", "%d fichier(s) illisible(s) : %s" % (len(illisibles), ", ".join(illisibles)))
+    return tuple(sorted(vus.values())), avertissements
+
+
+def agreger(par_fichier: Sequence[Statistiques], limite: int) -> Tuple[Statistiques, List[Tuple[int, NonReconnu]]]:
+    """Statistiques cumulées de tous les fichiers + éléments non reconnus (limités à `limite` au total)."""
+    total = Statistiques("(%d fichier%s)" % (len(par_fichier), "s" if len(par_fichier) > 1 else ""))
+    elements = []  # type: List[Tuple[int, NonReconnu]]
+    for index, s in enumerate(par_fichier):
+        total.lignes += s.lignes
+        total.entrees += s.entrees
+        total.tronquees += s.tronquees
+        total.desordre += s.desordre
+        total.octets_lus += s.octets_lus
+        total.octets_total += s.octets_total
+        total.evenements += s.evenements
+        for nom in ("non_reconnus", "invalides", "selections", "sans_cle"):
+            cumul = getattr(total, nom)
+            for cle, n in getattr(s, nom).items():
+                cumul[cle] = cumul.get(cle, 0) + n
+        for element in s.elements:
+            if len(elements) < limite:
+                elements.append((index, element))
+    return total, elements
+
+
+def _intervalle(suites: Sequence[Suite], memoire: Sequence[Evenement]) -> Optional[Tuple[int, int]]:
+    bornes = [(s.premier[0], s.dernier[0]) for s in suites if s.n]
+    if memoire:
+        bornes.append((memoire[0][0], memoire[-1][0]))
+    if not bornes:
+        return None
+    return min(b[0] for b in bornes), max(b[1] for b in bornes)
+
+
+def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicats, capacite: int,
+                    garder_max: int, session: DossierSession, arret: Optional[Callable[[], bool]],
+                    rapport: Optional[Callable[[Statistiques], None]]) -> ResultatFichier:
+    """Lit un fichier, trie ses événements ; utilisé tel quel par le mode séquentiel et par les processus."""
+    trieur = TrieurFichier(capacite, session, index)
+    stats = Statistiques(chemin)
+    try:
+        resultat = analyser_fichier(chemin, profil, fichier=index, sortie=trieur.ajouter, predicats=predicats,
+                                    arret=arret, progression=rapport, stats=stats)
+    except (ErreurLecture, ArretStrict) as erreur:
+        trieur.abandonner()
+        return ResultatFichier(index, stats, False, erreur=erreur)
+    except BaseException:
+        trieur.abandonner()
+        raise
+    suites, memoire = trieur.terminer(garder_max)
+    return ResultatFichier(index, stats, resultat.complet, suites, memoire, _intervalle(suites, memoire))
+
+
+def _taille(chemin: str) -> int:
+    """Taille d'un fichier pour la progression ; 0 s'il a disparu (la lecture signalera l'erreur)."""
+    try:
+        return os.path.getsize(chemin)
+    except OSError:
+        return 0
+
+
+def capacite_tampon(memoire: int, processus: int) -> int:
+    """Événements du tampon de tri d'un fichier pour un budget de `memoire` octets partagé entre
+    `processus` processus : le tampon et les événements en retard (moins d'un tampon) tiennent
+    ensemble dans le budget."""
+    return max(CAPACITE_MIN, int(memoire / (max(processus, 1) * OCTETS_PAR_EVENEMENT * MARGE_MEMOIRE * FACTEUR_PIC)))
+
+
+def processus_effectifs(demandes: int, nb_fichiers: int) -> int:
+    if demandes >= 1:
+        return min(demandes, max(nb_fichiers, 1))
+    try:
+        processeurs = len(os.sched_getaffinity(0))  # type: ignore[attr-defined]
+    except AttributeError:
+        processeurs = os.cpu_count() or 1
+    return max(1, min(nb_fichiers, processeurs, PROCESSUS_MAX))
+
+
+# -------------------------------------------------------------------- analyse
+
+class Analyse:
+    """Analyse d'un ensemble de fichiers (gestionnaire de contexte : nettoie les fichiers temporaires)."""
+
+    def __init__(self, chemins: Sequence[str], texte_profil: str, source_profil: str,
+                 reglages: Reglages = Reglages(), *, arret: Optional[Callable[[], bool]] = None,
+                 progression: Optional[Callable[[Progression], None]] = None) -> None:
+        self.reglages = reglages
+        self._texte_profil, self._source_profil = texte_profil, source_profil
+        self.profil = charger_profil_texte(texte_profil, source_profil)   # ErreurConfig si invalide
+        self.fichiers, self.avertissements = preparer_fichiers(chemins)
+        if reglages.dossier is not None and not os.path.isdir(reglages.dossier):
+            raise ErreurTri("dossier temporaire introuvable : %s" % reglages.dossier)
+        self.session = DossierSession(reglages.dossier)
+        self.predicats = compiler_profil(self.profil)
+        self._arret = arret
+        self._progression = progression
+        self.resultats = []  # type: List[ResultatFichier]
+        self.complet = True
+        self._lu = False
+        self._flux_demande = False
+
+    def __enter__(self) -> "Analyse":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.session.fermer()
+
+    # -- phase 1
+
+    def lire(self) -> Bilan:
+        """Lit tous les fichiers. Lève `ErreurLecture` ou `ArretStrict` pour le premier fichier (dans
+        l'ordre des numéros) qui échoue : `self.resultats` garde les compteurs partiels."""
+        processus = processus_effectifs(self.reglages.processus, len(self.fichiers))
+        if processus > 1 and len(self.fichiers) > 1:
+            from analyseur_logs import parallele
+            resultats = parallele.executer(self, processus)
+        else:
+            resultats = self._lire_sequentiel()
+        self.resultats = resultats
+        for r in resultats:
+            if r.erreur is not None:
+                raise r.erreur
+        self._lu = True
+        self.complet = all(r.complet for r in resultats) and len(resultats) == len(self.fichiers)
+        total, elements = agreger([r.stats for r in resultats], self.profil.unmatched_limit)
+        return Bilan(self.fichiers, [r.stats for r in resultats], total, elements, total.evenements,
+                     [r.intervalle for r in resultats], self.complet, list(self.avertissements))
+
+    def _lire_sequentiel(self) -> List[ResultatFichier]:
+        capacite = capacite_tampon(self.reglages.memoire, 1)
+        restant = capacite // 4   # événements que les fichiers peuvent garder en mémoire sans écrire sur disque
+        resultats = []  # type: List[ResultatFichier]
+        octets_total = sum(_taille(f) for f in self.fichiers)
+        for index, chemin in enumerate(self.fichiers):
+            if self._arret is not None and self._arret():
+                break
+            rapport = self._rapport_sequentiel(index, resultats, octets_total) if self._progression else None
+            resultat = traiter_fichier(index, chemin, self.profil, self.predicats, capacite, restant,
+                                       self.session, self._arret, rapport)
+            resultats.append(resultat)
+            restant -= len(resultat.memoire)
+            if resultat.erreur is not None or not resultat.complet:
+                break
+        return resultats
+
+    def _rapport_sequentiel(self, index: int, finis: List[ResultatFichier], octets_total: int) -> Callable[[Statistiques], None]:
+        def rapport(stats: Statistiques) -> None:
+            assert self._progression is not None
+            self._progression(Progression(
+                "lecture", len(finis), len(self.fichiers),
+                sum(r.stats.octets_total for r in finis) + stats.octets_lus, octets_total,
+                sum(r.stats.entrees for r in finis) + stats.entrees,
+                sum(r.stats.evenements for r in finis) + stats.evenements))
+        return rapport
+
+    # -- phase 2
+
+    def evenements(self) -> Iterator[Evenement]:
+        """Flux des événements triés par `(t, fichier, lineno, regle)` (paresseux).
+
+        À consommer une seule fois (une fusion par passes supprime les suites lues). Annulable
+        (`arret`) ; après une annulation, `self.complet` vaut False : les « incomplets »
+        de fin de flux ne doivent alors pas être produits.
+        """
+        if not self._lu or not self.complet:
+            raise RuntimeError("evenements() exige une lecture complète : appeler lire() d'abord")
+        if self._flux_demande:
+            raise RuntimeError("evenements() ne peut être appelé qu'une fois (la fusion consomme les suites)")
+        self._flux_demande = True
+        suites = [s for r in self.resultats for s in r.suites]
+        memoires = [r.memoire for r in self.resultats if r.memoire]
+        total = sum(r.stats.evenements for r in self.resultats)
+        flux = fusionner(suites, memoires, self.session, self.reglages.fusion_max)
+        fusionnes = 0
+        try:
+            for evenement in flux:
+                yield evenement
+                fusionnes += 1
+                if fusionnes % moteur.CADENCE_ARRET == 0:
+                    if self._progression is not None:
+                        self._progression(Progression("fusion", len(self.fichiers), len(self.fichiers),
+                                                      evenements=total, fusionnes=fusionnes))
+                    if self._arret is not None and self._arret():
+                        self.complet = False
+                        return
+        finally:
+            flux.close()

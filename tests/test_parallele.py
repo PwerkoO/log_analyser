@@ -1,0 +1,177 @@
+"""Tests de analyseur_logs.parallele : lecture en processus, identique au mode séquentiel (peu de tests : spawn est lent)."""
+import glob
+import json
+import multiprocessing
+import os
+import shutil
+import tempfile
+import unittest
+from concurrent.futures import Future
+from concurrent.futures.process import BrokenProcessPool
+from typing import Any, List, Optional, Tuple
+from unittest import mock
+
+from analyseur_logs import parallele
+from analyseur_logs.config import lire_texte_profil
+from analyseur_logs.ordre import Analyse, Reglages
+from analyseur_logs.parser import ArretStrict
+from analyseur_logs.suites import ErreurTri
+
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURES = os.path.join(RACINE, "tests", "fixtures")
+EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
+
+
+def parallele_utilisable() -> bool:
+    try:
+        ctx = multiprocessing.get_context("spawn")
+        ctx.Event()
+        ctx.Queue().close()
+        ctx.Value("i", 0)
+    except (ImportError, OSError, ValueError):
+        return False
+    return True
+
+
+def temporaires() -> List[str]:
+    return sorted(glob.glob(os.path.join(tempfile.gettempdir(), "analyseur-logs-*")))
+
+
+@unittest.skipUnless(parallele_utilisable(), "multiprocessing indisponible")
+class TestParallele(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        avant = set(temporaires())
+        self.addCleanup(self.verifier_rien_laisse, avant)
+        self.texte = lire_texte_profil(EXEMPLE)
+
+    def verifier_rien_laisse(self, avant: Any) -> None:
+        self.assertEqual(set(temporaires()) - avant, set())
+        restes = [n for n in os.listdir(self.tmp.name) if not n.endswith(".log")]
+        self.assertEqual(restes, [])
+
+    def copie(self, nom: str, source: str) -> str:
+        chemin = os.path.join(self.tmp.name, nom)
+        shutil.copyfile(os.path.join(FIXTURES, source), chemin)
+        return chemin
+
+    def lancer(self, chemins: List[str], reglages: Reglages, texte: Optional[str] = None) -> Tuple[Any, List[Any], Any]:
+        """(bilan, événements, analyse) ; les fichiers temporaires vont dans un dossier jetable."""
+        dossier = tempfile.mkdtemp(dir=self.tmp.name)
+        self.addCleanup(shutil.rmtree, dossier, True)
+        reglages = Reglages(reglages.processus, reglages.memoire, dossier, reglages.fusion_max)
+        with Analyse(chemins, texte or self.texte, "exemple", reglages) as a:
+            bilan = a.lire()
+            return bilan, list(a.evenements()), a
+
+    def trois(self) -> List[str]:
+        return [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
+                self.copie("c.log", "simple.log"), self.copie("d.log", "multilignes.log")]
+
+    def test_identique_au_mode_sequentiel(self) -> None:
+        chemins = self.trois()
+        bilan_s, flux_s, _ = self.lancer(chemins, Reglages(processus=1))
+        bilan_p, flux_p, _ = self.lancer(chemins, Reglages(processus=2))
+        self.assertTrue(bilan_p.complet)
+        self.assertTrue(flux_s)
+        self.assertEqual(flux_p, flux_s)
+        self.assertEqual(bilan_p.fichiers, bilan_s.fichiers)
+        self.assertEqual(bilan_p.par_fichier, bilan_s.par_fichier)
+        self.assertEqual(bilan_p.total, bilan_s.total)
+        self.assertEqual(bilan_p.intervalles, bilan_s.intervalles)
+        self.assertEqual(bilan_p.elements, bilan_s.elements)
+
+    def test_memoire_minimale_meme_resultat(self) -> None:
+        # capacite_tampon a un minimum : rien ne déborde, mais le résultat doit être le même
+        chemins = self.trois()[:2]
+        bilan_s, flux_s, _ = self.lancer(chemins, Reglages(processus=1))
+        bilan_p, flux_p, _ = self.lancer(chemins, Reglages(processus=2, memoire=1))
+        self.assertEqual(flux_p, flux_s)
+        self.assertEqual(bilan_p.total, bilan_s.total)
+
+    def test_erreur_du_plus_petit_numero(self) -> None:
+        chemins = [self.copie("a.log", "simple.log"), self.copie("b.log", "orphelines.log"),
+                   self.copie("c.log", "orphelines.log")]
+        strict = json.dumps(dict(json.loads(self.texte), unmatched="strict"))
+        erreurs = []  # type: List[ArretStrict]
+        for processus in (1, 2):
+            with Analyse(chemins, strict, "strict", Reglages(processus=processus, dossier=self.tmp.name)) as a:
+                with self.assertRaises(ArretStrict) as ctx:
+                    a.lire()
+                erreurs.append(ctx.exception)
+                self.assertTrue(a.resultats[0].complet)
+                self.assertIs(a.resultats[1].erreur, ctx.exception)
+        sequentiel, en_parallele = erreurs
+        self.assertEqual(sequentiel.source, chemins[1])
+        self.assertEqual(str(en_parallele), str(sequentiel))
+        self.assertEqual((en_parallele.ligne, en_parallele.raison), (sequentiel.ligne, sequentiel.raison))
+
+    def test_annulation_avant_demarrage(self) -> None:
+        chemins = self.trois()
+        with mock.patch.object(parallele, "ProcessPoolExecutor", side_effect=AssertionError("processus lancé")):
+            with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
+                         arret=lambda: True) as a:
+                bilan = a.lire()
+                self.assertFalse(bilan.complet)
+                self.assertEqual(a.resultats, [])
+                with self.assertRaises(RuntimeError):
+                    list(a.evenements())
+
+    def test_repli_sequentiel(self) -> None:
+        chemins = self.trois()
+        _, attendu, _ = self.lancer(chemins, Reglages(processus=1))
+        with mock.patch.object(multiprocessing, "get_context", side_effect=OSError("x")):
+            bilan, flux, _ = self.lancer(chemins, Reglages(processus=2))
+        self.assertEqual(flux, attendu)
+        self.assertTrue(bilan.complet)
+        self.assertTrue(any("parallèle indisponible" in a for a in bilan.avertissements), bilan.avertissements)
+
+    def test_processus_mort_message_clair(self) -> None:
+        # pas de processus réel mort : un faux pool dont les futures échouent comme un pool cassé
+        class FauxPool:
+            def __init__(self, *args: Any, **kw: Any) -> None:
+                pass
+
+            def submit(self, fn: Any, *args: Any) -> Future:
+                f = Future()  # type: Future
+                f.set_exception(BrokenProcessPool("mort"))
+                return f
+
+            def shutdown(self, *args: Any, **kw: Any) -> None:
+                pass
+
+        chemins = self.trois()
+        with mock.patch.object(parallele, "ProcessPoolExecutor", FauxPool):
+            with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name)) as a:
+                with self.assertRaises(ErreurTri) as ctx:
+                    a.lire()
+        self.assertIn("démarrage", str(ctx.exception))
+        self.assertIn("mémoire", str(ctx.exception))
+
+    def test_annulation_en_cours_de_lecture(self) -> None:
+        lignes = "".join("2026-10-28 10:%02d:%02d [INFO] web-01 message %d\n" % (i // 60 % 60, i % 60, i)
+                         for i in range(20000))
+        chemins = []
+        for nom in ("a.log", "b.log"):
+            chemin = os.path.join(self.tmp.name, nom)
+            with open(chemin, "w", encoding="utf-8") as f:
+                f.write(lignes)
+            chemins.append(chemin)
+        appels = {"n": 0}
+
+        def arret() -> bool:
+            appels["n"] += 1
+            return appels["n"] > 1   # vrai dès le premier test de la boucle d'attente du parent
+
+        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
+                     arret=arret) as a:
+            bilan = a.lire()
+            self.assertFalse(bilan.complet)
+            self.assertFalse(a.complet)
+            with self.assertRaises(RuntimeError):
+                list(a.evenements())
+
+
+if __name__ == "__main__":
+    unittest.main()
