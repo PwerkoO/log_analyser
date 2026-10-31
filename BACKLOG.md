@@ -43,8 +43,8 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [x] 🟡 I5 (M) — fait en avertissement (quantificateurs imbriqués seulement ; `(a|aa)+` n'est pas repéré, `re` réécrit l'arbre) : pas de protection ReDoS (profil, `--regex`, `--match` ; `config.py:482`, `matchers.py:141`, `actions.py:32`) : avertissement sur quantificateurs imbriqués (via `sre_parse`), bornes de I4, terminaison de I1, note dans l'aide.
 
 ### 3. Qualification sur la cible
-- [ ] 🟡 I10 (S) — Compatibilité 3.9 vérifiée seulement en syntaxe, avec `python3` (3.14) : `check.py` relance la suite avec l'interpréteur 3.9 si `PYTHON39` est défini (avertissement sinon) ; le hook `pre-commit` couvre aussi le lanceur `analyseur-logs`.
-- [ ] 🟡 I9 (S) — Dédoublonnage par `(st_dev, st_ino)` (`ordre.py:152`) peut écarter des fichiers différents sur CIFS/drvfs/FUSE si `st_ino` vaut 0 : repli sur `realpath`, comparer aussi taille et date ; à vérifier sur la VM.
+- [x] 🟡 I10 (S) — fait (`PYTHON39` dans `check.py`, hook étendu au lanceur) : compatibilité 3.9 vérifiée seulement en syntaxe, avec `python3` (3.14) : `check.py` relance la suite avec l'interpréteur 3.9 si `PYTHON39` est défini (avertissement sinon) ; le hook `pre-commit` couvre aussi le lanceur `analyseur-logs`.
+- [x] 🟡 I9 (S) — fait (inode nul : chemin réel ; sinon taille et date aussi comparées) ; reste à vérifier sur le partage de la VM : dédoublonnage par `(st_dev, st_ino)` (`ordre.py:152`) peut écarter des fichiers différents sur CIFS/drvfs/FUSE si `st_ino` vaut 0 : repli sur `realpath`, comparer aussi taille et date ; à vérifier sur la VM.
 - [ ] 🔴 Benchmark de 500 Mo (déjà listé dans « Cœur ») : toujours ouvert, à faire sur la VM cible avec I7.
 
 ### 4. Traçabilité

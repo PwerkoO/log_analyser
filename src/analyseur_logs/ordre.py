@@ -150,7 +150,13 @@ def preparer_fichiers(chemins: Sequence[str]) -> Tuple[Tuple[str, ...], List[str
         if os.path.isdir(chemin):
             illisibles.append("%s (c'est un dossier)" % chemin)
             continue
-        identite = (etat.st_dev, etat.st_ino)
+        # Sur certains partages (CIFS, FUSE, drvfs) `st_ino` peut valoir 0 ou se répéter pour des fichiers
+        # différents : sans numéro d'inode fiable on compare le chemin réel, sinon on exige aussi la
+        # même taille et la même date, pour ne jamais écarter en silence un fichier distinct.
+        if etat.st_ino == 0:
+            identite = ("chemin", os.path.realpath(chemin))   # type: tuple
+        else:
+            identite = (etat.st_dev, etat.st_ino, etat.st_size, etat.st_mtime_ns)
         if identite in vus:
             avertissements.append("fichier donné plusieurs fois, gardé une seule fois : %s" % chemin)
             continue

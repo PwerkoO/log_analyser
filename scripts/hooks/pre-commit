@@ -3,7 +3,7 @@
 # Activation (une fois par clone) : git config core.hooksPath scripts/hooks
 # Contournement ponctuel : git commit --no-verify
 
-if ! git diff --cached --name-only | grep -Eq '\.py$'; then
+if ! git diff --cached --name-only | grep -Eq '(\.py|^analyseur-logs)$'; then
   exit 0
 fi
 

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import tempfile
+import types
 import unittest
 from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
@@ -150,6 +151,51 @@ class TestPreparerFichiers(Base):
     def test_analyse_refuse_fichier_introuvable(self) -> None:
         with self.assertRaises(ErreurLecture):
             self.analyse([self.chemin("absent.log")])
+
+
+class TestIdentiteDesFichiers(Base):
+    def stat(self, ino: int, dev: int = 1, taille: int = 5, mtime_ns: int = 10) -> Any:
+        return types.SimpleNamespace(st_ino=ino, st_dev=dev, st_size=taille, st_mtime_ns=mtime_ns, st_mode=0o100644)
+
+    def avec(self, etats: dict) -> tuple:
+        a, b = self.copie("a.log", "simple.log"), self.copie("b.log", "simple.log")
+        reel = os.stat
+
+        def faux(chemin: str, *args: Any, **kw: Any) -> Any:
+            return etats.get(os.path.basename(chemin)) or reel(chemin, *args, **kw)
+
+        with mock.patch("analyseur_logs.ordre.os.stat", faux):
+            return preparer_fichiers([a, b])
+
+    def test_inode_nul_fichiers_distincts_gardes(self) -> None:
+        fichiers, avertissements = self.avec({"a.log": self.stat(0), "b.log": self.stat(0)})
+        self.assertEqual(len(fichiers), 2)
+        self.assertEqual(avertissements, [])
+
+    def test_meme_inode_mais_taille_ou_date_differente_garde_les_deux(self) -> None:
+        fichiers, _ = self.avec({"a.log": self.stat(7, taille=5), "b.log": self.stat(7, taille=6)})
+        self.assertEqual(len(fichiers), 2)
+        fichiers, _ = self.avec({"a.log": self.stat(7, mtime_ns=10), "b.log": self.stat(7, mtime_ns=20)})
+        self.assertEqual(len(fichiers), 2)
+
+    def test_meme_fichier_donne_deux_fois_ecarte(self) -> None:
+        a = self.copie("a.log", "simple.log")
+        lien = self.chemin("lien.log")
+        os.symlink(a, lien)
+        fichiers, avertissements = preparer_fichiers([a, lien, a])
+        self.assertEqual(len(fichiers), 1)
+        self.assertEqual(len(avertissements), 2)
+
+    def test_inode_nul_meme_chemin_reel_ecarte(self) -> None:
+        a = self.copie("a.log", "simple.log")
+        lien = self.chemin("lien.log")
+        os.symlink(a, lien)
+        reel = os.stat
+        with mock.patch("analyseur_logs.ordre.os.stat",
+                        lambda c, *x, **k: self.stat(0) if os.path.basename(c) in ("a.log", "lien.log") else reel(c, *x, **k)):
+            fichiers, avertissements = preparer_fichiers([a, lien])
+        self.assertEqual(len(fichiers), 1)
+        self.assertEqual(len(avertissements), 1)
 
 
 class TestElargirDossiers(Base):
