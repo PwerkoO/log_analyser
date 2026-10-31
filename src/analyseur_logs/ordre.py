@@ -30,7 +30,7 @@ from analyseur_logs.moteur import Evenement, FiltreMulti, analyser_fichier
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche, Trouvaille
 from analyseur_logs.stats import Agregat, CalculStats, DemandeStats
-from analyseur_logs.suites import DossierSession, ErreurTri, Suite, TrieurFichier, fusionner
+from analyseur_logs.suites import DossierSession, ErreurTri, purger_orphelins, Suite, TrieurFichier, fusionner
 
 OCTETS_PAR_EVENEMENT = 250   # estimation en mémoire d'un événement (à confirmer par mesure)
 OCTETS_PAR_CHAMP = 100       # en plus, par champ affiché d'une recherche (valeurs de l'événement)
@@ -314,6 +314,7 @@ class Analyse:
         if self._lecture_demandee:
             raise RuntimeError("lire() ne peut être appelé qu'une fois par analyse")
         self._lecture_demandee = True
+        self._purger_orphelins()
         processus = processus_effectifs(self.reglages.processus, len(self.fichiers))
         if processus > 1 and len(self.fichiers) > 1:
             from analyseur_logs import parallele
@@ -331,6 +332,14 @@ class Analyse:
             self.absorber(r)
         return Bilan(self.fichiers, [r.stats for r in resultats], total, elements, total.evenements,
                      [r.intervalle for r in resultats], self.complet, list(self.avertissements), self._fusion)
+
+    def _purger_orphelins(self) -> None:
+        supprimes, echecs = purger_orphelins(self.reglages.dossier)
+        if supprimes:
+            self.avertissements.append("%d dossier(s) temporaire(s) abandonné(s) par une analyse interrompue "
+                                       "supprimé(s)" % len(supprimes))
+        for chemin in echecs:
+            self.avertissements.append("dossier temporaire abandonné non supprimable : %s" % chemin)
 
     def absorber(self, resultat: ResultatFichier) -> None:
         """Fusionne l'agrégat d'un fichier (dans l'ordre des numéros) puis le libère : le parent ne
