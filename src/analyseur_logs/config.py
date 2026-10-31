@@ -44,9 +44,13 @@ CLES_NOEUD = OPERATEURS_LOGIQUES + OPERATEURS_FEUILLE + ("field", "ignore_case")
 
 CLES_RACINE = (
     "version", "name", "start_line", "encoding", "fields", "timestamp_field", "date_format",
-    "level_field", "levels", "unmatched", "unmatched_limit", "max_entry_lines", "rules", "search",
+    "level_field", "levels", "unmatched", "unmatched_limit", "max_entry_lines", "rules", "search", "stats",
 )
 CLES_SEARCH = ("fields",)
+CLES_STATS = ("count_by", "summary", "by", "top", "max_keys", "max_buckets")
+TYPES_COUNT_BY = ("str", "int")
+TYPES_SUMMARY = ("int", "float", "duration")
+PAS_PAR_DEFAUT = datetime.timedelta(hours=1)
 CLES_SELECTION = ("match", "rules", "fields")   # critère de recherche venu de la CLI ou de l'interface
 CLES_REGLE = {
     "entry": ("name", "kind", "match", "action"),  # + les clés propres aux actions (ACTIONS)
@@ -228,6 +232,18 @@ class Profil:
     champs: Mapping[str, ChampConnu]         # registre final ; lecture seule
     besoin_raw: bool                         # `_raw` est lu : le parser doit le construire
     search_fields: Tuple[str, ...] = ()      # champs affichés par défaut par `search` (clé `search.fields`)
+    stats: Mapping[str, Any] = MappingProxyType({})   # préréglage de `stats` : seulement les clés présentes, validées
+
+
+@dataclass(frozen=True)
+class ParamStats:
+    """Paramètres de `stats` résolus : options de la ligne de commande > clé `stats` du profil > défauts."""
+    count_by: Tuple[str, ...]
+    summary: Tuple[str, ...]
+    by: Optional[datetime.timedelta]         # None : pas de série
+    top: int
+    max_keys: int
+    max_buckets: int
 
 
 @dataclass(frozen=True)
@@ -349,6 +365,35 @@ def valider_selection(profil: Profil, donnees: Any, origine: str = "<recherche>"
     return selection
 
 
+def valider_stats(profil: Profil, donnees: Any, origine: str = "<stats>") -> ParamStats:
+    """Résout les paramètres de `stats` : `donnees` (ligne de commande ou interface : clés de
+    `CLES_STATS`, toutes facultatives) l'emportent sur la clé `stats` du profil, puis les défauts.
+    `by` vaut `None` pour supprimer la série, la valeur par défaut est 1 h s'il y a un horodatage.
+    Lève `ErreurConfig`, chemins de `donnees`."""
+    if not isinstance(donnees, dict):
+        raise _erreur_fichier(origine, "les paramètres doivent former un objet")
+    validateur = _Validateur(origine)
+    validateur.champs = dict(profil.champs)
+    validateur.groupes_connus = True
+    validateur.timestamp_field = profil.timestamp_field
+    valeurs = {}  # type: Dict[str, Any]
+    try:
+        valeurs = validateur.parametres_stats(donnees, "")
+    except _Arret:
+        pass
+    top = valeurs.get("top", profil.stats.get("top", 10))
+    max_keys = valeurs.get("max_keys", profil.stats.get("max_keys", 10000))
+    if max_keys < top and not validateur.erreurs:
+        validateur.err("max_keys", "doit être supérieur ou égal à top (%d)" % top)
+    if validateur.erreurs:
+        raise ErreurConfig(origine, validateur.erreurs, validateur.tronque)
+    fusion = dict(profil.stats)
+    fusion.update(valeurs)
+    by = fusion["by"] if "by" in fusion else (PAS_PAR_DEFAUT if profil.timestamp_field is not None else None)
+    return ParamStats(fusion.get("count_by", ()), fusion.get("summary", ()), by, top, max_keys,
+                      fusion.get("max_buckets", 100000))
+
+
 def _erreur_fichier(source: str, message: str) -> ErreurConfig:
     return ErreurConfig(source, [ErreurValidation("(fichier)", message)])
 
@@ -464,6 +509,7 @@ class _Validateur:
         self.besoin_raw = False
         self.definis_plus_loin = {}  # type: Dict[str, int]
         self.extraits_vus = {}  # type: Dict[str, Tuple[str, int]]
+        self.timestamp_field = None  # type: Optional[str]
 
     def err(self, chemin: str, message: str) -> None:
         if len(self.erreurs) >= PLAFOND_ERREURS:
@@ -491,6 +537,8 @@ class _Validateur:
         max_entry_lines = self.entier(d, "max_entry_lines", "", 1000, 1)
         regles = self.regles(d, timestamp_field)
         search_fields = self.search(d)
+        self.timestamp_field = timestamp_field
+        stats = self.stats_racine(d)
         if self.erreurs or regles is None or start_line is None:
             return None
         return Profil(
@@ -504,7 +552,7 @@ class _Validateur:
             fenetres=tuple(r for r in regles if isinstance(r, RegleFenetre)),
             sequences=tuple(r for r in regles if isinstance(r, RegleSequence)),
             champs=MappingProxyType(self.champs), besoin_raw=self.besoin_raw,
-            search_fields=search_fields,
+            search_fields=search_fields, stats=MappingProxyType(stats),
         )
 
     def version(self, d: Dict[str, Any]) -> Optional[int]:
@@ -753,6 +801,87 @@ class _Validateur:
         if "fields" not in v:
             return ()
         return self.champs_affiches(v["fields"], "search.fields") or ()
+
+    def stats_racine(self, d: Dict[str, Any]) -> Dict[str, Any]:
+        """Clé facultative `stats` : préréglage de la sous-commande `stats`."""
+        if "stats" not in d:
+            return {}
+        v = d["stats"]
+        if not isinstance(v, dict):
+            self.err("stats", "objet attendu")
+            return {}
+        valeurs = self.parametres_stats(v, "stats")
+        top, max_keys = valeurs.get("top", 10), valeurs.get("max_keys", 10000)
+        if ("max_keys" in valeurs or "top" in valeurs) and max_keys < top:
+            self.err("stats.max_keys", "doit être supérieur ou égal à top (%d)" % top)
+        return valeurs
+
+    def parametres_stats(self, v: Dict[str, Any], chemin: str) -> Dict[str, Any]:
+        """Valide les clés présentes de `v` (profil ou ligne de commande) ; rend les valeurs normalisées."""
+        valeurs = {}  # type: Dict[str, Any]
+        for cle in v:
+            if cle not in CLES_STATS:
+                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_STATS))
+        for cle, types, ailleurs in (("count_by", TYPES_COUNT_BY, "summary"), ("summary", TYPES_SUMMARY, "count_by")):
+            if cle in v:
+                liste = self.champs_stats(v[cle], _cle(chemin, cle), types, ailleurs)
+                if liste is not None:
+                    valeurs[cle] = liste
+        if "by" in v:
+            cb = _cle(chemin, "by")
+            if v["by"] is None:
+                valeurs["by"] = None
+            elif self.timestamp_field is None and self.groupes_connus and not self.horodatage_en_erreur:
+                self.err(cb, "le profil n'a pas d'horodatage (timestamp_field)")
+            else:
+                pas = self.duree(v, "by", chemin)
+                if pas is not None and pas > datetime.timedelta(days=366):
+                    self.err(cb, "pas trop grand (366 jours au plus)")
+                elif pas is not None:
+                    valeurs["by"] = pas
+        top = self.entier(v, "top", chemin, None, 1)
+        if top is not None:
+            valeurs["top"] = top
+        max_keys = self.entier(v, "max_keys", chemin, None, 1)
+        if max_keys is not None:
+            valeurs["max_keys"] = max_keys
+        max_buckets = self.entier(v, "max_buckets", chemin, None, 1)
+        if max_buckets is not None:
+            valeurs["max_buckets"] = max_buckets
+        return valeurs
+
+    def champs_stats(self, v: Any, chemin: str, types: Tuple[str, ...], ailleurs: str) -> Optional[Tuple[str, ...]]:
+        """Liste de champs connus, sans doublon, d'un type admis (pseudo-champs refusés)."""
+        if not isinstance(v, list):
+            self.err(chemin, "liste de noms de champs attendue")
+            return None
+        avant = len(self.erreurs)
+        vus = set()  # type: set
+        for k, nom in enumerate(v):
+            ck = "%s[%d]" % (chemin, k)
+            if not isinstance(nom, str):
+                self.err(ck, "nom de champ (texte) attendu")
+                continue
+            if nom in vus:
+                self.err(ck, "« %s » est déjà dans la liste" % nom)
+            vus.add(nom)
+            if nom.startswith("_"):
+                self.err(ck, "pseudo-champ « %s » interdit ici" % nom)
+                continue
+            champ = self.verifier_champ(ck, nom) if (self.groupes_connus or nom in self.champs) else None
+            if champ is None or champ.type.nom == INCONNU:
+                continue
+            if champ.type.nom not in types:
+                conseil = ""
+                if champ.type.nom == "date":
+                    conseil = " (la série par pas de temps se règle avec « by »)"
+                elif champ.type.nom in TYPES_SUMMARY and types == TYPES_COUNT_BY:
+                    conseil = " (le mettre dans « %s »)" % ailleurs
+                elif champ.type.nom in TYPES_COUNT_BY and types == TYPES_SUMMARY:
+                    conseil = " (le mettre dans « %s »)" % ailleurs
+                self.err(ck, "champ « %s » de type %s : types admis ici : %s%s"
+                         % (nom, champ.type.nom, ", ".join(types), conseil))
+        return tuple(v) if len(self.erreurs) == avant else None
 
     def champs_affiches(self, v: Any, chemin: str) -> Optional[Tuple[str, ...]]:
         """Liste de champs connus à afficher : sans doublon, `_raw` refusé (texte sur plusieurs lignes)."""

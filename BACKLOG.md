@@ -19,7 +19,7 @@ Légende : 🔴 prioritaire · 🟡 utile · 🟢 plus tard · `[x]` fait.
 - [ ] 🟡 Suites de `ordre` : un `SIGKILL` du programme laisse `analyseur-logs-*` dans le dossier temporaire ; accélérer la fusion (≈ 340 000 événements/s) si les règles sont très larges.
 - [x] 🟡 `windows` : règles par fenêtre de temps (N entrées en T secondes), état borné par `max_groups`.
 - [x] 🟡 `sequences` : A suivi de B, A sans B, état borné par `max_pending`, manques et incomplets de fin de flux.
-- [ ] 🟡 CLI : `stats`, `report` (`check`, `search` et `anomalies` sont faits ; `search --count` ne trie pas, `search --limit` est borné en mémoire). `anomalies` (rafales, A sans B / A suivi de B, `--fail-on-detection`, `--rule`, `--details`, CSV) mesuré sous **Python 3.9.24** sur 2 logs fictifs de 100 Mo (2,2 M d'entrées) : une règle de rafale, 2 processus : 10 s et 24 Mo (8 777 rafales) ; toutes les règles avec 4,4 M d'événements de séquence : 37 s et 29 Mo pour un budget de 64 Mo.
+- [x] 🟡 CLI : `check`, `search`, `anomalies`, `stats` et `report` sont faits (`search --count` ne trie pas, `search --limit` est borné en mémoire). `anomalies` mesuré sous **Python 3.9.24** (2 logs fictifs de 100 Mo, 2,2 M d'entrées) : une règle de rafale à 2 processus : 10 s et 24 Mo ; toutes les règles avec 4,4 M d'événements de séquence : 37 s et 29 Mo pour un budget de 64 Mo. `stats` : 25 s en séquentiel et 14 s à 2 processus pour 16 à 18 Mo (sans tri ni fichier temporaire) ; ~2 M de valeurs distinctes (`req_id`, `max_keys` 10 000) : 12 s et 21 Mo. `report` HTML avec toutes les règles et les stats : 43 s, 29 Mo, page de 180 Ko (8 777 rafales, 1 000 listées).
 - [x] 🟡 `search` à l'affichage condensé (remplace la recherche regex dans Notepad) : date, `fichier:ligne`, champs extraits choisis, ordre chronologique sur l'ensemble des fichiers. Mesuré sous **Python 3.9.24** (logs fictifs, `extract` sur chaque entrée) : 2 logs de 100 Mo, 17 s en séquentiel et 10 s avec 2 processus pour 3 691 résultats ; 1,98 M de résultats triés sur disque : 39 s et 45 Mo de mémoire pour un budget de 64 Mo. Reste : `--full` (entrée complète, pile d'appels), à faire par relecture du fichier à la ligne trouvée.
 - [ ] 🟡 Détection automatique des `Exception` et `ERROR` (règles du profil, match sur `_raw`), regroupées par type avec comptage ; règles de séquences type ping / pong (`followed_by` ou `missing`) : les mécanismes (`anomalies`) existent, il reste à écrire les règles dans un profil (`profiles/java-logback.json`).
 - [ ] 🟡 Traces : série (date, valeur) d'un champ extrait, sur l'ensemble des fichiers.
@@ -32,9 +32,9 @@ Légende : 🔴 prioritaire · 🟡 utile · 🟢 plus tard · `[x]` fait.
 - [ ] 🟡 `gui` : choix du profil et des fichiers, recherche par regex à affichage condensé, anomalies, séquences, export CSV / HTML ; analyse dans un thread, résultats paginés (jamais 11 Go dans un tableau).
 
 ## Sorties
-- [ ] 🟡 Rapport texte (terminal), CSV, HTML autonome.
-- [ ] 🟡 Statistiques : comptages par champ, par heure, top N.
-- [ ] 🟡 Détection d'anomalies (à définir sur les champs extraits).
+- [x] 🟡 Rapport texte (terminal), CSV, HTML autonome (`report`) : une seule lecture, `-o` atomique, page sans script ni ressource externe, CSP stricte, échappement central. Reste pour plus tard : version imprimable, graphiques supplémentaires.
+- [x] 🟡 Statistiques : comptages par champ, par heure, top N (`stats`) ; min, max, moyenne, percentiles à 1 % près ; comptes approchés (Misra-Gries) au-delà de `max_keys`. Reste : `--split` (série découpée par un champ), moyennes par heure (voir « Traces »).
+- [ ] 🟡 Détection d'anomalies **statistiques** (valeur inhabituelle d'un champ extrait) : à définir ; les rafales et séquences (`anomalies`) sont faites.
 
 ## Plus tard
 - [ ] 🟢 Fichiers compressés (`.gz`, `.bz2`) et rotation de logs (import différé de `gzip`/`bz2`, message clair si le module manque).

@@ -15,7 +15,7 @@ from unittest import mock
 from analyseur_logs import config
 from analyseur_logs.config import (ACTIONS, ErreurConfig, Feuille, Profil, charger_profil,
                                    charger_profil_texte, lire_texte_profil, valider_profil,
-                                   valider_selection)
+                                   valider_selection, valider_stats)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
@@ -1194,6 +1194,115 @@ class TestValiderSelection(unittest.TestCase):
         valider_selection(p, {"match": {"regex": "x"}, "fields": ["level"]})
         self.assertEqual(dict(p.champs), champs)
         self.assertFalse(p.besoin_raw)
+
+
+def profil_stats(**stats: Any) -> Profil:
+    """Profil avec host (str), code (int, extrait), duree (duration, extrait), cpu (float, extrait)."""
+    d = avec_regles({"name": "mesures", "match": {"field": "message", "contains": "="}, "action": "extract",
+                     "fields": {"code": {"source": "message", "regex": "code=(?P<v>\\d+)", "type": "int"},
+                                "duree": {"source": "message", "regex": "duree=(?P<v>\\d+)", "type": "duration", "unit": "ms"},
+                                "cpu": {"source": "message", "regex": "cpu=(?P<v>\\S+)", "type": "float"}}})
+    if stats:
+        d["stats"] = stats
+    return valider_profil(d, "p.json")
+
+
+class TestStatsProfil(unittest.TestCase):
+    def test_absent_par_defaut(self) -> None:
+        self.assertEqual(dict(profil_stats().stats), {})
+
+    def test_valide(self) -> None:
+        p = profil_stats(count_by=["level", "host", "code"], summary=["duree", "cpu"], by="15min", top=5,
+                         max_keys=100, max_buckets=50)
+        self.assertEqual(p.stats["count_by"], ("level", "host", "code"))
+        self.assertEqual(p.stats["by"], datetime.timedelta(minutes=15))
+        self.assertEqual((p.stats["top"], p.stats["max_keys"], p.stats["max_buckets"]), (5, 100, 50))
+
+    def test_by_null_supprime_la_serie(self) -> None:
+        self.assertIn("by", profil_stats(by=None).stats)
+        self.assertIsNone(profil_stats(by=None).stats["by"])
+
+    def refus(self, **stats: Any) -> ErreurConfig:
+        return refuse(dict(avec_regles(), stats=stats))
+
+    def test_erreurs_avec_chemin(self) -> None:
+        d = avec_regles({"name": "m", "match": {"field": "message", "contains": "="}, "action": "extract",
+                         "fields": {"duree": {"source": "message", "regex": "duree=(?P<v>\\d+)", "type": "duration"}}})
+        cas = (({"count_by": ["hots"]}, ["stats.count_by[0]"], "vouliez-vous dire « host »"),
+               ({"count_by": ["duree"]}, ["stats.count_by[0]"], "le mettre dans « summary »"),
+               ({"count_by": ["date"]}, ["stats.count_by[0]"], "« by »"),
+               ({"summary": ["host"]}, ["stats.summary[0]"], "types admis ici : int, float, duration"),
+               ({"count_by": ["_raw"]}, ["stats.count_by[0]"], "pseudo-champ"),
+               ({"count_by": ["host", "host"]}, ["stats.count_by[1]"], "déjà dans la liste"),
+               ({"count_by": "host"}, ["stats.count_by"], "liste"),
+               ({"by": "1w"}, ["stats.by"], "durée mal formée"),
+               ({"by": 3600}, ["stats.by"], "durée mal formée"),
+               ({"by": "0s"}, ["stats.by"], "strictement positive"),
+               ({"by": "400d"}, ["stats.by"], "pas trop grand"),
+               ({"top": 0}, ["stats.top"], "supérieur ou égal à 1"),
+               ({"max_keys": 3.5}, ["stats.max_keys"], "entier"),
+               ({"max_buckets": 0}, ["stats.max_buckets"], "supérieur ou égal à 1"),
+               ({"max_keys": 5}, ["stats.max_keys"], "supérieur ou égal à top (10)"),
+               ({"top": 50, "max_keys": 20}, ["stats.max_keys"], "top (50)"),
+               ({"cle": 1}, ["stats.cle"], "clé inconnue"),
+               ({"couont_by": []}, ["stats.couont_by"], "count_by"))
+        for stats, attendus, message in cas:
+            d["stats"] = stats
+            e = refuse(copy.deepcopy(d))
+            self.assertEqual(chemins(e), attendus, stats)
+            self.assertIn(message, e.erreurs[0].message, stats)
+        d["stats"] = []
+        self.assertEqual(chemins(refuse(d)), ["stats"])
+
+    def test_by_exige_un_horodatage(self) -> None:
+        d = base()
+        del d["fields"], d["date_format"]
+        d["stats"] = {"by": "1h"}
+        self.assertEqual(chemins(refuse(d)), ["stats.by"])
+        d["stats"] = {"by": None, "count_by": ["host"]}
+        valider_profil(d, "t")   # sans série : pas besoin d'horodatage
+
+    def test_champ_extrait_apres_toutes_les_regles_visible(self) -> None:
+        self.assertEqual(profil_stats(summary=["cpu"]).stats["summary"], ("cpu",))
+
+
+class TestValiderStats(unittest.TestCase):
+    def test_defauts_avec_horodatage(self) -> None:
+        p = valider_stats(profil_stats(), {})
+        self.assertEqual((p.count_by, p.summary, p.by, p.top, p.max_keys, p.max_buckets),
+                         ((), (), datetime.timedelta(hours=1), 10, 10000, 100000))
+
+    def test_sans_horodatage_pas_de_serie(self) -> None:
+        d = base()
+        del d["fields"], d["date_format"]
+        self.assertIsNone(valider_stats(valider_profil(d, "t"), {}).by)
+
+    def test_la_ligne_de_commande_l_emporte_sur_le_profil(self) -> None:
+        profil = profil_stats(count_by=["host"], summary=["duree"], by="15min", top=3)
+        p = valider_stats(profil, {"count_by": ["level"], "top": 7})
+        self.assertEqual((p.count_by, p.summary, p.by, p.top), (("level",), ("duree",),
+                                                                 datetime.timedelta(minutes=15), 7))
+
+    def test_by_none_de_la_ligne_de_commande(self) -> None:
+        profil = profil_stats(by="15min")
+        self.assertIsNone(valider_stats(profil, {"by": None}).by)
+        self.assertEqual(valider_stats(profil, {}).by, datetime.timedelta(minutes=15))
+
+    def test_erreurs_de_la_ligne_de_commande(self) -> None:
+        for donnees, chemin in (({"count_by": ["nope"]}, "count_by[0]"), ({"summary": ["host"]}, "summary[0]"),
+                                ({"by": "x"}, "by"), ({"max_keys": 2, "top": 5}, "max_keys")):
+            with self.assertRaises(ErreurConfig, msg=donnees) as ctx:
+                valider_stats(profil_stats(), donnees, "stats")
+            self.assertEqual(chemins(ctx.exception)[0], chemin)
+            self.assertEqual(ctx.exception.source, "stats")
+
+    def test_max_keys_du_profil_compare_au_top_de_la_ligne_de_commande(self) -> None:
+        with self.assertRaises(ErreurConfig):
+            valider_stats(profil_stats(max_keys=20), {"top": 30})
+
+    def test_donnees_pas_un_objet(self) -> None:
+        with self.assertRaises(ErreurConfig):
+            valider_stats(profil_stats(), [])
 
 
 class TestLireTexteProfil(unittest.TestCase):

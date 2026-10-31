@@ -77,7 +77,7 @@ class Recherche:
         self.index_regle = len(profil.rules)
         self.champs = self.selection.champs or (CHAMP_PAR_DEFAUT,)
         self.types = tuple(profil.champs[nom].type.nom for nom in self.champs)
-        self.predicat = _predicat(self.selection)
+        self.predicat = predicat_de_selection(self.selection)
 
     # -- côté moteur
 
@@ -137,7 +137,7 @@ class Limiteur:
         return [e for _, e in sorted(self._tas, reverse=True)]
 
 
-def _predicat(selection: Selection) -> Optional[Callable[[Entree], bool]]:
+def predicat_de_selection(selection: Selection) -> Optional[Callable[[Entree], bool]]:
     """ET entre le matcher et le OU des règles choisies ; None si aucun critère."""
     parties = []  # type: List[Callable[[Entree], bool]]
     if selection.match is not None:

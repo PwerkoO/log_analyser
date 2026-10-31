@@ -16,6 +16,7 @@ from analyseur_logs.ordre import (Analyse, Progression, Reglages, agreger, capac
                                   preparer_fichiers, processus_effectifs, traiter_fichier)
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche
+from analyseur_logs.stats import DemandeStats
 from analyseur_logs.suites import DossierSession, ErreurTri
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -668,6 +669,66 @@ class TestRecherche(Base):
     def test_capacite_diminue_avec_la_taille(self) -> None:
         gros = 10 ** 9
         self.assertLess(capacite_tampon(gros, 1, 600), capacite_tampon(gros, 1))
+
+
+STATS = DemandeStats(DemandeRecherche(), {"count_by": ["level", "host"], "summary": ["duree"], "by": "1h"})
+
+
+class TestStats(Base):
+    def trois(self) -> List[str]:
+        return [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
+                self.copie("c.log", "simple.log")]
+
+    def agreger(self, chemins: List[str], reglages: Reglages = SEQ, demande: DemandeStats = STATS) -> Tuple[Any, Any]:
+        with self.analyse(chemins, reglages, stats=demande) as a:
+            bilan = a.lire()
+            return bilan, a
+
+    def test_somme_des_fichiers(self) -> None:
+        bilan, _ = self.agreger(self.trois())
+        agregat = bilan.agregat
+        self.assertEqual(agregat.entrees, bilan.total.entrees)
+        self.assertEqual(sum(n for _, n in agregat.frequences["level"].top(50)), bilan.total.entrees)
+        seul, _ = self.agreger([self.copie("d.log", "simple.log")])
+        self.assertEqual(seul.agregat.resumes["duree"].n, 4)
+
+    def test_aucun_evenement_ni_disque(self) -> None:
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            bilan, a = self.agreger(self.trois(), Reglages(processus=1, memoire=1, dossier=dossier))
+            self.assertEqual((bilan.evenements, a.session.cree, os.listdir(dossier)), (0, False, []))
+
+    def test_agregats_liberes_apres_fusion(self) -> None:
+        _, a = self.agreger(self.trois())
+        self.assertTrue(all(r.agregat is None for r in a.resultats))
+
+    def test_fichiers_dans_le_desordre_meme_resultat(self) -> None:
+        chemins = self.trois()
+        un, _ = self.agreger(chemins)
+        deux, _ = self.agreger(list(reversed(chemins)))   # les numéros viennent du chemin absolu trié
+        self.assertEqual(un.agregat.frequences["host"].top(50), deux.agregat.frequences["host"].top(50))
+        self.assertEqual(un.agregat.serie.cases, deux.agregat.serie.cases)
+
+    def test_sans_stats_pas_d_agregat(self) -> None:
+        with self.analyse(self.trois()) as a:
+            self.assertIsNone(a.lire().agregat)
+
+    def test_recherche_et_stats_refusees_ensemble(self) -> None:
+        with self.assertRaises(ValueError):
+            self.analyse(self.trois(), recherche=DemandeRecherche(), stats=STATS)
+
+    def test_parametres_invalides_leves_a_la_creation(self) -> None:
+        with self.assertRaises(ErreurConfig):
+            self.analyse(self.trois(), stats=DemandeStats(DemandeRecherche(), {"count_by": ["nope"]}))
+
+    def test_filtre_explicite_garde_les_evenements(self) -> None:
+        # `report` : statistiques et événements d'anomalies dans la même lecture
+        with self.analyse(self.trois(), stats=STATS, filtre=moteur.FiltreMulti(None)) as a:
+            bilan = a.lire()
+            self.assertGreater(bilan.evenements, 0)
+            self.assertGreater(bilan.agregat.entrees, 0)
+            self.assertGreater(len(list(a.evenements())), 0)
 
 
 class TestMemoireBornee(Base):

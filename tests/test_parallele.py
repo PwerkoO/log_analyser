@@ -16,6 +16,7 @@ from analyseur_logs.config import lire_texte_profil
 from analyseur_logs.ordre import Analyse, Reglages
 from analyseur_logs.parser import ArretStrict
 from analyseur_logs.recherche import DemandeRecherche
+from analyseur_logs.stats import DemandeStats
 from analyseur_logs.suites import ErreurTri
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -99,6 +100,25 @@ class TestParallele(unittest.TestCase):
         self.assertTrue(flux_s)
         self.assertEqual(flux_p, flux_s)
         self.assertEqual(total_p, total_s)
+
+    def test_stats_identiques_au_mode_sequentiel(self) -> None:
+        chemins = self.trois()
+        demande = DemandeStats(DemandeRecherche(), {"count_by": ["level", "host"], "summary": ["duree"], "by": "1h",
+                                                    "max_keys": 3, "top": 3})   # petit plafond : fusion Misra-Gries
+        resultats = []  # type: List[Any]
+        for processus in (1, 2):
+            dossier = tempfile.mkdtemp(dir=self.tmp.name)
+            self.addCleanup(shutil.rmtree, dossier, True)
+            with Analyse(chemins, self.texte, "exemple", Reglages(processus=processus, dossier=dossier),
+                         stats=demande) as a:
+                bilan = a.lire()
+                g = bilan.agregat
+                resultats.append((g.entrees, g.sans_date, g.frequences["host"].compteurs, g.frequences["host"].erreur_max,
+                                  g.frequences["level"].compteurs, g.resumes["duree"].n, g.resumes["duree"].somme,
+                                  g.serie.cases, bilan.total.entrees))
+            self.assertEqual(os.listdir(dossier), [])   # rien écrit sur disque, dossier de session supprimé
+        self.assertEqual(resultats[0], resultats[1])
+        self.assertGreater(resultats[0][0], 0)
 
     def test_memoire_minimale_meme_resultat(self) -> None:
         # capacite_tampon a un minimum : rien ne déborde, mais le résultat doit être le même

@@ -20,6 +20,7 @@ Référence de ce que le JSON a le droit de contenir. Le code n'en suppose rien 
 | `max_entry_lines` | entier ≥ 1 | non | `1000` | Plafond de lignes d'une entrée multi-lignes ; au-delà, troncature (attribut `tronquee` de l'entrée) : les lignes suivantes sont lues mais non gardées. Borne la mémoire. |
 | `rules` | liste (peut être vide) | oui | — | Règles évaluées dans l'ordre. |
 | `search` | objet | non | — | Préréglage de la sous-commande `search` ; seule clé : `fields` (liste de champs affichés, §11). |
+| `stats` | objet | non | — | Préréglage de la sous-commande `stats` : `count_by`, `summary`, `by`, `top`, `max_keys`, `max_buckets` (§11). Aucun critère de sélection. |
 
 Règles générales :
 - Toute clé inconnue est refusée, à tous les niveaux. Une clé en double dans le JSON est refusée (`object_pairs_hook`).
@@ -126,7 +127,7 @@ Une entrée à la fois à date et niveau invalides compte pour **un seul** élé
 | 1 | `anomalies --fail-on-detection` : au moins une détection (rafale, suivi ou manque ; les incomplets ne comptent pas). Les codes d'erreur (2, 3, 4, 130) restent prioritaires. |
 | 2 | Configuration invalide. |
 | 3 | Arrêt en mode `strict`. |
-| 4 | Log illisible (introuvable, dossier, droits, erreur d'entrée-sortie) ; fichier temporaire du tri illisible ou abîmé, dossier temporaire inutilisable, disque plein (`ErreurTri`, avec une suggestion `--tmp-dir`). |
+| 4 | Log illisible (introuvable, dossier, droits, erreur d'entrée-sortie) ; écriture impossible du rapport (`report -o` : dossier introuvable, droits, disque plein) ; fichier temporaire du tri illisible ou abîmé, dossier temporaire inutilisable, disque plein (`ErreurTri`, avec une suggestion `--tmp-dir`). |
 | 130 | Interruption (Ctrl+C) : analyse annulée, dossier temporaire nettoyé. |
 
 Sortie fermée par le lecteur (`analyseur_logs search … | head`) : code 0, sans trace.
@@ -155,10 +156,13 @@ Format : `profil.json: <chemin> : <message>`. Toutes les erreurs sont collectée
 | `rules[i].first` / `.then` / `.mode` | Absent ou invalide. |
 | `rules[i].max_groups` / `.max_pending` | Entier < 1. |
 | `search`, `search.<clé>`, `search.fields[j]` | Objet attendu ; clé inconnue ; champ inconnu ; `_raw` refusé (non affichable, utiliser `_line`) ; doublon. |
+| `stats`, `stats.<clé>`, `stats.count_by[j]`, `stats.summary[j]` | Objet attendu ; clé inconnue ; champ inconnu ; pseudo-champ ; doublon ; type refusé (`count_by` : str, int ; `summary` : int, float, duration ; une date se règle avec `by`). |
+| `stats.by` | Durée mal formée, nulle ou de plus de 366 jours ; profil sans horodatage. `null` supprime la série. |
+| `stats.top`, `.max_keys`, `.max_buckets` | Entier < 1 ; `max_keys` < `top`. |
 
 ## 9. Mémoire
 
-Lecture ligne par ligne (générateur), une seule entrée en cours (≤ `max_entry_lines`). Fenêtres bornées par `max_groups × count`, séquences par `max_pending`, mode `liste` par `unmatched_limit`, `search --limit N` par un tas de N+1 événements par fichier. Les détections de `anomalies` ne sont jamais gardées : elles s'écrivent au fil de l'eau, l'état est borné par `max_groups × count` et `max_pending`. Toutes les regex sont compilées au chargement. `_raw` n'est construit que s'il est demandé. Limites connues : la stdlib ne protège pas des regex catastrophiques (ReDoS) ; une ligne géante sans `\n` (fichier d'une seule ligne de plusieurs Go) est lue en entier en mémoire, les numéros de ligne restant ceux de `grep -n`.
+Lecture ligne par ligne (générateur), une seule entrée en cours (≤ `max_entry_lines`). Fenêtres bornées par `max_groups × count`, séquences par `max_pending`, mode `liste` par `unmatched_limit`, `stats` par `max_keys` valeurs par champ, `max_buckets` cases de série et ~3 500 cases d'histogramme par champ résumé (jamais l'ensemble des valeurs), `search --limit N` par un tas de N+1 événements par fichier. Les détections de `anomalies` ne sont jamais gardées : elles s'écrivent au fil de l'eau, l'état est borné par `max_groups × count` et `max_pending`. Toutes les regex sont compilées au chargement. `_raw` n'est construit que s'il est demandé. Limites connues : la stdlib ne protège pas des regex catastrophiques (ReDoS) ; une ligne géante sans `\n` (fichier d'une seule ligne de plusieurs Go) est lue en entier en mémoire, les numéros de ligne restant ceux de `grep -n`.
 
 ## 10. Exemple complet
 
@@ -234,3 +238,19 @@ Comportements du chargement qui complètent les §1 à §8.
 - `Statistiques.horodatage_max` (date valide la plus récente lue, agrégée par `ordre`) donne la fin de flux : un manque se distingue d'un incomplet.
 - `FiltreMulti(regles, depuis, jusqua)` (transmis aux processus) limite les événements produits, donc triés sur disque : seules les règles choisies par `--rule` et la période `[--from, --to[` comptent.
 - Affichage : première et dernière entrée d'une rafale (toutes avec `--details`), date de fin en heure seule si c'est le même jour ; la fin d'un manque est la fin du délai. CSV : `type,regle,debut,fin,duree_s,cle,nb_entrees,fichier_debut,ligne_debut,fichier_fin,ligne_fin` (+ `entrees` avec `--details`).
+
+**Statistiques (clé racine `stats`, module `stats`, `config.valider_stats`).**
+- Clés (toutes facultatives) : `count_by` (champs `str` ou `int`, comptés par valeur), `summary` (champs `int`, `float` ou `duration` : n, min, max, moyenne, percentiles), `by` (pas de la série, ex. `"1h"` ; `null` pas de série ; défaut `1h` si le profil a un horodatage), `top` (défaut 10), `max_keys` (valeurs distinctes gardées par champ avant approximation, défaut 10000, ≥ `top`), `max_buckets` (cases de la série, défaut 100000). Un champ extrait par n'importe quelle règle est utilisable (la collecte suit toutes les règles).
+- Les options de la ligne de commande l'emportent sur la clé du profil, qui l'emporte sur les défauts. Aucun critère de sélection dans le profil.
+- Un comptage ne dépend pas de l'ordre : `stats` n'utilise ni le tri externe ni les événements. Chaque fichier a son `Agregat`, fusionné dans l'ordre des numéros de fichier (même résultat en séquentiel et en parallèle).
+- `count_by` : compteurs exacts jusqu'à `max_keys` valeurs distinctes, puis algorithme de Misra-Gries : les valeurs de fréquence supérieure à n/(max_keys+1) restent présentes, chaque compte affiché est un minorant à `erreur_max` près (affiché « ≈ n (± e) »). Valeur absente ou invalide : comptée à part (« sans valeur »). Texte tronqué à 200 caractères.
+- `summary` : n, min, max, somme et moyenne exacts ; percentiles p50, p90, p95, p99 par histogramme logarithmique, erreur relative ≤ 1 %, bornés par min et max (affichés « ≈ »).
+- Série : cases alignées sur 1970 en heure naïve (`1h` et `1d` tombent sur les heures et minuits du log) ; une entrée à 10:00:00 pile appartient à la case 10:00. Trous remplis de zéros jusqu'à 2000 cases, sinon série creuse (une date aberrante ne fait pas exploser l'affichage) ; au-delà de `max_buckets`, les entrées des nouvelles cases sont comptées à part.
+- Entrées comptées : celles que le critère retient. Sans date valide : comptées dans `count_by` et `summary`, pas dans la série, avec mention ; exclues dès que `--from` ou `--to` est donné.
+
+**Rapport (modules `synthese`, `rendu_html`, `report`, sous-commande `report`).**
+- Une seule lecture : `Analyse(stats=..., filtre=FiltreMulti(règles d'anomalies))` remplit l'agrégat de statistiques et produit les événements des seules règles choisies ; `Detecteur.flux` lit ensuite le flux trié. `Synthese` réunit bilan, statistiques et détections (au plus `--max-detections` par règle, total exact, renvoi vers `anomalies --format csv`).
+- Options : celles de `stats` pour les statistiques (`--by none` supprime la série ; `stats --format csv` donne le CSV long, sans les sections d'anomalies) (`--count-by`, `--summary`, `--by`, `--top`, `--max-keys`, `--max-buckets`), `--rule` pour les règles d'anomalies (jamais une règle d'entrée), `--from` / `--to` pour les deux, `--no-incomplete`, `--details`, `--format texte|csv|html`, `-o`. Pas de critère de recherche (`--regex`, `--match`) : `--rule` y désigne les anomalies.
+- CSV : celui de `stats` (`section,champ,cle,valeur,erreur_max`) plus les sections `anomalie_total` (champ = règle, cle = `detections` ou `incomplets`) et `anomalie` (cle = `début;fin;clé;fichier:ligne…`, valeur = genre).
+- HTML : un seul fichier, CSS en ligne, SVG en ligne, aucun JavaScript, aucun attribut construit à partir du log, politique de sécurité de contenu `default-src 'none'`. Tout texte du log passe par une seule fonction (caractères de contrôle et marques bidirectionnelles remplacés, puis `html.escape`). Les tableaux de plus de 200 lignes sont repliés (`<details>`).
+- `-o` : écriture dans un temporaire du même dossier (droits d'un fichier ordinaire, `chmod` refusé toléré), puis `os.replace` (sans `fsync` ; les droits d'un fichier existant sont remplacés, un lien symbolique est remplacé et non suivi) : le fichier n'est jamais à moitié écrit, le temporaire est supprimé en cas d'erreur ; une erreur d'écriture donne le code 4. Le rapport ne contient pas la date de génération.
