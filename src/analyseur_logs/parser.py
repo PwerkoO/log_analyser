@@ -79,6 +79,7 @@ class Statistiques:
     sans_cle: Dict[str, int] = field(default_factory=dict)     # entrées sans clé group_by / correlate
     evenements: int = 0                                        # événements émis pour fenêtres, séquences et recherches
     sans_date: int = 0                                         # recherche : entrées qui correspondent mais sans date valide
+    horodatage_max: Optional[datetime.datetime] = None         # date valide la plus récente lue (fin de flux des séquences)
 
 
 @dataclass
@@ -270,6 +271,7 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
         courante = Entree(source, numero, [ligne], 1, False, champs, horodatage, date_invalide,
                           niveau_invalide)
 
+    stats.horodatage_max = plus_recent
     if courante is not None:
         yield courante
 

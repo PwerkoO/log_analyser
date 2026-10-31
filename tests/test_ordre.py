@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.ordre : préparation des fichiers, agrégation, flux trié multi-fichiers."""
+import datetime
 import json
 import os
 import shutil
@@ -180,6 +181,14 @@ class TestAgreger(unittest.TestCase):
     def test_sans_date_somme(self) -> None:
         total, _ = agreger([stats("a", sans_date=2), stats("b", sans_date=3)], 10)
         self.assertEqual(total.sans_date, 5)
+
+    def test_horodatage_max_est_le_plus_grand(self) -> None:
+        petit, grand = datetime.datetime(2026, 1, 1), datetime.datetime(2026, 1, 2)
+        total, _ = agreger([stats("a", horodatage_max=petit), stats("b"), stats("c", horodatage_max=grand),
+                            stats("d", horodatage_max=petit)], 10)
+        self.assertEqual(total.horodatage_max, grand)
+        total, _ = agreger([stats("a"), stats("b")], 10)
+        self.assertIsNone(total.horodatage_max)
 
     def test_entrees_non_modifiees(self) -> None:
         a = stats("a", selections={"r": 1})

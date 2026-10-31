@@ -128,6 +128,8 @@ def agreger(par_fichier: Sequence[Statistiques], limite: int) -> Tuple[Statistiq
         total.octets_total += s.octets_total
         total.evenements += s.evenements
         total.sans_date += s.sans_date
+        if s.horodatage_max is not None and (total.horodatage_max is None or s.horodatage_max > total.horodatage_max):
+            total.horodatage_max = s.horodatage_max
         for nom in ("non_reconnus", "invalides", "selections", "sans_cle"):
             cumul = getattr(total, nom)
             for cle, n in getattr(s, nom).items():
