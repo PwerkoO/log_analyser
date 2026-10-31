@@ -6,8 +6,8 @@ import os
 import shutil
 import tempfile
 import unittest
-from concurrent.futures import Future
-from concurrent.futures.process import BrokenProcessPool
+import threading
+import time
 from typing import Any, List, Optional, Tuple
 from unittest import mock
 
@@ -147,7 +147,7 @@ class TestParallele(unittest.TestCase):
 
     def test_annulation_avant_demarrage(self) -> None:
         chemins = self.trois()
-        with mock.patch.object(parallele, "ProcessPoolExecutor", side_effect=AssertionError("processus lancé")):
+        with mock.patch.object(parallele, "_lancer", side_effect=AssertionError("processus lancé")):
             with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
                          arret=lambda: True) as a:
                 bilan = a.lire()
@@ -165,27 +165,46 @@ class TestParallele(unittest.TestCase):
         self.assertTrue(bilan.complet)
         self.assertTrue(any("parallèle indisponible" in a for a in bilan.avertissements), bilan.avertissements)
 
-    def test_processus_mort_message_clair(self) -> None:
-        # pas de processus réel mort : un faux pool dont les futures échouent comme un pool cassé
-        class FauxPool:
-            def __init__(self, *args: Any, **kw: Any) -> None:
-                pass
+    def test_processus_tue_message_clair(self) -> None:
+        tues = []  # type: List[int]
 
-            def submit(self, fn: Any, *args: Any) -> Future:
-                f = Future()  # type: Future
-                f.set_exception(BrokenProcessPool("mort"))
-                return f
-
-            def shutdown(self, *args: Any, **kw: Any) -> None:
-                pass
+        def progression(_: Any) -> None:
+            for ouvrier in multiprocessing.active_children():
+                if ouvrier.pid not in tues:
+                    tues.append(ouvrier.pid)
+                    ouvrier.kill()   # comme l'OOM-killer
 
         chemins = self.trois()
-        with mock.patch.object(parallele, "ProcessPoolExecutor", FauxPool):
-            with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name)) as a:
-                with self.assertRaises(ErreurTri) as ctx:
-                    a.lire()
+        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
+                     progression=progression) as a:
+            with self.assertRaises(ErreurTri) as ctx:
+                a.lire()
         self.assertIn("démarrage", str(ctx.exception))
         self.assertIn("mémoire", str(ctx.exception))
+        self.assertEqual(multiprocessing.active_children(), [])
+
+    def test_fils_bloques_rendent_la_main(self) -> None:
+        # deux tubes sans fin : les fils restent bloqués en lecture, sans jamais consulter l'arrêt
+        chemins, fds = [], []
+        for nom in ("a.log", "b.log"):
+            chemin = os.path.join(self.tmp.name, nom)
+            os.mkfifo(chemin)
+            fds.append(os.open(chemin, os.O_RDWR))   # un écrivain existe : pas de fin de fichier
+            chemins.append(chemin)
+        self.addCleanup(lambda: [os.close(fd) for fd in fds])
+        appels = {"n": 0}
+
+        def arret() -> bool:
+            appels["n"] += 1
+            return appels["n"] > 8   # laisse les fils démarrer et se bloquer
+
+        debut = time.monotonic()
+        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
+                     arret=arret) as a:
+            resultats = parallele.executer(a, 2, delai_grace=0.5, delai_kill=1.0)
+        self.assertLess(time.monotonic() - debut, 15)
+        self.assertEqual(resultats, [])
+        self.assertEqual(multiprocessing.active_children(), [])
 
     def test_annulation_en_cours_de_lecture(self) -> None:
         lignes = "".join("2026-10-28 10:%02d:%02d [INFO] web-01 message %d\n" % (i // 60 % 60, i % 60, i)
@@ -209,6 +228,66 @@ class TestParallele(unittest.TestCase):
             self.assertFalse(a.complet)
             with self.assertRaises(RuntimeError):
                 list(a.evenements())
+
+
+class FauxProcessus:
+    def __init__(self, pid: int, mort_a: str) -> None:
+        self.pid = pid
+        self._mort_a = mort_a   # "terminate", "kill" ou "jamais"
+        self.vivant = True
+        self.appels = []  # type: List[str]
+
+    def is_alive(self) -> bool:
+        return self.vivant
+
+    def join(self, delai: float = 0) -> None:
+        pass
+
+    def terminate(self) -> None:
+        self.appels.append("terminate")
+        if self._mort_a == "terminate":
+            self.vivant = False
+
+    def kill(self) -> None:
+        self.appels.append("kill")
+        if self._mort_a in ("terminate", "kill"):
+            self.vivant = False
+
+
+class TestArreter(unittest.TestCase):
+    def arreter(self, ouvriers: List[FauxProcessus]) -> Tuple[List[int], int]:
+        temps = [0.0]
+        vidages = [0]
+
+        def horloge() -> float:
+            temps[0] += 0.1
+            return temps[0]
+
+        def vider() -> None:
+            vidages[0] += 1
+
+        return parallele._arreter(ouvriers, vider, 1.0, 1.0, horloge), vidages[0]
+
+    def test_sains_pas_de_signal(self) -> None:
+        o = FauxProcessus(1, "jamais")
+        o.vivant = False
+        self.assertEqual(self.arreter([o])[0], [])
+        self.assertEqual(o.appels, [])
+
+    def test_terminate_suffit(self) -> None:
+        o = FauxProcessus(1, "terminate")
+        survivants, vidages = self.arreter([o])
+        self.assertEqual((survivants, o.appels), ([], ["terminate"]))
+        self.assertGreater(vidages, 1)   # les files sont lues pendant l'attente
+
+    def test_escalade_vers_kill(self) -> None:
+        o = FauxProcessus(2, "kill")
+        self.assertEqual(self.arreter([o])[0], [])
+        self.assertEqual(o.appels, ["terminate", "kill"])
+
+    def test_survivant_signale(self) -> None:
+        sain, bloque = FauxProcessus(1, "terminate"), FauxProcessus(7, "jamais")
+        self.assertEqual(self.arreter([sain, bloque])[0], [7])
 
 
 if __name__ == "__main__":

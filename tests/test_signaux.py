@@ -169,3 +169,36 @@ class TestSousProcessus(unittest.TestCase):
         self.assertEqual(self.processus.returncode, 129)  # type: ignore[union-attr]
         self.assertNotIn("Traceback", erreur)
         self.assertEqual(os.listdir(self.temporaires), [])
+
+    def fils(self) -> List[int]:
+        assert self.processus is not None
+        try:
+            with open("/proc/%d/task/%d/children" % (self.processus.pid, self.processus.pid), encoding="ascii") as f:
+                return [int(n) for n in f.read().split()]
+        except (OSError, ValueError):
+            return []
+
+    def vivant(self, pid: int) -> bool:
+        try:
+            with open("/proc/%d/stat" % pid, encoding="ascii") as f:
+                return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except (OSError, IndexError):
+            return False
+
+    def test_sigterm_parallele_arrete_aussi_les_fils(self) -> None:
+        self.lancer([self.fifo("a.log"), self.fifo("b.log")], "--processes", "2")
+        self.attendre_dossier()
+        fin = time.monotonic() + 20
+        while len(self.fils()) < 2 and time.monotonic() < fin:
+            time.sleep(0.05)
+        fils = self.fils()
+        if len(fils) < 2:
+            self.skipTest("/proc/<pid>/task/<pid>/children indisponible")
+        erreur = self.arreter_par(signal.SIGTERM)
+        self.assertEqual(self.processus.returncode, 143)  # type: ignore[union-attr]
+        self.assertNotIn("Traceback", erreur)
+        fin = time.monotonic() + 10
+        while any(self.vivant(p) for p in fils) and time.monotonic() < fin:
+            time.sleep(0.05)
+        self.assertEqual([p for p in fils if self.vivant(p)], [])
+        self.assertEqual(os.listdir(self.temporaires), [])
