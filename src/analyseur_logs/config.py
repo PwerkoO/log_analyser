@@ -274,9 +274,10 @@ class SpecAction:
     """Grammaire d'une action ; son exécution est dans `actions.py` (qui importe ce module)."""
     nom: str
     cles: FrozenSet[str]           # clés de règle propres à l'action
+    validateur: str = ""           # méthode de `_Validateur` qui valide ces clés et rend les champs extraits
 
 
-ACTIONS = {"extract": SpecAction("extract", frozenset({"fields"}))}  # type: Dict[str, SpecAction]
+ACTIONS = {"extract": SpecAction("extract", frozenset({"fields"}), "extract")}  # type: Dict[str, SpecAction]
 
 
 def _cles_actions() -> Tuple[str, ...]:
@@ -1090,8 +1091,8 @@ class _Validateur:
             self.declarer_inconnus(i, r)
         match = self.noeud_obligatoire(r, "match", chemin)
         extraits = ()  # type: Tuple[ChampExtrait, ...]
-        if action_ok and action == "extract":
-            extraits = self.extract(i, r)
+        if action_ok and action in ACTIONS:   # chaque action porte son validateur : ajouter une action = ACTIONS + sa méthode
+            extraits = getattr(self, ACTIONS[action].validateur)(i, r)
         if match is None:
             return None
         return RegleEntree(name, i, chemin, match, action if action_ok else None, extraits)

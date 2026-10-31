@@ -332,6 +332,27 @@ class Analyse:
         self._lecture_demandee = False
         self._flux_demande = False
 
+    @property
+    def texte_profil(self) -> str:
+        return self._texte_profil
+
+    @property
+    def source_profil(self) -> str:
+        return self._source_profil
+
+    def annulee(self) -> bool:
+        """L'appelant demande-t-il d'arrêter ? (annulation coopérative, voir `arret`)"""
+        return self._arret is not None and self._arret()
+
+    def notifier(self, progression: "Progression") -> None:
+        """Transmet une progression à l'appelant (rien s'il n'en a pas demandé)."""
+        if self._progression is not None:
+            self._progression(progression)
+
+    @property
+    def suit_la_progression(self) -> bool:
+        return self._progression is not None
+
     def __enter__(self) -> "Analyse":
         return self
 
@@ -360,7 +381,7 @@ class Analyse:
             from analyseur_logs import parallele
             resultats = parallele.executer(self, processus)
         else:
-            resultats = self._lire_sequentiel()
+            resultats = self.lire_sequentiel()
         self.resultats = resultats
         for r in resultats:
             for message in r.avertissements:   # un même dossier peut être signalé par plusieurs fichiers
@@ -405,7 +426,7 @@ class Analyse:
             self._fusion.fusionner(resultat.agregat)
             resultat.agregat = None
 
-    def _lire_sequentiel(self) -> List[ResultatFichier]:
+    def lire_sequentiel(self) -> List[ResultatFichier]:
         capacite = capacite_tampon(self.reglages.memoire, 1, self.octets_evenement)
         restant = capacite // 4   # événements que les fichiers peuvent garder en mémoire sans écrire sur disque
         resultats = []  # type: List[ResultatFichier]

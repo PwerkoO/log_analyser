@@ -239,14 +239,14 @@ _ORDRE_GROUPES = ("arguments obligatoires", "critère", "résultat", "statistiqu
                   "performance", "affichage", "aide")
 
 
-def _ordonner_groupes(parseur: argparse.ArgumentParser) -> None:
+def _ordonner_groupes(parseur: ParseurFr) -> None:
     """Dans l'aide, ce qui sert le plus (critère, résultat) avant les réglages (performance, affichage)."""
     def rang(groupe: Any) -> int:
         for i, debut in enumerate(_ORDRE_GROUPES):
             if (groupe.title or "").startswith(debut):
                 return i
         return len(_ORDRE_GROUPES)
-    parseur._action_groups.sort(key=rang)   # tri stable
+    parseur.trier_groupes(rang)
 
 
 def _sous_commande(sous: Any, nom: str, parents: List[argparse.ArgumentParser]) -> argparse.ArgumentParser:
@@ -348,6 +348,19 @@ def _check(args: argparse.Namespace) -> int:
     return CODE_OK
 
 
+def _sortie_tolerante() -> None:
+    """Un caractère inencodable (« — », « ≈ » sur un terminal étroit) ne doit pas arrêter la sortie ni donner de trace."""
+    reconfigurer = getattr(sys.stdout, "reconfigure", None)
+    if reconfigurer is not None:
+        reconfigurer(errors="replace")
+
+
+def _effacer_progression(quiet: bool) -> None:
+    """Efface la ligne de progression (terminal seulement) avant d'écrire les résultats."""
+    if sys.stderr.isatty() and not quiet:
+        sys.stderr.write("\r\x1b[K")
+
+
 def _progression(quiet: bool) -> Optional[Callable[[Progression], None]]:
     """Progression sur la sortie d'erreur, seulement si c'est un terminal."""
     if quiet or not sys.stderr.isatty():
@@ -389,16 +402,13 @@ def _search(args: argparse.Namespace) -> int:
                           recherche=demande)
     except ErreurConfig as erreur:
         raise _traduire_chemins(erreur, args) if erreur.source == SOURCE_RECHERCHE else erreur
-    reconfigurer = getattr(sys.stdout, "reconfigure", None)
-    if reconfigurer is not None:
-        reconfigurer(errors="replace")   # un caractère inencodable ne doit pas arrêter la sortie
+    _sortie_tolerante()
     with analyse as a:
         bilan = a.lire()
         recherche = a.recherche
         if recherche is None:
             raise RuntimeError("analyse créée sans recherche")
-        if sys.stderr.isatty() and not args.quiet:
-            sys.stderr.write("\r\x1b[K")
+        _effacer_progression(args.quiet)
         limite_atteinte = [False]
         if not args.count and not args.yes and interaction.est_interactif():
             seuil = interaction.SEUIL_ENTREES_COMPLETES if args.full else interaction.SEUIL_RESULTATS
@@ -481,16 +491,13 @@ def _stats(args: argparse.Namespace) -> int:
                           stats=DemandeStats(critere, _parametres_stats(args)))
     except ErreurConfig as erreur:
         raise _traduire_chemins(erreur, args) if erreur.source in (SOURCE_RECHERCHE, SOURCE_STATS) else erreur
-    reconfigurer = getattr(sys.stdout, "reconfigure", None)
-    if reconfigurer is not None:
-        reconfigurer(errors="replace")
+    _sortie_tolerante()
     with analyse as a:
         bilan = a.lire()
         calcul, agregat = a.calcul_stats, bilan.agregat
         if calcul is None or agregat is None:
             raise RuntimeError("analyse créée sans statistiques")
-        if sys.stderr.isatty() and not args.quiet:
-            sys.stderr.write("\r\x1b[K")
+        _effacer_progression(args.quiet)
         if args.format == "csv":
             ecrire_csv_stats(agregat, calcul.params, calcul.types, sys.stdout)
         else:
@@ -578,9 +585,7 @@ def _report(args: argparse.Namespace) -> int:
         raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_REPORT)
     filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in regles), depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
-    reconfigurer = getattr(sys.stdout, "reconfigure", None)
-    if reconfigurer is not None:
-        reconfigurer(errors="replace")   # « — », « ≈ » : un encodage étroit ne doit pas donner de trace
+    _sortie_tolerante()
     try:
         analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
                           filtre=filtre, stats=DemandeStats(DemandeRecherche(depuis=depuis, jusqua=jusqua),
@@ -592,8 +597,7 @@ def _report(args: argparse.Namespace) -> int:
         calcul = a.calcul_stats
         if calcul is None:
             raise RuntimeError("analyse créée sans statistiques")
-        if sys.stderr.isatty() and not args.quiet:
-            sys.stderr.write("\r\x1b[K")
+        _effacer_progression(args.quiet)
         noms = noms_fichiers_courts(a.fichiers)
         synthese = construire_synthese(
             a, bilan, a.profil, calcul.params, calcul.types, Detecteur(a.profil, regles, GARDER_DETAILS_RAPPORT if args.details else GARDER_EXTREMITES)
@@ -657,14 +661,11 @@ def _anomalies(args: argparse.Namespace) -> int:
         raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_ANOMALIES)
     filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in choisies), depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
-    reconfigurer = getattr(sys.stdout, "reconfigure", None)
-    if reconfigurer is not None:
-        reconfigurer(errors="replace")
+    _sortie_tolerante()
     with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
                  filtre=filtre) as a:
         bilan = a.lire()
-        if sys.stderr.isatty() and not args.quiet:
-            sys.stderr.write("\r\x1b[K")
+        _effacer_progression(args.quiet)
         detecteur = Detecteur(a.profil, choisies, GARDER_TOUT if args.details else GARDER_EXTREMITES)
         cles = cles_des_regles(a.profil)
         noms = noms_fichiers_courts(a.fichiers)
@@ -763,7 +764,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args.ligne_commande = list(sys.argv[1:] if argv is None else argv)   # la provenance du rapport s'en sert
     if inconnus:   # on signale depuis la sous-commande, pour suggérer l'option voulue (--limite -> --limit)
         sous = parseur.sous_parseur(args.commande)  # type: ignore[attr-defined]
-        options = list(sous._option_string_actions)
+        options = sous.options()
         sous.error("arguments non reconnus : " + " ".join(
             [a + (" (%s)" % suggestion(a, options).strip() if a.startswith("-") and suggestion(a, options) else "")
              for a in inconnus]))

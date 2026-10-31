@@ -256,6 +256,18 @@ class TestLecture(unittest.TestCase):
         self.assertEqual(str(ctx.exception), "\n".join(ctx.exception.lignes()))
 
 
+class TestRegistreDesActions(unittest.TestCase):
+    def test_chaque_action_a_son_validateur(self) -> None:
+        for nom, spec in ACTIONS.items():
+            with self.subTest(action=nom):
+                self.assertTrue(spec.validateur, "SpecAction sans validateur")
+                self.assertTrue(callable(getattr(config._Validateur, spec.validateur)))
+
+    def test_executeurs_alignes_sur_le_registre(self) -> None:
+        from analyseur_logs import actions
+        self.assertEqual(set(actions.EXECUTEURS), set(ACTIONS))
+
+
 class TestLireProfil(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

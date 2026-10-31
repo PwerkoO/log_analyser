@@ -97,10 +97,10 @@ def _vider(file_prog: Any, etat: Dict[int, Tuple[int, int, int, int]]) -> None:
 
 
 def _notifier(analyse: Analyse, etat: Dict[int, Tuple[int, int, int, int]], finis: int) -> None:
-    if analyse._progression is None:
+    if not analyse.suit_la_progression:
         return
     valeurs = list(etat.values())
-    analyse._progression(Progression(
+    analyse.notifier(Progression(
         "lecture", finis, len(analyse.fichiers), sum(v[0] for v in valeurs), sum(v[1] for v in valeurs),
         sum(v[2] for v in valeurs), sum(v[3] for v in valeurs)))
 
@@ -185,7 +185,7 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
     """Lit tous les fichiers de `analyse` avec `processus` processus ; repli séquentiel si
     `multiprocessing` est indisponible (un avertissement est alors ajouté à l'analyse)."""
     fichiers = analyse.fichiers
-    if analyse._arret is not None and analyse._arret():
+    if analyse.annulee():
         return []  # annulé avant de commencer : aucun fichier lu, aucun objet créé
     try:
         ctx = multiprocessing.get_context("spawn")
@@ -196,14 +196,14 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
         echec = ctx.Value("i", len(fichiers))
     except (ImportError, OSError) as e:
         analyse.avertissements.append("traitement parallèle indisponible (%s) : lecture séquentielle" % e)
-        return analyse._lire_sequentiel()
+        return analyse.lire_sequentiel()
     capacite = capacite_tampon(analyse.reglages.memoire, processus, analyse.octets_evenement)
     # une recherche qui ne fait que compter n'écrit rien : pas de dossier temporaire du tout
     dossier = None if analyse.demande is not None and analyse.demande.compter else analyse.session.preparer()
     etat = {}  # type: Dict[int, Tuple[int, int, int, int]]
     recus = {}  # type: Dict[int, ResultatFichier]
     erreurs = {}  # type: Dict[int, BaseException]
-    initargs = (analyse._texte_profil, analyse._source_profil, evt_arret, file_prog, echec, capacite, dossier,
+    initargs = (analyse.texte_profil, analyse.source_profil, evt_arret, file_prog, echec, capacite, dossier,
                 analyse.demande, analyse.filtre, analyse.demande_stats, os.getpid(), analyse.octets_evenement)
     ouvriers = []  # type: List[Any]
 
@@ -237,7 +237,7 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
                 absorbes += 1
             vider()
             _notifier(analyse, etat, len(recus) + len(erreurs))
-            if arret_demande is None and analyse._arret is not None and analyse._arret():
+            if arret_demande is None and analyse.annulee():
                 evt_arret.set()
                 arret_demande = time.monotonic()
             if arret_demande is not None and time.monotonic() - arret_demande > delai_grace:

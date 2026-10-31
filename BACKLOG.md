@@ -55,12 +55,12 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [x] 🟡 I12 (M) — fait (voir « Livraison en réseau fermé ») : `README.md:3` périmé (annonce `check` et `search` seulement) ; `.pyz` (voir « Plus tard », à tester sous 3.9 avec `spawn`), `SHA256SUMS`, README utilisateur (commandes, codes de sortie, `--tmp-dir`, limites), liste des modules stdlib.
 
 ### 6. Maintenabilité
-- [ ] 🟢 M1 (S) — CLI : factoriser `reconfigure(errors="replace")`, lecture de `--from`/`--to`, effacement de la progression (`cli.py:348, 440, 526, 600`).
+- [x] 🟢 M1 (S) — fait (`_sortie_tolerante`, `_effacer_progression`) : CLI : factoriser `reconfigure(errors="replace")`, lecture de `--from`/`--to`, effacement de la progression (`cli.py:348, 440, 526, 600`).
 - [ ] 🟢 M2 (M) — `_traduire_chemins` (`cli.py:123`) compare des préfixes de texte : fragile ; porter l'origine CLI dans `DemandeRecherche`.
 - [ ] 🟢 M3 (M) — `config.py` (1 353 lignes, `_Validateur` ≈ 850) : séparer `modele.py` et `validation.py`.
-- [ ] 🟢 M4 (M) — La validation d'`extract` est en dur dans `_Validateur` (`config.py:265, 1035`) : `SpecAction` porte son validateur (le test de parité existe).
-- [ ] 🟢 M5 (S) — Attributs privés d'`Analyse` (`_progression`, `_arret`, `_lire_sequentiel`) et d'argparse (`_action_groups`, `_option_string_actions`) : méthodes publiques, encapsuler dans `ParseurFr`.
-- [ ] 🟡 M19 (M) — Tests manquants : `test_synthese.py`, propriété du tri (permutations à graine fixe contre `sorted`), signaux, ligne géante, regex pathologique.
+- [x] 🟢 M4 (M) — fait (`SpecAction.validateur`, test de parité) : la validation d'`extract` est en dur dans `_Validateur` (`config.py:265, 1035`) : `SpecAction` porte son validateur (le test de parité existe).
+- [x] 🟢 M5 (S) — fait (`Analyse.annulee/notifier/texte_profil`, `ParseurFr.options/trier_groupes`) : attributs privés d'`Analyse` (`_progression`, `_arret`, `_lire_sequentiel`) et d'argparse (`_action_groups`, `_option_string_actions`) : méthodes publiques, encapsuler dans `ParseurFr`.
+- [x] 🟡 M19 (M) — fait sauf la regex pathologique (`test_synthese.py`, propriété du tri à graine fixe contre `sorted`, signaux, ligne géante) : tests manquants : `test_synthese.py`, propriété du tri (permutations à graine fixe contre `sorted`), signaux, ligne géante, regex pathologique.
 
 ### 7. Mineurs au fil de l'eau
 - [ ] 🟢 M6 (S) — CSV de `search` : noms de fichiers non protégés (`report.py:180`), appliquer `_texte_csv`.

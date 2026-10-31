@@ -4,6 +4,7 @@ import heapq
 import marshal
 import os
 import pickle
+import random
 import stat
 import tempfile
 import unittest
@@ -803,3 +804,55 @@ class TestDiagnosticDossier(unittest.TestCase):
             self.assertEqual(len(appels), 1)
             self.assertEqual(session.avertissements, ["alerte"])
             session.fermer()
+
+
+class TestProprieteTri(Base):
+    """Propriété : quels que soient l'ordre, les égalités de date, la capacité et le découpage en fichiers,
+    la fusion des suites donne exactement le tri de l'ensemble (graine fixe : déterministe)."""
+
+    def evenements(self, hasard: random.Random, fichier: int, n: int, etendue: int) -> List[Ev]:
+        # lineno unique par fichier : le préfixe (t, fichier, lineno, regle) est unique, comme dans l'outil
+        return [ev(hasard.randrange(etendue), i + 1, fichier=fichier, cle=("k%d" % hasard.randrange(5),))
+                for i in range(n)]
+
+    def test_fusion_de_plusieurs_fichiers_egale_le_tri_global(self) -> None:
+        for graine in range(25):
+            hasard = random.Random(graine)
+            nb_fichiers = hasard.randint(1, 4)
+            capacite = hasard.choice([2, 3, 5, 17, 64])
+            etendue = hasard.choice([1, 3, 50, 10_000])   # beaucoup d'égalités de date, ou presque aucune
+            with self.subTest(graine=graine, fichiers=nb_fichiers, capacite=capacite, etendue=etendue):
+                session = DossierSession(self.tmp.name)
+                tous = []  # type: List[Ev]
+                suites_disque = []  # type: List[Suite]
+                memoires = []  # type: List[List[Ev]]
+                for f in range(nb_fichiers):
+                    evenements = self.evenements(hasard, f, hasard.randint(0, 120), etendue)
+                    tous.extend(evenements)
+                    trieur = TrieurFichier(capacite, session, f)
+                    for e in evenements:
+                        trieur.ajouter(e)
+                    sur_disque, memoire = trieur.terminer(hasard.choice([0, 10, 10 ** 6]))
+                    suites_disque.extend(sur_disque)
+                    if memoire:
+                        memoires.append(memoire)
+                with mock.patch.object(suites, "BLOC", 4):
+                    sortie = list(fusionner(suites_disque, memoires, session, hasard.choice([2, 3, 64])))
+                self.assertEqual(sortie, sorted(tous, key=cle_tri))
+                session.fermer()
+
+    def test_aucun_fichier_temporaire_ne_survit_a_la_fusion_par_passes(self) -> None:
+        hasard = random.Random(7)
+        session = DossierSession(self.tmp.name)
+        suites_disque = []  # type: List[Suite]
+        tous = []  # type: List[Ev]
+        for f in range(6):
+            evenements = self.evenements(hasard, f, 40, 100)
+            tous.extend(evenements)
+            trieur = TrieurFichier(4, session, f)
+            for e in evenements:
+                trieur.ajouter(e)
+            sur_disque, memoire = trieur.terminer(0)
+            suites_disque.extend(sur_disque)
+        self.assertEqual(list(fusionner(suites_disque, [], session, 2)), sorted(tous, key=cle_tri))
+        self.assertIsNone(session.fermer())

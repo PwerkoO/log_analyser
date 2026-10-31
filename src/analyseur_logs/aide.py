@@ -256,6 +256,14 @@ class ParseurFr(argparse.ArgumentParser):
         self.add_argument("-h", "--help", action="help", default=argparse.SUPPRESS,
                           help="affiche cette aide et quitte")
 
+    def options(self) -> List[str]:
+        """Options de ce parseur (`--limit`, `-h`...), pour suggérer l'option voulue après une faute de frappe."""
+        return list(self._option_string_actions)
+
+    def trier_groupes(self, cle: Any) -> None:
+        """Réordonne les groupes d'options de l'aide (tri stable) ; encapsule les détails internes d'argparse."""
+        self._action_groups.sort(key=cle)
+
     def commandes(self) -> List[str]:
         """Noms des sous-commandes de ce parseur (vide pour une sous-commande)."""
         for action in self._actions:
