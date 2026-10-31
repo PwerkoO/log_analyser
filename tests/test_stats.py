@@ -1,12 +1,23 @@
 """Tests de analyseur_logs.stats : fréquences bornées, résumés, séries, fusion, pickle."""
+import datetime
+import json
 import math
+import os
 import pickle
 import random
 import unittest
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 from analyseur_logs import stats
-from analyseur_logs.stats import Agregat, Frequences, Resume, Serie
+from analyseur_logs.config import ErreurConfig, charger_profil_texte, lire_texte_profil
+from analyseur_logs.moteur import analyser_fichier, microsecondes
+from analyseur_logs.parser import LONGUEUR_EXTRAIT
+from analyseur_logs.recherche import DemandeRecherche
+from analyseur_logs.stats import Agregat, CalculStats, DemandeStats, Frequences, Resume, Serie
+
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURES = os.path.join(RACINE, "tests", "fixtures")
+EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
 
 
 def frequences(valeurs: List[Any], max_keys: int = 100) -> Frequences:
@@ -254,6 +265,124 @@ class TestAgregat(unittest.TestCase):
         copie = pickle.loads(pickle.dumps(a))
         self.assertEqual(copie.frequences["host"].top(1), [("h", 1)])
         self.assertEqual(copie.resumes["duree"].n, 1)
+
+
+PARAMS = {"count_by": ["level", "host", "code"], "summary": ["duree", "cpu"], "by": "1h"}
+
+
+def calculer(log: str, parametres: Optional[Dict[str, Any]] = None, critere: Optional[DemandeRecherche] = None,
+             profil: Any = None) -> Tuple[Agregat, Any]:
+    profil = profil or charger_profil_texte(lire_texte_profil(EXEMPLE), "exemple")
+    calcul = CalculStats(profil, DemandeStats(critere or DemandeRecherche(), PARAMS if parametres is None else parametres))
+    agregat = calcul.nouvel_agregat()
+    resultat = analyser_fichier(os.path.join(FIXTURES, log), profil, sortie=lambda e: None,
+                                collecte=calcul.collecte(agregat), multi=False)
+    return agregat, resultat.stats
+
+
+class TestCalcul(unittest.TestCase):
+    def test_comptages_de_simple_log(self) -> None:
+        a, st = calculer("simple.log")
+        self.assertEqual(a.entrees, 10)
+        self.assertEqual(a.frequences["level"].top(10), [("ERROR", 4), ("INFO", 4), ("DEBUG", 1), ("WARN", 1)])
+        self.assertEqual(a.frequences["host"].top(10), [("web-01", 6), ("web-02", 4)])
+        code = a.frequences["code"]
+        self.assertEqual((code.top(5), code.sans_valeur, code.total), ([(500, 1)], 9, 1))
+        duree = a.resumes["duree"]
+        self.assertEqual((duree.n, duree.minimum, duree.maximum, duree.sans_valeur), (4, 0.499, 0.9, 6))
+        self.assertAlmostEqual(duree.moyenne(), 2.649 / 4)
+        assert a.serie is not None
+        self.assertEqual(a.serie.cases, {microsecondes(datetime.datetime(2026, 10, 28, 10)): 10})
+        self.assertEqual(a.sans_date, 0)
+        self.assertEqual(st.evenements, 0)   # une statistique n'émet aucun événement
+
+    def test_cpu_flottant_virgule_decimale(self) -> None:
+        a, _ = calculer("simple.log")
+        self.assertEqual((a.resumes["cpu"].n, a.resumes["cpu"].minimum), (1, 12.5))
+
+    def test_critere_regex_et_regle(self) -> None:
+        a, _ = calculer("simple.log", critere=DemandeRecherche(match={"field": "level", "equals": "ERROR"}))
+        self.assertEqual((a.entrees, a.frequences["level"].top(5)), (4, [("ERROR", 4)]))
+        a, _ = calculer("simple.log", critere=DemandeRecherche(regles=("erreur-lente",)))
+        self.assertEqual(a.entrees, 2)
+
+    def test_une_entree_multilignes_compte_une_fois(self) -> None:
+        a, st = calculer("multilignes.log")
+        self.assertEqual(a.entrees, st.entrees)
+        self.assertEqual(a.frequences["level"].distinctes(), 3)
+
+    def test_derniere_entree_sans_fin_de_ligne(self) -> None:
+        a, _ = calculer("sans_fin_ligne.log")
+        self.assertEqual((a.entrees, a.frequences["level"].top(5)), (2, [("ERROR", 1), ("INFO", 1)]))
+
+    def test_fichier_vide(self) -> None:
+        a, _ = calculer("vide.log")
+        self.assertEqual((a.entrees, a.sans_date, a.frequences["level"].top(5), a.resumes["duree"].n), (0, 0, [], 0))
+        assert a.serie is not None
+        self.assertEqual(a.serie.lignes(), ([], True))
+
+    def test_sans_date_comptee_et_dans_les_comptages_mais_pas_la_serie(self) -> None:
+        a, st = calculer("dates_invalides.log")
+        self.assertEqual(a.sans_date, 5)
+        self.assertEqual(a.entrees, st.entrees)   # toutes les entrées, y compris les cinq sans date valide
+        assert a.serie is not None
+        self.assertEqual(sum(a.serie.cases.values()), st.entrees - 5)
+
+    def test_periode_exclut_les_entrees_sans_date(self) -> None:
+        debut = microsecondes(datetime.datetime(2026, 10, 28))
+        a, st = calculer("dates_invalides.log", critere=DemandeRecherche(depuis=debut))
+        self.assertEqual(a.sans_date, 5)
+        self.assertEqual(a.entrees, st.entrees - 5)   # les 5 sans date sont exclues (impossibles à placer)
+
+    def test_periode_bornes(self) -> None:
+        def t(h: int, m: int, sec: int) -> int:
+            return microsecondes(datetime.datetime(2026, 10, 28, h, m, sec))
+        a, _ = calculer("simple.log", critere=DemandeRecherche(depuis=t(10, 0, 2), jusqua=t(10, 0, 5)))
+        self.assertEqual(a.entrees, 3)   # 10:00:02, :03, :04 ; :05 est exclue
+
+    def test_valeurs_invalides_sans_valeur(self) -> None:
+        a, st = calculer("valeurs_invalides.log")
+        self.assertGreater(sum(st.invalides.values()), 0)
+        self.assertGreater(a.frequences["code"].sans_valeur + a.resumes["duree"].sans_valeur, 0)
+
+    def test_texte_tronque(self) -> None:
+        a, _ = calculer("entree_geante.log", {"count_by": ["message"]})
+        for valeur in a.frequences["message"].compteurs:
+            self.assertLessEqual(len(valeur), LONGUEUR_EXTRAIT)
+
+    def test_sans_serie_avec_by_none(self) -> None:
+        a, _ = calculer("simple.log", {"count_by": ["level"], "by": None})
+        self.assertIsNone(a.serie)
+
+    def test_plafond_de_cles_applique(self) -> None:
+        a, _ = calculer("simple.log", {"count_by": ["level"], "max_keys": 2, "top": 2})
+        f = a.frequences["level"]
+        self.assertTrue(f.approx)
+        self.assertLessEqual(len(f.compteurs), 2)
+
+    def test_periode_sans_horodatage_refusee(self) -> None:
+        with open(EXEMPLE, encoding="utf-8") as f:
+            d = json.load(f)
+        for cle in ("timestamp_field", "date_format"):
+            del d[cle]
+        d["fields"] = {}
+        d["rules"] = d["rules"][:3]
+        profil = charger_profil_texte(json.dumps(d), "sans-date")
+        with self.assertRaises(ErreurConfig) as ctx:
+            CalculStats(profil, DemandeStats(DemandeRecherche(depuis=1), {"count_by": ["level"]}))
+        self.assertIn("timestamp_field", ctx.exception.lignes()[0])
+        CalculStats(profil, DemandeStats(DemandeRecherche(), {"count_by": ["level"]}))   # sans période : accepté
+
+    def test_erreurs_de_parametres_et_de_critere(self) -> None:
+        profil = charger_profil_texte(lire_texte_profil(EXEMPLE), "exemple")
+        with self.assertRaises(ErreurConfig):
+            CalculStats(profil, DemandeStats(DemandeRecherche(), {"count_by": ["nope"]}))
+        with self.assertRaises(ErreurConfig):
+            CalculStats(profil, DemandeStats(DemandeRecherche(match={"regex": "("}), {}))
+
+    def test_demande_picklable(self) -> None:
+        d = DemandeStats(DemandeRecherche(match={"regex": "x"}, depuis=1), PARAMS)
+        self.assertEqual(pickle.loads(pickle.dumps(d)), d)
 
 
 if __name__ == "__main__":

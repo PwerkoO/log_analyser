@@ -13,7 +13,14 @@ séquentiel et en parallèle. Toutes les classes sont de simples objets de modul
 - `Serie` : cases de temps alignées sur 1970 (heure naïve, pas de fuseau), au plus `max_buckets`.
 """
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, ParamStats, valider_selection, valider_stats
+from analyseur_logs.moteur import Sortie
+from analyseur_logs.parser import LONGUEUR_EXTRAIT, Entree, Statistiques
+from analyseur_logs.recherche import DemandeRecherche, predicat_de_selection
+from analyseur_logs.windows import microsecondes_de
 
 PERCENTILES = (50, 90, 95, 99)
 _GAMMA = 1.01 / 0.99                  # rapport de deux bornes de cases voisines : erreur relative ≤ 1 %
@@ -216,3 +223,80 @@ class Agregat:
             self.resumes[nom].fusionner(r)
         if self.serie is not None and autre.serie is not None:
             self.serie.fusionner(autre.serie)
+
+
+# ------------------------------------------------------------------ collecte (côté moteur)
+
+@dataclass(frozen=True)
+class DemandeStats:
+    """Demande brute de `stats` (CLI ou interface) : données simples, picklables (recompilées par processus)."""
+    critere: DemandeRecherche = field(default_factory=DemandeRecherche)   # match, regles, depuis, jusqua
+    parametres: Dict[str, Any] = field(default_factory=dict)             # clés de config.CLES_STATS (facultatives)
+
+
+class CalculStats:
+    """Demande compilée contre un profil : un objet par processus, un `Agregat` neuf par fichier."""
+
+    def __init__(self, profil: Profil, demande: DemandeStats) -> None:
+        critere = demande.critere
+        if (critere.depuis is not None or critere.jusqua is not None) and profil.timestamp_field is None:
+            raise ErreurConfig("stats", [ErreurValidation(
+                "(profil)", "une période (--from, --to) exige un timestamp_field dans le profil")])
+        self.profil = profil
+        self.params = valider_stats(profil, demande.parametres, "stats")   # type: ParamStats
+        self.selection = valider_selection(profil, critere.donnees(), "stats")
+        self.predicat = predicat_de_selection(self.selection)
+        self.depuis, self.jusqua = critere.depuis, critere.jusqua
+        self.pas = microsecondes_de(self.params.by) if self.params.by is not None else None
+        self.types = {nom: profil.champs[nom].type.nom for nom in self.params.count_by + self.params.summary}
+
+    def nouvel_agregat(self) -> Agregat:
+        p = self.params
+        return Agregat(p.count_by, p.summary, self.pas, p.max_keys, p.max_buckets)
+
+    def collecte(self, agregat: Agregat) -> Callable[..., Callable[[Entree], bool]]:
+        """Collecte à passer à `moteur.Moteur` (paramètre `collecte`), qui remplit `agregat`."""
+        def fabrique(stats: Statistiques, sortie: Sortie, fichier: int,
+                     temps: Callable[[Entree], int]) -> Callable[[Entree], bool]:
+            return self._etape(agregat, temps)
+        return fabrique
+
+    def _etape(self, agregat: Agregat, temps: Callable[[Entree], int]) -> Callable[[Entree], bool]:
+        predicat, depuis, jusqua = self.predicat, self.depuis, self.jusqua
+        bornee = depuis is not None or jusqua is not None
+        serie = agregat.serie
+        frequences = tuple([(agregat.frequences[nom].ajouter, _lecteur_cle(nom, self.types[nom]))
+                            for nom in self.params.count_by])
+        resumes = tuple([(agregat.resumes[nom].ajouter, nom) for nom in self.params.summary])
+
+        def collecter(e: Entree) -> bool:
+            if predicat is not None and not predicat(e):
+                return False
+            if e.horodatage is None:
+                agregat.sans_date += 1
+                if bornee:
+                    return False   # impossible à placer dans la période
+            else:
+                t = temps(e)
+                if bornee and ((depuis is not None and t < depuis) or (jusqua is not None and t >= jusqua)):
+                    return False
+                if serie is not None:
+                    serie.ajouter(t)
+            agregat.entrees += 1
+            champs = e.champs
+            for ajouter, lire in frequences:
+                ajouter(lire(champs))
+            for ajouter, nom in resumes:
+                ajouter(champs.get(nom))
+            return False   # une statistique ne compte pas comme une sélection de règle
+        return collecter
+
+
+def _lecteur_cle(nom: str, type_: str) -> Callable[[Dict[str, Any]], Any]:
+    """Valeur d'un champ comptée par valeur : texte tronqué à `LONGUEUR_EXTRAIT`, entier tel quel."""
+    if type_ == "str":
+        def texte(champs: Dict[str, Any]) -> Any:
+            v = champs.get(nom)
+            return None if v is None else v[:LONGUEUR_EXTRAIT]
+        return texte
+    return lambda champs: champs.get(nom)
