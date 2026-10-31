@@ -5,9 +5,10 @@ Logique pure, sans état. L'action `extract` doit convertir ses durées avec
 `lire_duree` : même calcul, donc pas d'écart d'arrondi à la comparaison.
 """
 import datetime
+import math
 import re
 import warnings
-from typing import Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 UNITES_DUREE = {"ms": 0.001, "s": 1.0, "min": 60.0, "h": 3600.0, "d": 86400.0}  # type: Dict[str, float]
 UNITES_CHAMP = ("ms", "s", "min", "h")  # unités d'un champ `duration` extrait
@@ -27,7 +28,8 @@ def en_secondes(nombre: str, unite: str) -> Optional[float]:
     nombre = nombre.strip()
     if unite not in UNITES_DUREE or not _NOMBRE.fullmatch(nombre):
         return None
-    return float(nombre) * UNITES_DUREE[unite]
+    secondes = float(nombre) * UNITES_DUREE[unite]
+    return secondes if math.isfinite(secondes) else None
 
 
 def lire_duree(texte: str) -> Optional[float]:
@@ -68,4 +70,53 @@ def valider_format_date(format_date: str) -> Optional[str]:
             datetime.datetime.strptime(reference.strftime(format_date), format_date)
         except ValueError as erreur:
             return "format de date inutilisable : " + str(erreur)
+    return None
+
+
+_ENTIER = re.compile(r"[+-]?[0-9]+")
+LONGUEUR_MAX_NOMBRE = 64  # au-delà, int et float sont invalides : même résultat sur tous les Python
+
+
+def convertisseur(type_: str, format_date: Optional[str] = None, unite: Optional[str] = None,
+                  decimal: str = ".") -> Optional[Callable[[str], Optional[Any]]]:
+    """Fonction texte -> valeur typée (None si invalide) pour un type de champ ; None pour `str`.
+
+    Stricte : chiffres ASCII seulement, 64 caractères au plus, ni `_`, ni espaces, ni exposant,
+    ni `nan` / `inf` (un nombre trop grand pour un flottant est invalide).
+    Partagée par le parser (groupes de `start_line`) et l'action `extract`, pour que
+    les deux convertissent exactement de la même façon.
+    """
+    if type_ == "int":
+        def en_entier(texte: str) -> Optional[int]:
+            if len(texte) > LONGUEUR_MAX_NOMBRE or _ENTIER.fullmatch(texte) is None:
+                return None
+            return int(texte)
+        return en_entier
+    if type_ == "float":
+        modele = re.compile(r"[+-]?[0-9]+(?:" + re.escape(decimal) + r"[0-9]+)?")
+
+        def en_flottant(texte: str) -> Optional[float]:
+            if len(texte) > LONGUEUR_MAX_NOMBRE or modele.fullmatch(texte) is None:
+                return None
+            nombre = float(texte.replace(decimal, ".")) if decimal != "." else float(texte)
+            return nombre if math.isfinite(nombre) else None
+        return en_flottant
+    if type_ == "duration":
+        unite_effective = unite or "s"
+        return lambda texte: en_secondes(texte, unite_effective)
+    if type_ == "date":
+        if format_date is None:
+            raise ValueError("un champ date exige un format")
+        derniere = [None, None]  # type: List[Any]  # [texte, résultat] : strptime est l'appel le plus coûteux
+
+        def en_date(texte: str) -> Optional[datetime.datetime]:
+            if texte == derniere[0]:
+                return derniere[1]
+            try:
+                resultat = datetime.datetime.strptime(texte, format_date)  # type: Optional[datetime.datetime]
+            except ValueError:
+                resultat = None
+            derniere[0], derniere[1] = texte, resultat
+            return resultat
+        return en_date
     return None
