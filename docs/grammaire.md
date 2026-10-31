@@ -20,6 +20,7 @@ Référence de ce que le JSON a le droit de contenir. Le code n'en suppose rien 
 | `max_entry_lines` | entier ≥ 1 | non | `1000` | Plafond de lignes d'une entrée multi-lignes ; au-delà, troncature (attribut `tronquee` de l'entrée) : les lignes suivantes sont lues mais non gardées. Borne la mémoire. |
 | `rules` | liste (peut être vide) | oui | — | Règles évaluées dans l'ordre. |
 | `search` | objet | non | — | Préréglage de la sous-commande `search` ; seule clé : `fields` (liste de champs affichés, §11). |
+| `stats` | objet | non | — | Préréglage de la sous-commande `stats` : `count_by`, `summary`, `by`, `top`, `max_keys`, `max_buckets` (§11). Aucun critère de sélection. |
 
 Règles générales :
 - Toute clé inconnue est refusée, à tous les niveaux. Une clé en double dans le JSON est refusée (`object_pairs_hook`).
@@ -155,6 +156,9 @@ Format : `profil.json: <chemin> : <message>`. Toutes les erreurs sont collectée
 | `rules[i].first` / `.then` / `.mode` | Absent ou invalide. |
 | `rules[i].max_groups` / `.max_pending` | Entier < 1. |
 | `search`, `search.<clé>`, `search.fields[j]` | Objet attendu ; clé inconnue ; champ inconnu ; `_raw` refusé (non affichable, utiliser `_line`) ; doublon. |
+| `stats`, `stats.<clé>`, `stats.count_by[j]`, `stats.summary[j]` | Objet attendu ; clé inconnue ; champ inconnu ; pseudo-champ ; doublon ; type refusé (`count_by` : str, int ; `summary` : int, float, duration ; une date se règle avec `by`). |
+| `stats.by` | Durée mal formée ou nulle ; profil sans horodatage. `null` supprime la série. |
+| `stats.top`, `.max_keys`, `.max_buckets` | Entier < 1 ; `max_keys` < `top`. |
 
 ## 9. Mémoire
 
@@ -234,3 +238,12 @@ Comportements du chargement qui complètent les §1 à §8.
 - `Statistiques.horodatage_max` (date valide la plus récente lue, agrégée par `ordre`) donne la fin de flux : un manque se distingue d'un incomplet.
 - `FiltreMulti(regles, depuis, jusqua)` (transmis aux processus) limite les événements produits, donc triés sur disque : seules les règles choisies par `--rule` et la période `[--from, --to[` comptent.
 - Affichage : première et dernière entrée d'une rafale (toutes avec `--details`), date de fin en heure seule si c'est le même jour ; la fin d'un manque est la fin du délai. CSV : `type,regle,debut,fin,duree_s,cle,nb_entrees,fichier_debut,ligne_debut,fichier_fin,ligne_fin` (+ `entrees` avec `--details`).
+
+**Statistiques (clé racine `stats`, module `stats`, `config.valider_stats`).**
+- Clés (toutes facultatives) : `count_by` (champs `str` ou `int`, comptés par valeur), `summary` (champs `int`, `float` ou `duration` : n, min, max, moyenne, percentiles), `by` (pas de la série, ex. `"1h"` ; `null` pas de série ; défaut `1h` si le profil a un horodatage), `top` (défaut 10), `max_keys` (valeurs distinctes gardées par champ avant approximation, défaut 10000, ≥ `top`), `max_buckets` (cases de la série, défaut 100000). Un champ extrait par n'importe quelle règle est utilisable (la collecte suit toutes les règles).
+- Les options de la ligne de commande l'emportent sur la clé du profil, qui l'emporte sur les défauts. Aucun critère de sélection dans le profil.
+- Un comptage ne dépend pas de l'ordre : `stats` n'utilise ni le tri externe ni les événements. Chaque fichier a son `Agregat`, fusionné dans l'ordre des numéros de fichier (même résultat en séquentiel et en parallèle).
+- `count_by` : compteurs exacts jusqu'à `max_keys` valeurs distinctes, puis algorithme de Misra-Gries : les valeurs de fréquence supérieure à n/(max_keys+1) restent présentes, chaque compte affiché est un minorant à `erreur_max` près (affiché « ≈ n (± e) »). Valeur absente ou invalide : comptée à part (« sans valeur »). Texte tronqué à 200 caractères.
+- `summary` : n, min, max, somme et moyenne exacts ; percentiles p50, p90, p95, p99 par histogramme logarithmique, erreur relative ≤ 1 %, bornés par min et max (affichés « ≈ »).
+- Série : cases alignées sur 1970 en heure naïve (`1h` et `1d` tombent sur les heures et minuits du log) ; une entrée à 10:00:00 pile appartient à la case 10:00. Trous remplis de zéros jusqu'à 2000 cases, sinon série creuse (une date aberrante ne fait pas exploser l'affichage) ; au-delà de `max_buckets`, les entrées des nouvelles cases sont comptées à part.
+- Entrées comptées : celles que le critère retient. Sans date valide : comptées dans `count_by` et `summary`, pas dans la série, avec mention ; exclues dès que `--from` ou `--to` est donné.
