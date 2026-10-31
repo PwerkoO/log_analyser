@@ -25,6 +25,57 @@ Légende : 🔴 prioritaire · 🟡 utile · 🟢 plus tard · `[x]` fait.
 - [ ] 🟡 Traces : série (date, valeur) d'un champ extrait, sur l'ensemble des fichiers.
 - [ ] 🟡 Profil et log fictif Logback (cible : un projet Java) : `profiles/java-logback.json` et un log fictif avec millisecondes (`%d{yyyy-MM-dd HH:mm:ss.SSS}` lu par `%f`), thread entre crochets, logger, niveaux dont `TRACE`, piles d'appels (`\tat …`, `Caused by:`, `... n more`). Le motif exact (`pattern` du `logback.xml`) est à récupérer auprès de l'utilisateur. Rien de propre à Java dans le code : tout reste dans le profil.
 
+## Audit du code (2026-10-31, architecte) — usage professionnel
+Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri, rendus) est jugé fiable ; les points ci-dessous concernent l'exploitation sur la VM cible. Ordre des chantiers = ordre des sous-sections.
+
+### 1. Arrêt propre et nettoyage
+- [ ] 🔴 C1 (M) — `SIGHUP` (coupure MobaXterm) et `SIGTERM` tuent le parent sans `finally` : suites `analyseur-logs-*` orphelines (parfois Go, tmpfs = RAM). Gestionnaires de signaux qui retombent dans le nettoyage existant (`parallele.py:41`, `cli.py:674`, `suites.py:81`, `ordre.py:302`) ; purge des orphelins au démarrage (fichier `pid` dans le dossier de session) ; test avec un sous-processus + `SIGTERM`. Complète la ligne « SIGKILL » de l'étape `ordre`.
+- [ ] 🟡 I1 (M) — Annulation coopérative : un fils bloqué (regex, partage gelé) empêche `pool.shutdown(wait=True)` de rendre la main (`parallele.py:121`). Délai de grâce puis `terminate()` (gérer des `ctx.Process` et une file de résultats). À régler avant la GUI.
+- [ ] 🟡 I2 (S) — Aucun filet `except Exception` dans `cli.py:652-685` : trace brute (contraire à la règle), `commande_check` non protégée. Message court, code 70, option `--debug`.
+- [ ] 🟢 M12 (S) — `rmtree(ignore_errors=True)` silencieux (`suites.py:84`) : avertir si le dossier existe encore.
+
+### 2. Garde-fous de ressources
+- [ ] 🟡 I3 (S) — `search --count` trie et écrit tout sur disque (`cli.py:341`, `ordre.py:211`) : drapeau `compter` dans `DemandeRecherche`, test « aucune suite créée ». Corriger l'affirmation « ne trie pas » de l'étape CLI.
+- [ ] 🟡 I6 (S) — `count` des fenêtres sans maximum (`config.py:1046`, `windows.py:54`) : refuser au chargement si `count × max_groups` dépasse un budget (~10⁷), avec le chemin d'erreur ; `Detection.entrees` ne garde que première/dernière entrée sauf `--details`.
+- [ ] 🟡 I4 (M) — Ligne et entrée non bornées en octets (`parser.py:214`, `moteur.py:173`) : `readline(LIMITE)`, clés `max_line_length` et `max_entry_bytes`, compteur de lignes tronquées ; test avec une ligne de quelques Mo.
+- [ ] 🟡 I7 (M) — Budget du tri en nombre d'événements, taille réelle non mesurée, clés `group_by`/`correlate` non tronquées (`ordre.py:35`, `moteur.py:181`) : budget en octets (échantillonnage `sys.getsizeof`), à mesurer avec le benchmark de 500 Mo.
+- [ ] 🟡 I8 (S) — `/tmp` peut être un tmpfs et l'espace libre n'est jamais vérifié (`ordre.py:48`, `suites.py:70`) : `shutil.disk_usage` au premier débordement, détection via `/proc/mounts`, documenter `--tmp-dir` (disque local, jamais le partage Windows).
+- [ ] 🟡 I5 (M) — Pas de protection ReDoS (profil, `--regex`, `--match` ; `config.py:482`, `matchers.py:141`, `actions.py:32`) : avertissement sur quantificateurs imbriqués (via `sre_parse`), bornes de I4, terminaison de I1, note dans l'aide.
+
+### 3. Qualification sur la cible
+- [ ] 🟡 I10 (S) — Compatibilité 3.9 vérifiée seulement en syntaxe, avec `python3` (3.14) : `check.py` relance la suite avec l'interpréteur 3.9 si `PYTHON39` est défini (avertissement sinon) ; le hook `pre-commit` couvre aussi le lanceur `analyseur-logs`.
+- [ ] 🟡 I9 (S) — Dédoublonnage par `(st_dev, st_ino)` (`ordre.py:152`) peut écarter des fichiers différents sur CIFS/drvfs/FUSE si `st_ino` vaut 0 : repli sur `realpath`, comparer aussi taille et date ; à vérifier sur la VM.
+- [ ] 🔴 Benchmark de 500 Mo (déjà listé dans « Cœur ») : toujours ouvert, à faire sur la VM cible avec I7.
+
+### 4. Traçabilité
+- [ ] 🟡 I11 (M) — Ni version, ni empreinte du profil, ni journal : `__version__` + `--version` ; en-tête des rapports texte/CSV/HTML (version, SHA-256 du profil, version de grammaire, date, fichiers + tailles, arguments) ; `--log FICHIER` / `--debug` avec `logging` (durées par phase, débordements, avertissements).
+- [ ] 🟢 M16 (S) — Codes de sortie ambigus (2 : argparse et profil ; 4 : lecture et disque temporaire) : distinguer un 5 (disque/tri), documenter dans l'aide.
+
+### 5. Livraison
+- [ ] 🟡 I12 (M) — `README.md:3` périmé (annonce `check` et `search` seulement) ; `.pyz` (voir « Plus tard », à tester sous 3.9 avec `spawn`), `SHA256SUMS`, README utilisateur (commandes, codes de sortie, `--tmp-dir`, limites), liste des modules stdlib.
+
+### 6. Maintenabilité
+- [ ] 🟢 M1 (S) — CLI : factoriser `reconfigure(errors="replace")`, lecture de `--from`/`--to`, effacement de la progression (`cli.py:348, 440, 526, 600`).
+- [ ] 🟢 M2 (M) — `_traduire_chemins` (`cli.py:123`) compare des préfixes de texte : fragile ; porter l'origine CLI dans `DemandeRecherche`.
+- [ ] 🟢 M3 (M) — `config.py` (1 353 lignes, `_Validateur` ≈ 850) : séparer `modele.py` et `validation.py`.
+- [ ] 🟢 M4 (M) — La validation d'`extract` est en dur dans `_Validateur` (`config.py:265, 1035`) : `SpecAction` porte son validateur (le test de parité existe).
+- [ ] 🟢 M5 (S) — Attributs privés d'`Analyse` (`_progression`, `_arret`, `_lire_sequentiel`) et d'argparse (`_action_groups`, `_option_string_actions`) : méthodes publiques, encapsuler dans `ParseurFr`.
+- [ ] 🟡 M19 (M) — Tests manquants : `test_synthese.py`, propriété du tri (permutations à graine fixe contre `sorted`), signaux, ligne géante, regex pathologique.
+
+### 7. Mineurs au fil de l'eau
+- [ ] 🟢 M6 (S) — CSV de `search` : noms de fichiers non protégés (`report.py:180`), appliquer `_texte_csv`.
+- [ ] 🟢 M7 (S) — `check` affiche `profil.name` sans `_nettoyer` (`cli.py:303`).
+- [ ] 🟢 M8 (S) — `report -o` peut écraser un log d'entrée (`cli.py:487`) : refuser si `samefile`.
+- [ ] 🟢 M9 (S) — `errors="replace"` cache un mauvais encodage (`parser.py:136`) : compter les `U+FFFD`, afficher dans le bilan.
+- [ ] 🟢 M10 (M) — `--full` en UTF-16 relit depuis le début (`relecture.py:31, 74`) ; l'index n'est pas annulable.
+- [ ] 🟢 M11 (S) — Dates naïves : faux désordre au changement d'heure, année 1900 sans `%Y` (`moteur.py:55`, `valeurs.py:65`) ; avertir au `check`, voir « Fuseaux horaires ».
+- [ ] 🟢 M13 (S) — `marshal.load` sur données forgées (`suites.py:13, 147`) : documenter `--tmp-dir` local ou vérifier propriétaire et droits.
+- [ ] 🟢 M14 (S) — `any([...])` sans court-circuit (`recherche.py:147`).
+- [ ] 🟢 M15 (S) — L'aide promet des jokers mais le shell les développe (`cli.py:168`) : `glob.glob` si l'argument contient `*?[` et n'existe pas.
+- [ ] 🟢 M17 (L) — Un gros fichier unique reste séquentiel : documenter, découper plus tard par plages d'octets.
+- [ ] 🟢 M18 (S) — HTML : jusqu'à 100 000 `<rect>` pour la série (`rendu_html.py:107`) : plafonner et agréger.
+- [ ] 🟢 M20 (L) — Module `gui` cité mais absent ; dépend de I1 (voir « Interface graphique »).
+
 ## Interface graphique (objectif final, après le cœur et la CLI)
 - [x] 🟡 Technologie décidée : `tkinter` (stdlib, import différé, message clair s'il manque). Cible : VM Linux via MobaXterm (affichage X11).
 - [ ] 🟡 Vérifier sur une VM cible : `python3 -c "import tkinter; tkinter._test()"` (paquet `python3-tk` autorisé ? `DISPLAY` fourni par MobaXterm ?).
