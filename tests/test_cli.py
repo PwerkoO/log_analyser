@@ -594,6 +594,146 @@ class TestStats(unittest.TestCase):
             self.assertIn(option, out.getvalue())
 
 
+def rapport(*options: str, fichiers: Tuple[str, ...] = (RAFALE, SEQUENCE, SIMPLE)) -> Tuple[int, str, str]:
+    return lancer(["report", EXEMPLE] + list(fichiers) + ["--processes", "1"] + list(options))
+
+
+class TestReport(unittest.TestCase):
+    def test_texte_sections(self) -> None:
+        code, out, err = rapport("--count-by", "level", "--summary", "duree")
+        self.assertEqual(code, 0)
+        i_bilan, i_stats, i_anomalies = out.index("== Bilan =="), out.index("== Statistiques =="), out.index("== Anomalies")
+        self.assertTrue(0 < i_bilan < i_stats < i_anomalies)
+        self.assertIn("Rapport — profil « exemple-fictif » — 3 fichier(s) : rafale.log, sequence.log, simple.log", out)
+        self.assertIn("50 entrée(s) comptée(s) sur 50 lue(s), dans 3 fichier(s)", out)
+        self.assertIn("level : 50 valeur(s) comptée(s), 4 distincte(s)", out)
+        self.assertIn("== Anomalies : 9 détection(s) ==", out)
+        self.assertIn("rafale.log:3 … rafale.log:8", out)
+        self.assertIn("req_id=R7  sans suite à ce jour", out)
+        self.assertEqual(err.splitlines(), ["9 détection(s), 50 entrée(s) comptée(s), 3 fichier(s)"])
+
+    def test_meme_resultat_que_stats_et_anomalies(self) -> None:
+        _, out, _ = rapport("--count-by", "host", "--summary", "duree", "--quiet")
+        _, st, _ = lancer(["stats", EXEMPLE, RAFALE, SEQUENCE, SIMPLE, "--processes", "1", "--count-by", "host",
+                           "--summary", "duree", "--quiet"])
+        _, an, _ = lancer(["anomalies", EXEMPLE, RAFALE, SEQUENCE, SIMPLE, "--processes", "1", "--quiet"])
+        self.assertIn(st, out)   # même bloc de statistiques
+        for ligne in an.splitlines():
+            if "--- incomplets" not in ligne:
+                self.assertIn(ligne, out)
+
+    def test_max_detections_borne_la_liste_pas_le_total(self) -> None:
+        _, out, _ = rapport("--max-detections", "1", "--quiet")
+        self.assertIn("rafale-erreurs : 3 détection(s)", out)
+        self.assertEqual(out.count("rafale-erreurs  host="), 1)
+        self.assertIn("… et 2 autre(s) (liste complète : analyseur_logs anomalies --rule rafale-erreurs --format csv)", out)
+
+    def test_choix_des_regles_et_sans_incomplets(self) -> None:
+        _, out, _ = rapport("--rule", "requete-repondue", "--no-incomplete", "--quiet")
+        self.assertIn("== Anomalies : 3 détection(s) ==", out)
+        self.assertNotIn("rafale-erreurs", out.split("== Anomalies")[1])
+        self.assertNotIn("R7", out)
+
+    def test_profil_sans_regle_multi(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            profil = os.path.join(tmp, "p.json")
+            with open(EXEMPLE, encoding="utf-8") as f:
+                donnees = json.load(f)
+            donnees["rules"] = [r for r in donnees["rules"] if r.get("kind", "entry") == "entry"]
+            with open(profil, "w", encoding="utf-8") as f:
+                json.dump(donnees, f)
+            code, out, _ = lancer(["report", profil, SIMPLE, "--processes", "1", "--quiet"])
+            self.assertEqual(code, 0)
+            self.assertIn("aucune règle de fenêtre ni de séquence dans ce profil", out)
+            code, _, err = lancer(["report", profil, SIMPLE, "--processes", "1", "--rule", "x"])
+            self.assertEqual(code, 2)
+            self.assertIn("report: (profil) : aucune règle", err)
+
+    def test_csv(self) -> None:
+        code, out, _ = rapport("--format", "csv", "--count-by", "level", "--max-detections", "1", "--quiet")
+        lignes = out.splitlines()
+        self.assertEqual(lignes[0], "section,champ,cle,valeur,erreur_max")
+        self.assertIn("total,,entrees,50,", lignes)
+        self.assertIn("anomalie_total,rafale-erreurs,detections,3,", lignes)
+        self.assertIn("anomalie_total,requete-sans-reponse,incomplets,1,", lignes)
+        self.assertEqual(sum(1 for l in lignes if l.startswith("anomalie,rafale-erreurs")), 1)
+        self.assertTrue(any(",rafale" in l and "rafale.log:3" in l for l in lignes if l.startswith("anomalie,")))
+
+    def test_ecriture_dans_un_fichier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sortie = os.path.join(tmp, "rapport.txt")
+            code, out, err = rapport("-o", sortie, "--count-by", "level")
+            self.assertEqual((code, out), (0, ""))
+            self.assertIn("rapport écrit dans %s" % sortie, err)
+            with open(sortie, encoding="utf-8") as f:
+                contenu = f.read()
+            self.assertIn("== Statistiques ==", contenu)
+            self.assertEqual(os.listdir(tmp), ["rapport.txt"])   # aucun temporaire
+
+    def test_remplacement_atomique_et_aucun_fichier_apres_une_erreur(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sortie = os.path.join(tmp, "rapport.txt")
+            with open(sortie, "w", encoding="utf-8") as f:
+                f.write("ancien")
+            code, _, _ = rapport("-o", sortie, fichiers=(os.path.join(FIX, "absent.log"),))
+            self.assertEqual(code, 4)
+            with open(sortie, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "ancien")   # intact
+            self.assertEqual(os.listdir(tmp), ["rapport.txt"])
+            with mock.patch("analyseur_logs.cli.lignes_rapport", side_effect=RuntimeError("boum")):
+                with self.assertRaises(RuntimeError):
+                    rapport("-o", sortie, "--quiet")
+            self.assertEqual(os.listdir(tmp), ["rapport.txt"])   # le temporaire est supprimé
+            with open(sortie, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "ancien")
+
+    def test_dossier_de_sortie_inexistant_code_4(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _, err = rapport("-o", os.path.join(tmp, "nope", "r.txt"), "--quiet")
+        self.assertEqual(code, 4)
+        self.assertIn("erreur de fichier", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_erreurs_code_2(self) -> None:
+        cas = ((("--rule", "zzz"), "report: --rule[0] : règle inconnue"),
+               (("--rule", "erreur-lente"), "--rule[0] : « erreur-lente » est une règle d'entrée"),
+               (("--count-by", "nope"), "--count-by[0] : champ inconnu"),
+               (("--by", "1w"), "--by : durée mal formée"),
+               (("--from", "28/10"), "report: --from : date invalide"))
+        for options, attendu in cas:
+            code, out, err = rapport(*options)
+            self.assertEqual((code, out), (2, ""), options)
+            self.assertIn(attendu, err)
+
+    def test_periode_commune_aux_stats_et_aux_anomalies(self) -> None:
+        _, out, _ = rapport("--from", "2026-10-28 19:00:00", "--to", "2026-10-28 19:00:20", "--quiet",
+                            fichiers=(SEQUENCE,))
+        self.assertIn("10 entrée(s) comptée(s)", out)     # 19:00:00 à 19:00:09 ; la suite est après --to
+        self.assertIn("req_id=R6  sans suite à ce jour", out)   # délai ouvert à la fin de la période : incomplet
+
+    def test_parallele_identique(self) -> None:
+        options = ["--count-by", "level,host", "--summary", "duree", "--quiet"]
+        un = lancer(["report", EXEMPLE, RAFALE, SEQUENCE, SIMPLE, "--processes", "1"] + options)
+        deux = lancer(["report", EXEMPLE, RAFALE, SEQUENCE, SIMPLE, "--processes", "2"] + options)
+        self.assertEqual(un, deux)
+
+    def test_fichier_vide_et_tube_ferme(self) -> None:
+        code, out, _ = rapport("--quiet", fichiers=(os.path.join(FIX, "vide.log"),))
+        self.assertEqual(code, 0)
+        self.assertIn("0 détection(s)", out)
+        with mock.patch("analyseur_logs.cli.ecrire_csv_synthese", side_effect=BrokenPipeError()), \
+                mock.patch("os.dup2"), mock.patch("os.open", return_value=3):
+            self.assertEqual(rapport("--format", "csv")[0], 0)
+
+    def test_aide(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit) as ctx:
+                main(["report", "--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        for option in ("--format", "--output", "--rule", "--max-detections", "--count-by", "--no-incomplete"):
+            self.assertIn(option, out.getvalue())
+
+
 class FauxTerminal(io.StringIO):
     def isatty(self) -> bool:
         return True

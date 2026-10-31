@@ -14,6 +14,7 @@ from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.ordre import Bilan
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.stats import PERCENTILES, Agregat, Frequences, Resume, Serie
+from analyseur_logs.synthese import Synthese
 
 ABSENT = "?"                         # champ absent ou invalide
 _DEBUTS_FORMULE = ("=", "+", "-", "@", "\t", "\r")   # un tableur les lirait comme une formule
@@ -453,3 +454,75 @@ def lignes_bilan_stats(bilan: Bilan, agregat: Agregat, periode: bool = False) ->
     if approchees:
         lignes.append("comptes approchés (plus de valeurs distinctes que max_keys) : %s" % ", ".join(approchees))
     return lignes + lignes_diagnostic(bilan)
+
+
+# ------------------------------------------------------------------ synthèse (report)
+
+def lignes_detections_synthese(syn: Synthese, couleur: bool = False, details: bool = False) -> List[str]:
+    """Section « anomalies » du rapport : par règle, total exact puis détections gardées, puis incomplets."""
+    if not syn.regles_anomalies:
+        return ["aucune règle de fenêtre ni de séquence dans ce profil"]
+    lignes = []  # type: List[str]
+    for nom in syn.regles_anomalies:
+        total = syn.totaux.get(nom, 0)
+        lignes.append("%s : %d détection(s)" % (nom, total))
+        for d in syn.detections.get(nom, []):
+            lignes.append("  " + ligne_detection(d, syn.cles, syn.fichiers_courts, syn.avec_ms, couleur, details))
+        reste = syn.tronquees(nom)
+        if reste:
+            lignes.append("  … et %d autre(s) (liste complète : analyseur_logs anomalies --rule %s --format csv)"
+                          % (reste, nom))
+    for nom in syn.regles_anomalies:
+        liste = syn.incomplets.get(nom, [])
+        total = syn.totaux_incomplets.get(nom, 0)
+        if total:
+            lignes.append("%s : %d incomplet(s) (délai encore ouvert à la fin des fichiers)" % (nom, total))
+            lignes.extend(["  " + ligne_detection(d, syn.cles, syn.fichiers_courts, syn.avec_ms, couleur, details)
+                           for d in liste])
+            if total > len(liste):
+                lignes.append("  … et %d autre(s)" % (total - len(liste)))
+    return lignes
+
+
+def lignes_bilan_synthese(syn: Synthese) -> List[str]:
+    """Bilan complet du rapport : statistiques puis anomalies (sans doublon des lignes de diagnostic)."""
+    lignes = lignes_bilan_stats(syn.bilan, syn.agregat, syn.periode)
+    if syn.regles_anomalies:
+        anomalies = lignes_bilan_anomalies(syn.bilan, syn.totaux, syn.totaux_incomplets, syn.evictions,
+                                           syn.debordements, syn.then_seuls)
+        diagnostic = set(lignes_diagnostic(syn.bilan))
+        lignes.extend([l for l in anomalies[1:] if l not in diagnostic])   # [0] répète le total des entrées lues
+    return lignes
+
+
+def lignes_rapport(syn: Synthese, couleur: bool = False, details: bool = False) -> List[str]:
+    """Rapport texte : en-tête, bilan, statistiques, anomalies."""
+    entete = "Rapport — profil « %s » — %d fichier(s) : %s" % (
+        _nettoyer(syn.profil), len(syn.bilan.fichiers), ", ".join([_nettoyer(n) for n in syn.fichiers_courts]))
+    lignes = [entete, "", "== Bilan =="]
+    lignes.extend(lignes_bilan_synthese(syn))
+    lignes.extend(["", "== Statistiques =="])
+    lignes.extend(lignes_stats(syn.agregat, syn.params, syn.types))
+    lignes.extend(["", "== Anomalies : %d détection(s) ==" % syn.total_detections()])
+    lignes.extend(lignes_detections_synthese(syn, couleur, details))
+    return lignes
+
+
+def ecrire_csv_synthese(syn: Synthese, sortie: TextIO) -> int:
+    """CSV du rapport : celui de `stats` plus les sections `anomalie_total` (champ = règle, cle = genre,
+    valeur = nombre exact) et `anomalie` (champ = règle, cle = `début;fin;clé;fichier:ligne…`, valeur = genre,
+    au plus `max_detections` par règle)."""
+    n = ecrire_csv_stats(syn.agregat, syn.params, syn.types, sortie)
+    ecrivain = csv.writer(sortie, lineterminator="\n")
+    lignes = []  # type: List[List[Any]]
+    for nom in syn.regles_anomalies:
+        lignes.append(["anomalie_total", _texte_csv(nom), "detections", syn.totaux.get(nom, 0), ""])
+        lignes.append(["anomalie_total", _texte_csv(nom), "incomplets", syn.totaux_incomplets.get(nom, 0), ""])
+        for d in syn.detections.get(nom, []) + syn.incomplets.get(nom, []):
+            localisation = " ".join([_entree_texte(e, syn.fichiers_courts) for e in d.entrees])
+            cle = ";".join([formater_date(horodatage_de(d.debut), syn.avec_ms),
+                            formater_date(horodatage_de(d.fin), syn.avec_ms), _cle_texte(d, syn.cles, syn.avec_ms),
+                            localisation])
+            lignes.append(["anomalie", _texte_csv(nom), _texte_csv(cle), d.genre, ""])
+    ecrivain.writerows(lignes)
+    return n + len(lignes)

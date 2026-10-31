@@ -5,13 +5,15 @@ plusieurs fichiers), `anomalies` (rafales et séquences) et `stats` (comptages, 
 dernière (`report`) viendra avec son module.
 """
 import argparse
+import contextlib
 import datetime
 import itertools
 import json
 import os
 import re
 import sys
-from typing import Any, Callable, Dict, Iterator, List, Optional
+import tempfile
+from typing import Any, Callable, Dict, Iterator, List, Optional, TextIO
 
 from analyseur_logs.anomalies import Detecteur, regles_multi
 from analyseur_logs.config import (ErreurConfig, ErreurValidation, Profil, charger_profil, charger_profil_texte,
@@ -22,10 +24,11 @@ from analyseur_logs.ordre import Analyse, Progression, Reglages
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
-                                   ecrire_csv_detections, ecrire_csv_stats, ligne_condensee, ligne_detection,
-                                   lignes_bilan, lignes_bilan_anomalies, lignes_bilan_stats, lignes_stats,
-                                   noms_fichiers_courts)
+                                   ecrire_csv_detections, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
+                                   ligne_detection, lignes_bilan, lignes_bilan_anomalies, lignes_bilan_stats,
+                                   lignes_rapport, lignes_stats, noms_fichiers_courts)
 from analyseur_logs.stats import DemandeStats
+from analyseur_logs.synthese import construire_synthese
 from analyseur_logs.suites import ErreurTri
 
 CODE_OK = 0
@@ -37,6 +40,7 @@ CODE_INTERROMPU = 130     # Ctrl+C
 SOURCE_RECHERCHE = "recherche"
 SOURCE_ANOMALIES = "anomalies"
 SOURCE_STATS = "stats"
+SOURCE_REPORT = "report"
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]{1,6})?)?)?")
 _TAILLE = re.compile(r"([0-9]+)([KMG]?)", re.IGNORECASE)
 _MULTIPLES = {"": 1, "K": 2 ** 10, "M": 2 ** 20, "G": 2 ** 30}
@@ -195,6 +199,31 @@ def construire_parseur() -> argparse.ArgumentParser:
     stats.add_argument("--max-buckets", type=_entier_min(1), metavar="N", help="cases de la série (défaut 100000)")
     stats.add_argument("--format", choices=("texte", "csv"), default="texte", help="format de sortie")
     stats.set_defaults(fonction=commande_stats)
+    report = sous.add_parser(
+        "report", parents=[_parent()], help="rapport : bilan, statistiques et anomalies en une seule lecture",
+        description="Regroupe le bilan, les statistiques (comme `stats`) et les anomalies (comme `anomalies`) "
+                    "en une seule lecture des fichiers, en texte, en CSV ou en page HTML autonome. Les options "
+                    "de `stats` (--count-by, --summary, --by, --top...) règlent les statistiques ; --rule choisit "
+                    "les règles d'anomalies (fenêtres et séquences). Pas de critère de recherche.")
+    report.add_argument("--format", choices=("texte", "csv"), default="texte", help="format du rapport")
+    report.add_argument("-o", "--output", metavar="FICHIER",
+                        help="écrire le rapport dans ce fichier (remplacé d'un bloc, jamais à moitié écrit) "
+                             "au lieu de la sortie standard")
+    report.add_argument("--rule", action="append", metavar="NOM",
+                        help="règle d'anomalies (fenêtre ou séquence ; répétable ; défaut : toutes)")
+    report.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
+                        help="ne pas lister les « incomplets » de fin de fichiers")
+    report.add_argument("--details", action="store_true", help="toutes les lignes d'une rafale")
+    report.add_argument("--max-detections", type=_entier_min(1), default=1000, metavar="N",
+                        help="détections listées par règle (le total reste exact ; défaut 1000)")
+    report.add_argument("--count-by", metavar="A,B", help="champs (str ou int) dont on compte les valeurs")
+    report.add_argument("--summary", metavar="A,B", help="champs (int, float ou duration) à résumer")
+    report.add_argument("--by", metavar="PAS", help="pas de la série (ex. 15min, 1h, 1d ; défaut 1h) ou « none »")
+    report.add_argument("--top", type=_entier_min(1), metavar="N", help="valeurs affichées par champ (défaut 10)")
+    report.add_argument("--max-keys", type=_entier_min(1), metavar="N",
+                        help="valeurs distinctes gardées par champ avant approximation (défaut 10000)")
+    report.add_argument("--max-buckets", type=_entier_min(1), metavar="N", help="cases de la série (défaut 100000)")
+    report.set_defaults(fonction=commande_report)
     anomalies = sous.add_parser(
         "anomalies", parents=[_parent()], help="repère les rafales et les séquences (A sans B, A suivi de B)",
         description="Applique les règles de fenêtre (kind « window ») et de séquence (kind « sequence ») du "
@@ -353,11 +382,15 @@ def _stats(args: argparse.Namespace) -> int:
     return CODE_OK
 
 
-def _regles_anomalies(profil: Profil, noms: Optional[List[str]]) -> List[str]:
-    """Règles à appliquer : celles demandées par `--rule` (fenêtres et séquences seulement), sinon toutes."""
+def _regles_anomalies(profil: Profil, noms: Optional[List[str]], exiger: bool = True,
+                      source: str = SOURCE_ANOMALIES) -> List[str]:
+    """Règles à appliquer : celles demandées par `--rule` (fenêtres et séquences seulement), sinon toutes.
+    Sans aucune règle de ce genre dans le profil : erreur, ou liste vide si `exiger` est faux (`report`)."""
     multi = regles_multi(profil)
+    if not multi and (exiger or noms):
+        raise _erreur_option("(profil)", "aucune règle de fenêtre ni de séquence dans ce profil", source)
     if not multi:
-        raise _erreur_option("(profil)", "aucune règle de fenêtre ni de séquence dans ce profil", SOURCE_ANOMALIES)
+        return []
     if not noms:
         return list(multi)
     par_nom = {r.name: r for r in profil.rules}
@@ -369,8 +402,85 @@ def _regles_anomalies(profil: Profil, noms: Optional[List[str]]) -> List[str]:
             erreurs.append(ErreurValidation("--rule[%d]" % j, "« %s » est une règle d'entrée : seules les règles "
                                             "de fenêtre et de séquence détectent des anomalies" % nom))
     if erreurs:
-        raise ErreurConfig(SOURCE_ANOMALIES, erreurs)
+        raise ErreurConfig(source, erreurs)
     return list(dict.fromkeys(noms))
+
+
+@contextlib.contextmanager
+def _flux_sortie(chemin: Optional[str]) -> Iterator[TextIO]:
+    """Sortie standard, ou un fichier remplacé d'un bloc : écrit dans un temporaire du même dossier puis
+    `os.replace` (un rapport n'est jamais à moitié écrit ; le temporaire est supprimé en cas d'erreur)."""
+    if chemin is None:
+        yield sys.stdout
+        return
+    dossier = os.path.dirname(os.path.abspath(chemin))
+    descripteur, temporaire = tempfile.mkstemp(prefix=".rapport-", suffix=".tmp", dir=dossier)
+    try:
+        with os.fdopen(descripteur, "w", encoding="utf-8", newline="\n") as f:
+            yield f
+        os.replace(temporaire, chemin)
+    except BaseException:
+        try:
+            os.unlink(temporaire)
+        except OSError:
+            pass
+        raise
+
+
+def commande_report(args: argparse.Namespace) -> int:
+    return executer_analyse(lambda: _report(args))
+
+
+def _report(args: argparse.Namespace) -> int:
+    texte = lire_texte_profil(args.profil)
+    profil = charger_profil_texte(texte, args.profil)
+    regles = _regles_anomalies(profil, args.rule, exiger=False, source=SOURCE_REPORT)
+    depuis = lire_date(args.depuis, "--from", SOURCE_REPORT) if args.depuis is not None else None
+    jusqua = lire_date(args.jusqua, "--to", SOURCE_REPORT) if args.jusqua is not None else None
+    if depuis is not None and jusqua is not None and depuis >= jusqua:
+        raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_REPORT)
+    filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in regles), depuis, jusqua)
+    reglages = Reglages(args.processes, args.memory, args.tmp_dir)
+    try:
+        analyse = Analyse(args.fichiers, texte, args.profil, reglages, progression=_progression(args.quiet),
+                          filtre=filtre, stats=DemandeStats(DemandeRecherche(depuis=depuis, jusqua=jusqua),
+                                                            _parametres_stats(args)))
+    except ErreurConfig as erreur:
+        raise _traduire_chemins(erreur, args) if erreur.source == SOURCE_STATS else erreur
+    with analyse as a:
+        bilan = a.lire()
+        calcul = a.calcul_stats
+        if calcul is None:
+            raise RuntimeError("analyse créée sans statistiques")
+        if sys.stderr.isatty() and not args.quiet:
+            sys.stderr.write("\r\x1b[K")
+        noms = noms_fichiers_courts(a.fichiers)
+        synthese = construire_synthese(
+            a, bilan, a.profil, calcul.params, calcul.types, Detecteur(a.profil, regles) if regles else None, regles,
+            jusqua, args.sans_incomplets, args.max_detections, noms, date_a_millisecondes(a.profil),
+            depuis is not None or jusqua is not None, cles_des_regles(a.profil))
+    with _flux_sortie(args.output) as sortie:
+        if args.format == "csv":
+            ecrire_csv_synthese(synthese, sortie)
+        else:
+            couleur = args.output is None and couleur_active(args.color, sys.stdout, os.environ)
+            for ligne in lignes_rapport(synthese, couleur, args.details):
+                sortie.write(ligne + "\n")
+        sortie.flush()
+    if not args.quiet:
+        for ligne in lignes_rapport_resume(synthese, args.output):
+            print(ligne, file=sys.stderr)
+    return CODE_OK
+
+
+def lignes_rapport_resume(synthese: Any, sortie: Optional[str]) -> List[str]:
+    """Ce qui s'affiche sur la sortie d'erreur une fois le rapport écrit."""
+    lignes = []  # type: List[str]
+    if sortie is not None:
+        lignes.append("rapport écrit dans %s" % sortie)
+    lignes.append("%d détection(s), %d entrée(s) comptée(s), %d fichier(s)"
+                  % (synthese.total_detections(), synthese.agregat.entrees, len(synthese.bilan.fichiers)))
+    return lignes
 
 
 def commande_anomalies(args: argparse.Namespace) -> int:
@@ -457,6 +567,9 @@ def executer_analyse(travail: Callable[[], int]) -> int:
         except (OSError, ValueError):
             pass
         return CODE_OK
+    except OSError as erreur:   # écriture du rapport impossible (dossier, droits, disque plein)
+        print("erreur de fichier : %s" % erreur, file=sys.stderr)
+        return CODE_LECTURE
 
 
 def main(argv: Optional[List[str]] = None) -> int:
