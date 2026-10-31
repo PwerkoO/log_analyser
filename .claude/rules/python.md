@@ -19,3 +19,4 @@ paths:
 - Gros fichiers : ouvrir avec `encoding="utf-8", errors="replace"`, itérer ligne par ligne, ne jamais `read()` ni `readlines()` en entier. Compteurs et fenêtres à taille bornée (`collections.deque(maxlen=…)`, purge par horodatage).
 - Regex : compiler une fois au chargement de la config (`re.compile`), refuser une regex invalide avec le chemin JSON.
 - Tests : `unittest`, déterministes (pas d'heure courante ni d'aléatoire), fixtures dans `tests/fixtures/`.
+- Tests rapides : la suite entière tourne en quelques secondes (vérifier avec `python3 -m unittest discover -s tests -t . --durations 5`, Python 3.12+). Aucune fixture de plus de quelques centaines de Ko dans le dépôt ; les gros volumes (benchmarks de débit) se génèrent hors du dépôt, jamais dans les tests. Un test qui dépasse une seconde doit réduire ses volumes (patcher une constante, petit échantillon).

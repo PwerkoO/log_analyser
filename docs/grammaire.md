@@ -188,3 +188,10 @@ Comportements du chargement qui complètent les §1 à §8.
 - En mode `strict`, l'entrée fautive est comptée dans `entrees` (lue) mais n'est pas produite.
 - Désordre : le parser compte les entrées dont l'horodatage valide est plus ancien que le plus récent déjà vu (diagnostic ; le tri est fait par le module `ordre`).
 - Un fichier illisible lève une erreur de lecture (code de sortie 4) ; le profil seul est en cause pour le code 2.
+
+**Évaluation des matchers (module `matchers`).**
+- Un nœud validé est compilé une fois en fonction `Entree -> bool` (fermetures emboîtées) ; l'arbre n'est jamais interprété par entrée. Un champ absent ou `null` rend la feuille fausse (vraie sous `not`), sauf `exists: false`, vrai dans ce cas. Une chaîne vide n'est pas `null` : `exists` y est vrai.
+- `ignore_case` suit `re.IGNORECASE`, comme l'opérateur `regex` (ni `lower()`, ni `casefold()` : `ß` ne devient pas `ss`) et ne copie pas le texte (hors les derniers caractères pour `ends_with`). Le repli de casse est celui de `re`, caractère par caractère : `ſ` correspond à `s`, `K` (Kelvin) à `k`, `İ` (I majuscule pointé) à `i`.
+- Les enfants d'un `all` / `any` sont évalués **dans l'ordre du profil**, avec court-circuit : mettre en premier le test le moins coûteux ou le plus sélectif (un champ ordinaire avant une regex sur `_raw`).
+- `_raw` est le texte des lignes **gardées** : un motif situé au-delà de `max_entry_lines` ne correspond pas. Sans `(?m)`, `^` et `$` portent sur l'entrée entière.
+- `exists` sur un pseudo-champ (`_raw`, `_line`, `_lineno`) est toujours vrai.

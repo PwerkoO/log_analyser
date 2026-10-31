@@ -9,7 +9,7 @@ Légende : 🔴 prioritaire · 🟡 utile · 🟢 plus tard · `[x]` fait.
 ## Cœur
 - [x] 🔴 `config` : chargement et validation stricte du JSON (erreurs avec chemin). Livré avec `valeurs` et la sous-commande `check`.
 - [x] 🔴 `parser` : lecture en flux, découpage en entrées (`start_line`), multi-lignes. Typage des groupes, non reconnus (`strict` / `liste` / `ignore`), désordre, progression ; ~45 Mo/s mesurés sur un log fictif de 100 Mo.
-- [ ] 🔴 `matchers` : `all` / `any` / `not` et feuilles.
+- [x] 🔴 `matchers` : `all` / `any` / `not` et feuilles. Compilés en fonctions au chargement ; surcoût mesuré de ~60 % sur le parser pour 8 prédicats par entrée (6 min pour 11 Go).
 - [ ] 🔴 `actions` : registre, action « extraire des champs » (v1).
 - [ ] 🔴 Benchmark de débit sur un log fictif de 500 Mo (lignes/s, mémoire) pour viser l'usage réel (22 fichiers ≈ 11 Go) ; si trop lent, étudier un traitement parallèle par fichier (`multiprocessing`, stdlib).
 - [ ] 🔴 `ordre` : plusieurs fichiers (ordre non fiable, chevauchements) et tri global par horodatage des entrées retenues par les règles : suites triées + fusion `heapq.merge`, repli sur fichiers temporaires, avant `windows` et `sequences`. Chaque entrée garde fichier et numéro de ligne.
