@@ -1,0 +1,185 @@
+"""Tests de analyseur_logs.report : valeurs, noms courts, ligne condensée, CSV, couleurs, bilan."""
+import datetime
+import io
+import json
+import os
+import unittest
+from typing import Any, Dict, List
+
+from analyseur_logs.config import valider_profil
+from analyseur_logs.ordre import Bilan
+from analyseur_logs.parser import Statistiques
+from analyseur_logs.recherche import Trouvaille
+from analyseur_logs.moteur import microsecondes
+from analyseur_logs.report import (attenuer, couleur_active, date_a_millisecondes, ecrire_csv, formater_date,
+                                   formater_duree, formater_valeur, lignes_bilan, ligne_condensee,
+                                   noms_fichiers_courts)
+
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
+D = datetime.datetime(2026, 10, 28, 12, 0, 1, 250000)
+
+
+def trouvaille(valeurs: Any, lineno: int = 1234, fichier: int = 0, date: datetime.datetime = D) -> Trouvaille:
+    return Trouvaille(microsecondes(date), fichier, lineno, tuple(valeurs))
+
+
+class FauxFlux(io.StringIO):
+    def __init__(self, terminal: bool) -> None:
+        io.StringIO.__init__(self)
+        self.terminal = terminal
+
+    def isatty(self) -> bool:
+        return self.terminal
+
+
+class TestValeurs(unittest.TestCase):
+    def test_date(self) -> None:
+        self.assertEqual(formater_date(D), "2026-10-28 12:00:01")
+        self.assertEqual(formater_date(D, True), "2026-10-28 12:00:01.250")
+        self.assertEqual(formater_date(datetime.datetime(2026, 1, 2, 3, 4, 5), True), "2026-01-02 03:04:05.000")
+
+    def test_duree(self) -> None:
+        for secondes, attendu in ((0.512, "512ms"), (0.0, "0ms"), (1.5, "1.5s"), (2.0, "2s"), (90.0, "1.5min"),
+                                  (7200.0, "2h"), (0.0005, "0.5ms"), (59.9996, "60s")):
+            self.assertEqual(formater_duree(secondes), attendu, secondes)
+
+    def test_valeur_absente_et_types(self) -> None:
+        self.assertEqual(formater_valeur("int", None), "?")
+        self.assertEqual(formater_valeur("int", 500), "500")
+        self.assertEqual(formater_valeur("float", 0.75), "0.75")
+        self.assertEqual(formater_valeur("str", "web-01"), "web-01")
+        self.assertEqual(formater_valeur("duration", 0.512), "512ms")
+        self.assertEqual(formater_valeur("date", D, True), "2026-10-28 12:00:01.250")
+
+    def test_millisecondes_selon_le_format_du_profil(self) -> None:
+        with open(EXEMPLE, encoding="utf-8") as f:
+            d = json.load(f)   # type: Dict[str, Any]
+        self.assertFalse(date_a_millisecondes(valider_profil(d, "e")))
+        d["date_format"] = "%Y-%m-%d %H:%M:%S.%f"
+        self.assertTrue(date_a_millisecondes(valider_profil(d, "e")))
+
+
+class TestNomsCourts(unittest.TestCase):
+    def test_noms_distincts(self) -> None:
+        self.assertEqual(noms_fichiers_courts(["/p/a/app.log", "/p/a/db.log"]), ["app.log", "db.log"])
+
+    def test_doublon_distingue_par_le_dossier(self) -> None:
+        self.assertEqual(noms_fichiers_courts(["/p/serveurA/app.log", "/p/serveurB/app.log", "/p/db.log"]),
+                         ["serveurA/app.log", "serveurB/app.log", "db.log"])
+
+    def test_doublon_profond(self) -> None:
+        self.assertEqual(noms_fichiers_courts(["/x/a/s/app.log", "/y/a/s/app.log"]),
+                         ["x/a/s/app.log", "y/a/s/app.log"])
+
+    def test_chemin_identique_ne_boucle_pas(self) -> None:
+        self.assertEqual(noms_fichiers_courts(["/a/app.log", "/a/app.log"]), ["a/app.log", "a/app.log"])
+
+    def test_liste_vide_et_windows(self) -> None:
+        self.assertEqual(noms_fichiers_courts([]), [])
+        self.assertEqual(noms_fichiers_courts(["E:\\logs\\a\\app.log", "E:\\logs\\b\\app.log"]),
+                         ["a/app.log", "b/app.log"])
+
+
+class TestLigneCondensee(unittest.TestCase):
+    def test_premiere_ligne_par_defaut(self) -> None:
+        t = trouvaille(["2026-10-28 12:00:01 [ERROR] web-1 REQ id=42"])
+        self.assertEqual(ligne_condensee(t, ("_line",), ("str",), "app.log"),
+                         "2026-10-28 12:00:01  app.log:1234  2026-10-28 12:00:01 [ERROR] web-1 REQ id=42")
+
+    def test_champs_choisis(self) -> None:
+        t = trouvaille(["ERROR", 0.512, None, 500])
+        self.assertEqual(ligne_condensee(t, ("level", "duree", "cpu", "code"), ("str", "duration", "float", "int"),
+                                         "app.log", True),
+                         "2026-10-28 12:00:01.250  app.log:1234  level=ERROR  duree=512ms  cpu=?  code=500")
+
+    def test_caracteres_de_controle_remplaces(self) -> None:
+        t = trouvaille(["a\tb\rc"])
+        self.assertEqual(ligne_condensee(t, ("_line",), ("str",), "f").split("  ", 2)[2], "a b c")
+
+    def test_couleur_seulement_sur_la_localisation(self) -> None:
+        t = trouvaille(["x"])
+        ligne = ligne_condensee(t, ("_line",), ("str",), "f", couleur=True)
+        self.assertTrue(ligne.startswith("\x1b[2m2026-10-28 12:00:01  f:1234\x1b[0m"))
+        self.assertTrue(ligne.endswith("  x"))
+
+
+class TestCsv(unittest.TestCase):
+    def ecrire(self, trouvailles: List[Trouvaille], champs: Any, types: Any) -> str:
+        sortie = io.StringIO()
+        n = ecrire_csv(iter(trouvailles), sortie, ["a.log", "b.log"], champs, types)
+        self.assertEqual(n, len(trouvailles))
+        return sortie.getvalue()
+
+    def test_entete_et_valeurs(self) -> None:
+        texte = self.ecrire([trouvaille(["ERROR", 0.5, None, D], 7, 1)], ("level", "duree", "cpu", "date"),
+                            ("str", "duration", "float", "date"))
+        self.assertEqual(texte.splitlines(), ["date,fichier,ligne,level,duree,cpu,date",
+                                              "2026-10-28 12:00:01,b.log,7,ERROR,0.5,,2026-10-28 12:00:01"])
+
+    def test_virgules_guillemets_et_retour_chariot(self) -> None:
+        texte = self.ecrire([trouvaille(['a,b "c"\rd'])], ("_line",), ("str",))
+        self.assertIn('"a,b ""c""\rd"', texte)
+
+    def test_protection_des_formules(self) -> None:
+        texte = self.ecrire([trouvaille(["=CMD()"]), trouvaille(["-1x"]), trouvaille(["ok"])], ("_line",), ("str",))
+        self.assertEqual([l.split(",")[-1] for l in texte.splitlines()[1:]], ["'=CMD()", "'-1x", "ok"])
+
+    def test_nombre_negatif_non_modifie(self) -> None:
+        texte = self.ecrire([trouvaille([-5])], ("code",), ("int",))
+        self.assertTrue(texte.splitlines()[1].endswith(",-5"))
+
+    def test_sans_resultat_et_sans_entete(self) -> None:
+        self.assertEqual(self.ecrire([], ("_line",), ("str",)), "date,fichier,ligne,_line\n")
+        sortie = io.StringIO()
+        ecrire_csv([], sortie, [], ("_line",), ("str",), entete=False)
+        self.assertEqual(sortie.getvalue(), "")
+
+
+class TestCouleur(unittest.TestCase):
+    def test_option_explicite_l_emporte(self) -> None:
+        self.assertTrue(couleur_active(True, FauxFlux(False), {"NO_COLOR": "1"}))
+        self.assertFalse(couleur_active(False, FauxFlux(True), {}))
+
+    def test_terminal_sans_variables(self) -> None:
+        self.assertTrue(couleur_active(None, FauxFlux(True), {"TERM": "xterm"}))
+
+    def test_pas_de_terminal_no_color_et_dumb(self) -> None:
+        self.assertFalse(couleur_active(None, FauxFlux(False), {}))
+        self.assertFalse(couleur_active(None, FauxFlux(True), {"NO_COLOR": "1"}))
+        self.assertFalse(couleur_active(None, FauxFlux(True), {"TERM": "dumb"}))
+
+    def test_flux_sans_isatty(self) -> None:
+        self.assertFalse(couleur_active(None, object(), {}))   # type: ignore[arg-type]
+
+    def test_attenuer(self) -> None:
+        self.assertEqual(attenuer("x", False), "x")
+        self.assertEqual(attenuer("x", True), "\x1b[2mx\x1b[0m")
+
+
+class TestBilan(unittest.TestCase):
+    def bilan(self, **kw: Any) -> Bilan:
+        total = Statistiques("(2 fichiers)", entrees=40)
+        for nom, valeur in kw.items():
+            setattr(total, nom, valeur)
+        return Bilan(("a", "b"), [], total, [], 0, [], kw.get("complet", True), [])
+
+    def test_bilan_simple(self) -> None:
+        self.assertEqual(lignes_bilan(self.bilan(), 3), ["3 résultat(s) dans 2 fichier(s) — 40 entrée(s) lue(s)"])
+
+    def test_bilan_complet(self) -> None:
+        b = self.bilan(sans_date=3, desordre=2)
+        b.total.non_reconnus["orpheline"] = 1
+        b.avertissements.append("fichier donné plusieurs fois")
+        b.complet = False
+        lignes = lignes_bilan(b, 0, True)
+        self.assertIn("0 résultat(s) (limite atteinte)", lignes[0])
+        self.assertEqual(lignes[1:], [
+            "3 résultat(s) sans date valide, non affiché(s)",
+            "1 élément(s) non reconnu(s) (1 orpheline)",
+            "2 entrée(s) plus ancienne(s) que la précédente (fichier dans le désordre)",
+            "analyse incomplète (annulée)", "fichier donné plusieurs fois"])
+
+
+if __name__ == "__main__":
+    unittest.main()
