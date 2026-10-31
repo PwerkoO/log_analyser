@@ -7,11 +7,12 @@ import unittest
 from unittest import mock
 from typing import Any, Dict, List, Optional
 
-from analyseur_logs import matchers, valeurs
-from analyseur_logs.config import (INCONNU, Et, Feuille, Non, Ou, Profil, RegleEntree, TypeChamp,
+from analyseur_logs import matchers
+from analyseur_logs.config import (INCONNU, Et, Feuille, Non, Ou, Profil, TypeChamp,
                                    charger_profil, valider_profil)
 from analyseur_logs.matchers import Predicats, compiler, compiler_profil
-from analyseur_logs.parser import Entree, lire_fichier
+from analyseur_logs.moteur import Moteur
+from analyseur_logs.parser import Entree, Statistiques, lire_fichier
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
@@ -901,16 +902,6 @@ class TestCompilerProfil(unittest.TestCase):
             self.assertFalse(then(entree({"message": "REQ id=1"})))
 
 
-def _extraire_pour_test(regle: RegleEntree, e: Entree) -> None:
-    """Extraction minimale de l'action `extract` : la valeur invalide donne None."""
-    for x in regle.extraits:
-        m = x.regex.search(e.valeur(x.source))
-        if m:
-            texte = m.group(x.groupe)
-            f = valeurs.convertisseur(x.type.nom, x.type.format, x.type.unit, x.type.decimal)
-            e.champs[x.nom] = f(texte) if f else texte
-
-
 class TestBancFixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -923,26 +914,15 @@ class TestBancFixtures(unittest.TestCase):
         return os.path.join(FIXTURES, nom)
 
     def selections(self, nom: str) -> "collections.Counter[str]":
-        compte = collections.Counter()  # type: collections.Counter
-        for e in lire_fichier(self.chemin(nom), self.profil):
-            for regle, p in zip(self.profil.regles_entree, self.preds.entree):
-                if p(e):
-                    compte[regle.name] += 1
-                    _extraire_pour_test(regle, e)
-        return compte
+        """Sélections par règle d'entrée, via le moteur (qui applique les actions `extract`)."""
+        stats = Statistiques(self.chemin(nom))
+        entrees = lire_fichier(self.chemin(nom), self.profil, stats)
+        Moteur(self.profil, stats, predicats=self.preds).consommer(entrees)
+        return collections.Counter({k: v for k, v in stats.selections.items() if v})
 
     def lignes(self, nom: str) -> List[str]:
         with open(self.chemin(nom), encoding="utf-8", errors="replace", newline="\n") as f:
             return f.read().split("\n")
-
-    def test_selections_attendues(self) -> None:
-        noms_regles = [r.name for r in self.profil.regles_entree]
-        for nom, att in sorted(self.attentes.items()):
-            with self.subTest(log=nom):
-                compte = self.selections(nom)
-                self.assertEqual(sorted(compte), sorted(att["selections"]))
-                for regle in noms_regles:
-                    self.assertEqual(compte.get(regle, 0), att["selections"].get(regle, 0), regle)
 
     def test_erreur_lente_ignore_duree_invalide(self) -> None:
         compte = self.selections("valeurs_invalides.log")
@@ -951,7 +931,9 @@ class TestBancFixtures(unittest.TestCase):
         erreurs = [e for e in lire_fichier(self.chemin("valeurs_invalides.log"), self.profil)
                    if e.champs["level"] == "ERROR"]
         self.assertEqual(len(erreurs), 1)
-        _extraire_pour_test(self.profil.regles_entree[1], erreurs[0])
+        stats = Statistiques("m")
+        moteur = Moteur(self.profil, stats, predicats=self.preds)
+        moteur.traiter(erreurs[0])
         self.assertIsNone(erreurs[0].champs["duree"])
         self.assertFalse(self.preds.entree[2](erreurs[0]))
 

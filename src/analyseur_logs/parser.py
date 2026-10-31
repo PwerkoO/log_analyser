@@ -69,6 +69,10 @@ class Statistiques:
     non_reconnus: Dict[str, int] = field(default_factory=lambda: {r: 0 for r in RAISONS})
     elements: List[NonReconnu] = field(default_factory=list)   # mode `liste` seulement
     invalides: Dict[str, int] = field(default_factory=dict)    # champs de start_line
+                                                            # (le moteur y ajoute ceux d'`extract`)
+    selections: Dict[str, int] = field(default_factory=dict)   # par règle d'entrée (rempli par le moteur)
+    sans_cle: Dict[str, int] = field(default_factory=dict)     # entrées sans clé group_by / correlate
+    evenements: int = 0                                        # événements émis pour fenêtres et séquences
 
 
 @dataclass
