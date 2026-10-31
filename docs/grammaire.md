@@ -63,6 +63,7 @@ Une règle d'entrée a un `match` et une `action` **facultative** : sans `action
 - `source` : champ lu (défaut `_raw`). `regex` : un groupe nommé `v`, ou un seul groupe, sinon erreur au chargement. Pas de correspondance : le champ est absent.
 - `float` avec `decimal` `","` : `0,5` est valide, `1.5` est invalide (la déclaration est stricte).
 - Valeur trouvée mais invalide : le champ vaut `null` et le compteur `invalides[champ]` augmente. L'entrée n'est jamais rejetée à cause d'un champ extrait.
+- Une correspondance écrase la valeur d'une règle précédente (même nom, même type), y compris par `null` si elle est invalide ; sans correspondance, ou si le groupe `v` n'est pas capturé, ou si la source est absente, le champ reste **absent** et l'ancienne valeur est conservée. Les `invalides` d'`extract` s'ajoutent à ceux des groupes de `start_line`.
 - Les champs extraits sont visibles des règles suivantes. Redéfinir un champ de `start_line`, ou extraire un même nom avec deux types, est refusé.
 
 ## 4. Fenêtres de temps
@@ -79,6 +80,7 @@ Une règle d'entrée a un `match` et une `action` **facultative** : sans `action
 - État : une `deque(maxlen=count)` d'horodatages par groupe, purgée des valeurs plus vieilles que `t - within`. Détection quand `len == count` ; la deque est ensuite vidée (pas de recouvrement).
 - Au plus `max_groups` groupes (défaut 10000) ; le groupe inactif le plus ancien est évincé (évictions comptées).
 - Bornes incluses : avec `within` de 60 s, deux entrées à exactement 60 s d'écart restent dans la même fenêtre (purge des valeurs strictement plus vieilles que `t - within`).
+- Une entrée dont un champ de `group_by` est absent ou `null` est exclue de la règle et comptée dans `sans_cle` (comme pour `correlate`, §5).
 - Horodatages qui reculent : tolérés (pas de purge en arrière), comptés dans « désordre ».
 
 ## 5. Séquences
@@ -195,3 +197,9 @@ Comportements du chargement qui complètent les §1 à §8.
 - Les enfants d'un `all` / `any` sont évalués **dans l'ordre du profil**, avec court-circuit : mettre en premier le test le moins coûteux ou le plus sélectif (un champ ordinaire avant une regex sur `_raw`).
 - `_raw` est le texte des lignes **gardées** : un motif situé au-delà de `max_entry_lines` ne correspond pas. Sans `(?m)`, `^` et `$` portent sur l'entrée entière.
 - `exists` sur un pseudo-champ (`_raw`, `_line`, `_lineno`) est toujours vrai.
+
+**Moteur (module `moteur`).**
+- Pour chaque entrée, les règles sont évaluées **dans l'ordre du profil**, règles d'entrée, fenêtres et séquences entrelacées ; **toutes** les règles d'entrée sont évaluées (pas de « première gagnante »). Une règle avec action compte comme sélectionnée dès que son `match` est vrai, même si rien n'est extrait. Les entrées à date ou niveau invalides passent par les règles d'entrée mais n'émettent aucun événement.
+- Les fenêtres et séquences produisent des **événements** `(t, fichier, lineno, regle, role, cle)` ; `t` : microsecondes entières depuis 1970 (datetime naïf, aucun fuseau) ; `fichier` : index du fichier dans l'analyse ; `lineno` : première ligne de l'entrée ; `regle` : index dans `profil.rules` ; `role` : 0 pour une fenêtre, bit 1 = `first` et bit 2 = `then` pour une séquence (3 = les deux, un seul événement) ; `cle` : valeurs de `group_by` / `correlate` (une date devient des microsecondes). `(t, fichier, lineno, regle)` est unique : c'est la clé de tri du futur module `ordre`.
+- Sans `sortie` (aucun consommateur d'événements), les fenêtres et séquences ne sont pas évaluées.
+- Compteurs dans `Statistiques` : `selections` (par règle d'entrée), `sans_cle`, `evenements`, `invalides`. L'annulation rend `Resultat(stats, complet=False)` avec les compteurs partiels ; `ArretStrict` et `ErreurLecture` restent des exceptions (passer `stats=` pour en lire les compteurs partiels). Un `Moteur` sert un seul fichier et un seul thread.

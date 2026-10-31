@@ -32,3 +32,8 @@ Aucun point bloquant.
 
 ## Risques
 - Calcul de `t` (fuseau, 1900, microsecondes) ; unicité de la clé de tri `(t, fichier, lineno, regle)` ; parité `ACTIONS` / `EXECUTEURS` ; `extract` sans construire `raw` inutilement ; entrées à date ou niveau invalides sans événement ; fermeture du fichier à l'annulation ; coût de la boucle par entrée (11 Go).
+
+## Résultats
+- `selections`, `invalides` (via `extract`) et `sans_cle` de `attentes.json` retrouvés sur les 14 logs, sans écart ; 489 tests en 3,8 s.
+- Benchmark (log fictif de 100 Mo, hors dépôt, `extract` sur chaque entrée) : parser seul 47 Mo/s ; moteur sans sortie 17 Mo/s ; avec événements 14 Mo/s (76 753 événements) ; pic mémoire 41 Mo. L'objectif de 25 Mo/s proposé par l'architecte n'est pas atteint sur ce cas défavorable ; pistes au BACKLOG.
+- Relecture (`gardien`) : aucun bloquant ; cadence modulo, cache d'horodatage unique, test sans patch de `Statistiques` corrigés (commit `ac63799`).

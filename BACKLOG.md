@@ -10,7 +10,9 @@ Légende : 🔴 prioritaire · 🟡 utile · 🟢 plus tard · `[x]` fait.
 - [x] 🔴 `config` : chargement et validation stricte du JSON (erreurs avec chemin). Livré avec `valeurs` et la sous-commande `check`.
 - [x] 🔴 `parser` : lecture en flux, découpage en entrées (`start_line`), multi-lignes. Typage des groupes, non reconnus (`strict` / `liste` / `ignore`), désordre, progression ; ~45 Mo/s mesurés sur un log fictif de 100 Mo.
 - [x] 🔴 `matchers` : `all` / `any` / `not` et feuilles. Compilés en fonctions au chargement ; surcoût mesuré de ~60 % sur le parser pour 8 prédicats par entrée (6 min pour 11 Go).
-- [ ] 🔴 `actions` : registre, action « extraire des champs » (v1).
+- [x] 🔴 `actions` : registre, action « extraire des champs » (v1).
+- [x] 🔴 `moteur` : pipeline des règles dans l'ordre du profil, comptage des sélections, événements compacts `(t, fichier, lineno, règle, rôle, clé)` pour fenêtres et séquences ; `analyser_fichier` avec annulation et progression.
+- [ ] 🟡 Performance du pipeline : mesuré sur un log fictif de 100 Mo où chaque entrée déclenche `extract` (cas défavorable) : parser seul 47 Mo/s, moteur 17 Mo/s (≈ 11 min pour 11 Go), avec événements 14 Mo/s (≈ 13 min). Pistes, par gain probable : traitement parallèle par fichier (`multiprocessing`, un `Moteur` par processus), fusion des étapes multi-entrées consécutives (un seul test `pour_multi`), prédicats identiques partagés entre séquences, une seule recherche regex par règle d'extraction.
 - [ ] 🔴 Benchmark de débit sur un log fictif de 500 Mo (lignes/s, mémoire) pour viser l'usage réel (22 fichiers ≈ 11 Go) ; si trop lent, étudier un traitement parallèle par fichier (`multiprocessing`, stdlib).
 - [ ] 🔴 `ordre` : plusieurs fichiers (ordre non fiable, chevauchements) et tri global par horodatage des entrées retenues par les règles : suites triées + fusion `heapq.merge`, repli sur fichiers temporaires, avant `windows` et `sequences`. Chaque entrée garde fichier et numéro de ligne.
 - [ ] 🟡 `windows` : règles par fenêtre de temps (N entrées en T secondes).
