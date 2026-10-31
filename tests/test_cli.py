@@ -670,6 +670,13 @@ class TestReport(unittest.TestCase):
             self.assertIn("== Statistiques ==", contenu)
             self.assertEqual(os.listdir(tmp), ["rapport.txt"])   # aucun temporaire
 
+    def test_droits_d_un_fichier_ordinaire(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sortie, ordinaire = os.path.join(tmp, "rapport.txt"), os.path.join(tmp, "ordinaire.txt")
+            rapport("-o", sortie, "--quiet")
+            open(ordinaire, "w").close()
+            self.assertEqual(os.stat(sortie).st_mode & 0o777, os.stat(ordinaire).st_mode & 0o777)
+
     def test_remplacement_atomique_et_aucun_fichier_apres_une_erreur(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             sortie = os.path.join(tmp, "rapport.txt")

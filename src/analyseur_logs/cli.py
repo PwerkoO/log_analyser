@@ -420,6 +420,9 @@ def _flux_sortie(chemin: Optional[str]) -> Iterator[TextIO]:
     try:
         with os.fdopen(descripteur, "w", encoding="utf-8", newline="\n") as f:
             yield f
+        masque = os.umask(0)
+        os.umask(masque)
+        os.chmod(temporaire, 0o666 & ~masque)   # mkstemp crée en 0600 : droits d'un fichier ordinaire
         os.replace(temporaire, chemin)
     except BaseException:
         try:
