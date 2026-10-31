@@ -128,6 +128,8 @@ Une entrée à la fois à date et niveau invalides compte pour **un seul** élé
 | 2 | Configuration invalide. |
 | 3 | Arrêt en mode `strict`. |
 | 4 | Log illisible (introuvable, dossier, droits, erreur d'entrée-sortie) ; écriture impossible du rapport (`report -o` : dossier introuvable, droits, disque plein) ; fichier temporaire du tri illisible ou abîmé, dossier temporaire inutilisable, disque plein (`ErreurTri`, avec une suggestion `--tmp-dir`). |
+| 70 | Erreur interne inattendue (bug, mémoire épuisée) : message court sur la sortie d'erreur, jamais de trace ; `--debug` (toutes les commandes) affiche le détail technique. |
+| 129, 143 | Arrêt par `SIGHUP` (fermeture du terminal) ou `SIGTERM` (`kill`) : dossier temporaire nettoyé, processus de lecture arrêtés (code 128 + numéro du signal). |
 | 130 | Interruption (Ctrl+C) : analyse annulée, dossier temporaire nettoyé. |
 
 Sortie fermée par le lecteur (`analyseur_logs search … | head`) : code 0, sans trace.

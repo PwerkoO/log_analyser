@@ -39,3 +39,11 @@ Tests : `test_signaux.py` (dans le processus et sous-processus + FIFO), `test_su
 - Réécriture de `parallele` : ordre des résultats, exceptions picklables, fils mort sans message (jamais d'attente infinie), mode `spawn`, 3.9.
 - Purge : ne jamais supprimer un dossier vivant, d'un autre hôte, ni sans le préfixe `analyseur-logs-`.
 - Fils en état D sur partage gelé, `rmtree` bloquant avec second signal ignoré : à documenter.
+
+## Livré
+Six commits sur `auto/arret-propre` : filet d'erreurs internes (code 70, `--debug`), avertissement si le dossier temporaire reste, fichier `pid` et purge des orphelins, `signaux.py`, `parallele` à processus explicites avec délai de grâce, corrections de la relecture du `gardien` (aucun bloquant). 1097 tests, sous Python 3.14 et sous 3.9.24.
+
+## Reste / à vérifier
+- Un fils tué de l'extérieur (OOM) pendant l'envoi d'un très gros résultat peut laisser un message partiel dans la file des résultats : la lecture du parent pourrait alors bloquer (remède : un `Pipe` par fils et `connection.wait`). Après un `terminate()` du parent lui-même, ce cas est écarté.
+- Fils en état D (partage Windows gelé) : ni `terminate()` ni `kill()` n'aboutissent ; l'avertissement « impossible à arrêter » est affiché. À vérifier sur la VM.
+- Lignes d'appel `Analyse(...)` de `cli.py` un peu longues (cosmétique).
