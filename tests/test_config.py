@@ -14,7 +14,8 @@ from unittest import mock
 
 from analyseur_logs import config
 from analyseur_logs.config import (ACTIONS, ErreurConfig, Feuille, Profil, charger_profil,
-                                   charger_profil_texte, lire_texte_profil, valider_profil)
+                                   charger_profil_texte, lire_texte_profil, valider_profil,
+                                   valider_selection)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
@@ -1060,6 +1061,139 @@ class TestFichiersSpeciaux(unittest.TestCase):
                 charger_profil(tmp)
         self.assertEqual(chemins(ctx.exception), ["(fichier)"])
         self.assertIn("dossier", ctx.exception.erreurs[0].message)
+
+
+def profil_recherche(**extra: Any) -> Profil:
+    """Profil valide avec une règle d'entrée, une règle d'extraction, une fenêtre."""
+    d = avec_regles(
+        {"name": "lent", "match": {"field": "message", "contains": "slow"}},
+        {"name": "mesures", "match": {"field": "message", "contains": "duree="}, "action": "extract",
+         "fields": {"duree": {"source": "message", "regex": "duree=(?P<v>\\d+)ms", "type": "duration",
+                              "unit": "ms"}}},
+        {"name": "rafale", "kind": "window", "match": {"field": "level", "equals": "ERROR"},
+         "count": 3, "within": "1min"})
+    d.update(extra)
+    return valider_profil(d, "p.json")
+
+
+def refuse_selection(donnees: Any, profil: Profil = None) -> ErreurConfig:  # type: ignore[assignment]
+    try:
+        valider_selection(profil or profil_recherche(), donnees, "recherche")
+    except ErreurConfig as e:
+        return e
+    raise AssertionError("sélection acceptée à tort : %r" % (donnees,))
+
+
+class TestSearchFields(unittest.TestCase):
+    def test_absent_par_defaut(self) -> None:
+        self.assertEqual(profil_recherche().search_fields, ())
+
+    def test_valide(self) -> None:
+        p = profil_recherche(search={"fields": ["level", "duree", "_line", "_lineno"]})
+        self.assertEqual(p.search_fields, ("level", "duree", "_line", "_lineno"))
+
+    def test_champ_inconnu_avec_suggestion(self) -> None:
+        e = refuse(dict(avec_regles(), search={"fields": ["level", "levl"]}))
+        self.assertEqual(chemins(e), ["search.fields[1]"])
+        self.assertIn("vouliez-vous dire « level »", e.erreurs[0].message)
+
+    def test_raw_refuse(self) -> None:
+        e = refuse(dict(avec_regles(), search={"fields": ["_raw"]}))
+        self.assertEqual(chemins(e), ["search.fields[0]"])
+        self.assertIn("_line", e.erreurs[0].message)
+
+    def test_doublon_et_type(self) -> None:
+        e = refuse(dict(avec_regles(), search={"fields": ["level", "level", 3]}))
+        self.assertEqual(chemins(e), ["search.fields[1]", "search.fields[2]"])
+
+    def test_cle_inconnue_et_forme(self) -> None:
+        self.assertEqual(chemins(refuse(dict(avec_regles(), search={"champs": []}))), ["search.champs"])
+        self.assertEqual(chemins(refuse(dict(avec_regles(), search=[]))), ["search"])
+        self.assertEqual(chemins(refuse(dict(avec_regles(), search={"fields": "level"}))), ["search.fields"])
+
+    def test_champ_extrait_par_une_regle_est_visible(self) -> None:
+        self.assertEqual(profil_recherche(search={"fields": ["duree"]}).search_fields, ("duree",))
+
+
+class TestValiderSelection(unittest.TestCase):
+    def test_vide_accepte(self) -> None:
+        s = valider_selection(profil_recherche(), {})
+        self.assertIsNone(s.match)
+        self.assertEqual((s.regles, s.champs, s.besoin_raw), ((), (), False))
+
+    def test_match_regex_sur_raw(self) -> None:
+        s = valider_selection(profil_recherche(), {"match": {"regex": "time ?out"}})
+        self.assertIsInstance(s.match, Feuille)
+        self.assertTrue(s.besoin_raw)
+
+    def test_match_sur_champ_extrait_apres_toutes_les_regles(self) -> None:
+        s = valider_selection(profil_recherche(), {"match": {"field": "duree", "gte": "500ms"}})
+        self.assertFalse(s.besoin_raw)
+
+    def test_regles_en_ou_sans_doublon(self) -> None:
+        s = valider_selection(profil_recherche(), {"rules": ["lent", "mesures", "lent"]})
+        self.assertEqual([r.name for r in s.regles], ["lent", "mesures"])
+
+    def test_champs_de_la_demande_priment(self) -> None:
+        p = profil_recherche(search={"fields": ["level"]})
+        self.assertEqual(valider_selection(p, {"fields": ["host"]}).champs, ("host",))
+        self.assertEqual(valider_selection(p, {}).champs, ("level",))
+        self.assertEqual(valider_selection(p, {"fields": []}).champs, ())
+
+    def test_regex_invalide(self) -> None:
+        e = refuse_selection({"match": {"regex": "(abc"}})
+        self.assertEqual(chemins(e), ["match.regex"])
+        self.assertIn("regex invalide", e.erreurs[0].message)
+
+    def test_regex_posterieure_a_python_39(self) -> None:
+        for motif in ("(?>a)", "a++", r"a\z"):
+            e = refuse_selection({"match": {"regex": motif}})
+            self.assertEqual(chemins(e), ["match.regex"], motif)
+
+    def test_match_imbrique_avec_chemin(self) -> None:
+        e = refuse_selection({"match": {"all": [{"contains": "x"}, {"field": "duree", "gte": "abc"}]}})
+        self.assertEqual(chemins(e), ["match.all[1].gte"])
+
+    def test_cles_inconnues_et_formes(self) -> None:
+        self.assertEqual(chemins(refuse_selection({"matche": {}})), ["matche"])
+        self.assertEqual(chemins(refuse_selection({"match": {}})), ["match"])
+        self.assertEqual(chemins(refuse_selection({"match": []})), ["match"])
+        self.assertEqual(chemins(refuse_selection({"rules": "lent"})), ["rules"])
+        self.assertEqual(chemins(refuse_selection([])), ["(fichier)"])
+
+    def test_champ_inconnu_dans_match(self) -> None:
+        e = refuse_selection({"match": {"field": "dure", "gte": 1}})
+        self.assertEqual(chemins(e), ["match.field"])
+
+    def test_regle_inconnue_avec_suggestion(self) -> None:
+        e = refuse_selection({"rules": ["lent", "lnt"]})
+        self.assertEqual(chemins(e), ["rules[1]"])
+        self.assertIn("vouliez-vous dire « lent »", e.erreurs[0].message)
+
+    def test_fenetre_refusee_comme_critere(self) -> None:
+        e = refuse_selection({"rules": ["rafale"]})
+        self.assertEqual(chemins(e), ["rules[0]"])
+        self.assertIn("window", e.erreurs[0].message)
+
+    def test_nom_de_regle_pas_un_texte(self) -> None:
+        self.assertEqual(chemins(refuse_selection({"rules": [3]})), ["rules[0]"])
+
+    def test_champs_affiches_invalides(self) -> None:
+        e = refuse_selection({"fields": ["level", "_raw", "nope", "level"]})
+        self.assertEqual(chemins(e), ["fields[1]", "fields[2]", "fields[3]"])
+
+    def test_erreurs_collectees_et_source(self) -> None:
+        e = refuse_selection({"match": {"regex": "("}, "rules": ["zzz"], "fields": ["zzz"]})
+        self.assertEqual(chemins(e), ["match.regex", "rules[0]", "fields[0]"])
+        self.assertEqual(e.source, "recherche")
+        self.assertTrue(e.lignes()[0].startswith("recherche: match.regex"))
+
+    def test_profil_non_modifie(self) -> None:
+        p = profil_recherche()
+        champs = dict(p.champs)
+        valider_selection(p, {"match": {"regex": "x"}, "fields": ["level"]})
+        self.assertEqual(dict(p.champs), champs)
+        self.assertFalse(p.besoin_raw)
 
 
 class TestLireTexteProfil(unittest.TestCase):

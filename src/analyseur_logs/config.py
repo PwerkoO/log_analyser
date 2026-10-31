@@ -44,8 +44,10 @@ CLES_NOEUD = OPERATEURS_LOGIQUES + OPERATEURS_FEUILLE + ("field", "ignore_case")
 
 CLES_RACINE = (
     "version", "name", "start_line", "encoding", "fields", "timestamp_field", "date_format",
-    "level_field", "levels", "unmatched", "unmatched_limit", "max_entry_lines", "rules",
+    "level_field", "levels", "unmatched", "unmatched_limit", "max_entry_lines", "rules", "search",
 )
+CLES_SEARCH = ("fields",)
+CLES_SELECTION = ("match", "rules", "fields")   # critère de recherche venu de la CLI ou de l'interface
 CLES_REGLE = {
     "entry": ("name", "kind", "match", "action"),  # + les clés propres aux actions (ACTIONS)
     "window": ("name", "kind", "match", "count", "within", "group_by", "max_groups"),
@@ -225,6 +227,16 @@ class Profil:
     sequences: Tuple[RegleSequence, ...]
     champs: Mapping[str, ChampConnu]         # registre final ; lecture seule
     besoin_raw: bool                         # `_raw` est lu : le parser doit le construire
+    search_fields: Tuple[str, ...] = ()      # champs affichés par défaut par `search` (clé `search.fields`)
+
+
+@dataclass(frozen=True)
+class Selection:
+    """Critère de recherche validé contre un profil : ET entre `match` et `regles` (OU entre règles)."""
+    match: Optional[Noeud]                   # None : pas de critère de matcher
+    regles: Tuple[RegleEntree, ...]          # vide : pas de critère de règle
+    champs: Tuple[str, ...]                  # champs affichés ; vide : première ligne de l'entrée
+    besoin_raw: bool                         # le matcher lit `_raw` : le parser doit le construire
 
 
 @dataclass(frozen=True)
@@ -313,6 +325,28 @@ def valider_profil(donnees: Any, source: str = "<objet>") -> Profil:
     if validateur.erreurs or profil is None:
         raise ErreurConfig(source, validateur.erreurs, validateur.tronque)
     return profil
+
+
+def valider_selection(profil: Profil, donnees: Any, origine: str = "<recherche>") -> Selection:
+    """Valide un critère de recherche (CLI ou interface) contre `profil` ; lève `ErreurConfig`.
+
+    `donnees` : objet avec les clés facultatives `match` (nœud de matcher, même grammaire que
+    `rules[].match`), `rules` (noms de règles d'entrée, en OU) et `fields` (champs affichés ; à
+    défaut ceux de `profil.search_fields`). Les chemins d'erreur sont ceux de `donnees`.
+    """
+    if not isinstance(donnees, dict):
+        raise _erreur_fichier(origine, "la sélection doit être un objet")
+    validateur = _Validateur(origine)
+    validateur.champs = dict(profil.champs)   # tout est visible : la recherche suit toutes les règles
+    validateur.groupes_connus = True
+    selection = None
+    try:
+        selection = validateur.selection(profil, donnees)
+    except _Arret:
+        pass
+    if validateur.erreurs or selection is None:
+        raise ErreurConfig(origine, validateur.erreurs, validateur.tronque)
+    return selection
 
 
 def _erreur_fichier(source: str, message: str) -> ErreurConfig:
@@ -456,6 +490,7 @@ class _Validateur:
         unmatched_limit = self.entier(d, "unmatched_limit", "", 1000, 1)
         max_entry_lines = self.entier(d, "max_entry_lines", "", 1000, 1)
         regles = self.regles(d, timestamp_field)
+        search_fields = self.search(d)
         if self.erreurs or regles is None or start_line is None:
             return None
         return Profil(
@@ -469,6 +504,7 @@ class _Validateur:
             fenetres=tuple(r for r in regles if isinstance(r, RegleFenetre)),
             sequences=tuple(r for r in regles if isinstance(r, RegleSequence)),
             champs=MappingProxyType(self.champs), besoin_raw=self.besoin_raw,
+            search_fields=search_fields,
         )
 
     def version(self, d: Dict[str, Any]) -> Optional[int]:
@@ -700,6 +736,78 @@ class _Validateur:
                      % (", ".join(MODES_UNMATCHED), _suggestion(v, MODES_UNMATCHED)))
             return None
         return v
+
+    # -- recherche
+
+    def search(self, d: Dict[str, Any]) -> Tuple[str, ...]:
+        """Clé facultative `search` : préréglage des champs affichés par `search`."""
+        if "search" not in d:
+            return ()
+        v = d["search"]
+        if not isinstance(v, dict):
+            self.err("search", "objet attendu")
+            return ()
+        for cle in v:
+            if cle not in CLES_SEARCH:
+                self.err(_cle("search", cle), "clé inconnue" + _suggestion(cle, CLES_SEARCH))
+        if "fields" not in v:
+            return ()
+        return self.champs_affiches(v["fields"], "search.fields") or ()
+
+    def champs_affiches(self, v: Any, chemin: str) -> Optional[Tuple[str, ...]]:
+        """Liste de champs connus à afficher : sans doublon, `_raw` refusé (texte sur plusieurs lignes)."""
+        if not isinstance(v, list):
+            self.err(chemin, "liste de noms de champs attendue")
+            return None
+        avant = len(self.erreurs)
+        vus = set()  # type: set
+        for k, nom in enumerate(v):
+            ck = "%s[%d]" % (chemin, k)
+            if not isinstance(nom, str):
+                self.err(ck, "nom de champ (texte) attendu")
+            elif nom == "_raw":
+                self.err(ck, "« _raw » n'est pas affichable (entrée sur plusieurs lignes) : utiliser « _line »")
+            elif nom in vus:
+                self.err(ck, "« %s » est déjà dans la liste" % nom)
+            elif self.groupes_connus or nom in self.champs:
+                self.verifier_champ(ck, nom)
+            vus.add(nom)
+        return tuple(v) if len(self.erreurs) == avant else None
+
+    def selection(self, profil: Profil, d: Dict[str, Any]) -> Optional[Selection]:
+        for cle in d:
+            if cle not in CLES_SELECTION:
+                self.err(_cle("", cle), "clé inconnue" + _suggestion(cle, CLES_SELECTION))
+        match = self.noeud(d["match"], "match", 0) if d.get("match") is not None else None
+        regles = self.regles_choisies(profil, d.get("rules"))
+        champs = self.champs_affiches(d["fields"], "fields") if d.get("fields") is not None \
+            else profil.search_fields
+        if self.erreurs or champs is None or regles is None:
+            return None
+        return Selection(match, regles, champs, self.besoin_raw)
+
+    def regles_choisies(self, profil: Profil, v: Any) -> Optional[Tuple[RegleEntree, ...]]:
+        if v is None:
+            return ()
+        if not isinstance(v, list):
+            self.err("rules", "liste de noms de règles attendue")
+            return None
+        par_nom = {r.name: r for r in profil.rules}
+        avant = len(self.erreurs)
+        choisies = []  # type: List[RegleEntree]
+        for k, nom in enumerate(v):
+            ck = "rules[%d]" % k
+            regle = par_nom.get(nom) if isinstance(nom, str) else None
+            if not isinstance(nom, str):
+                self.err(ck, "nom de règle (texte) attendu")
+            elif regle is None:
+                self.err(ck, "règle inconnue « %s »%s" % (nom, _suggestion(nom, par_nom)))
+            elif not isinstance(regle, RegleEntree):
+                self.err(ck, "« %s » est une règle « %s » : seules les règles d'entrée (kind « entry ») "
+                         "peuvent servir de critère" % (nom, regle.kind))
+            elif regle not in choisies:
+                choisies.append(regle)
+        return tuple(choisies) if len(self.erreurs) == avant else None
 
     # -- règles
 
