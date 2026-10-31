@@ -64,6 +64,31 @@ class TestMain(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("dossier", err)
 
+    def test_profil_introuvable_message_explicite(self) -> None:
+        code, out, err = lancer(["search", "test", SIMPLE])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("test: (fichier) : profil JSON introuvable", err)
+        self.assertIn("le premier argument de la commande doit être le fichier de profil", err)
+
+    def test_log_donne_a_la_place_du_profil(self) -> None:
+        for commande in ("search", "stats", "anomalies", "report", "check"):
+            argv = [commande, SIMPLE] + ([] if commande == "check" else [MULTI])
+            code, out, err = lancer(argv)
+            self.assertEqual((code, out), (2, ""), commande)
+            self.assertIn("JSON mal formé", err)
+            self.assertIn("ne ressemble pas à un profil JSON", err, commande)
+            self.assertIn("les fichiers de log viennent ensuite", err)
+
+    def test_vrai_json_invalide_sans_indice_de_log(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            profil = os.path.join(tmp, "p.json")
+            with open(profil, "w", encoding="utf-8") as f:
+                f.write('{"version": 1,}')
+            code, _, err = lancer(["check", profil])
+        self.assertEqual(code, 2)
+        self.assertIn("JSON mal formé", err)
+        self.assertNotIn("ne ressemble pas", err)
+
     def test_dossier_sans_trace(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             code, out, err = lancer(["check", tmp])
@@ -92,7 +117,7 @@ class TestMain(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 main([])
         self.assertEqual(ctx.exception.code, 2)
-        self.assertIn("commande", err.getvalue())
+        self.assertIn("COMMANDE", err.getvalue())
 
     def test_sans_chemin(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
@@ -246,6 +271,55 @@ class TestSearch(unittest.TestCase):
         self.assertIn("\x1b[2m", chercher("--limit", "1", "--color")[1])
         self.assertNotIn("\x1b", chercher("--limit", "1")[1])
         self.assertNotIn("\x1b", chercher("--limit", "1", "--color", "--no-color")[1])
+
+    def test_full_affiche_l_entree_complete(self) -> None:
+        code, out, err = chercher("--regex", "ValueError", "--full", "--quiet", fichiers=(MULTI,))
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines(), [
+            "2026-10-28 11:00:01  multilignes.log:2",
+            "  2026-10-28 11:00:01 [ERROR] app-01 exception non gérée",
+            "  Traceback (most recent call last):",
+            '    File "app.py", line 10, in run',
+            '      raise ValueError("duree=999ms")',
+            "  ValueError: échec"])
+
+    def test_full_sans_full_une_seule_ligne(self) -> None:
+        _, out, _ = chercher("--regex", "ValueError", "--quiet", fichiers=(MULTI,))
+        self.assertEqual(len(out.splitlines()), 1)
+
+    def test_full_plusieurs_fichiers_chronologique_et_limit(self) -> None:
+        _, out, _ = chercher("--regex", "ERROR", "--full", "--quiet", fichiers=(MULTI, SIMPLE))
+        entetes = [l for l in out.splitlines() if not l.startswith(" ")]
+        self.assertEqual([e.split()[-1] for e in entetes],
+                         ["simple.log:4", "simple.log:5", "simple.log:6", "simple.log:7", "multilignes.log:2",
+                          "multilignes.log:11"])   # ordre chronologique : simple.log (10:00) avant multilignes.log (11:00)
+        _, limite, _ = chercher("--regex", "ERROR", "--full", "--limit", "2", "--quiet", fichiers=(MULTI, SIMPLE))
+        self.assertEqual(len([l for l in limite.splitlines() if not l.startswith(" ")]), 2)
+
+    def test_full_avec_champs_les_ajoute_a_l_entete(self) -> None:
+        _, out, _ = chercher("--regex", "ValueError", "--full", "--fields", "host,level", "--quiet", fichiers=(MULTI,))
+        self.assertEqual(out.splitlines()[0], "2026-10-28 11:00:01  multilignes.log:2  host=app-01  level=ERROR")
+
+    def test_full_csv_ajoute_une_colonne_entree(self) -> None:
+        _, out, _ = chercher("--regex", "ValueError", "--full", "--format", "csv", "--fields", "level", "--quiet",
+                             fichiers=(MULTI,))
+        self.assertTrue(out.startswith("date,fichier,ligne,level,entree\n"))
+        self.assertIn('"2026-10-28 11:00:01 [ERROR] app-01 exception non gérée\nTraceback (most recent call last):', out)
+        self.assertIn('ValueError: échec"', out)
+
+    def test_full_incompatible_avec_count(self) -> None:
+        code, out, err = chercher("--full", "--count")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("--full : incompatible avec --count", err)
+
+    def test_full_fichier_change_code_4(self) -> None:
+        from analyseur_logs.parser import ErreurLecture
+        with mock.patch("analyseur_logs.relecture.Relecteur.entree",
+                        side_effect=ErreurLecture("x.log", "la ligne 2 n'existe plus : le fichier a changé")):
+            code, out, err = chercher("--full", "--limit", "1")
+        self.assertEqual(code, 4)
+        self.assertIn("le fichier a changé", err)
+        self.assertNotIn("Traceback", err)
 
     def test_erreurs_de_critere_avec_option_et_code_2(self) -> None:
         cas = ((("--regex", "("), "--regex : regex invalide"), (("--from", "28/10"), "--from : date invalide"),
@@ -794,6 +868,152 @@ class TestProgression(unittest.TestCase):
             self.assertIsNone(_progression(False))
 
 
+class TestDossiers(unittest.TestCase):
+    def arbre(self, tmp: str) -> str:
+        racine = os.path.join(tmp, "logs")
+        os.makedirs(os.path.join(racine, "serveurA"))
+        os.makedirs(os.path.join(racine, "serveurB"))
+        for nom, source in (("simple.log", SIMPLE), ("notes.txt", SIMPLE), (os.path.join("serveurA", "app.log"), MULTI),
+                            (os.path.join("serveurB", "app.log"), MULTI)):
+            with open(source, "rb") as f, open(os.path.join(racine, nom), "wb") as g:
+                g.write(f.read())
+        return racine
+
+    def test_dossier_equivaut_aux_fichiers_log(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            racine = self.arbre(tmp)
+            _, par_dossier, _ = lancer(["search", EXEMPLE, racine, "--processes", "1", "--quiet"])
+            _, par_fichier, _ = lancer(["search", EXEMPLE, os.path.join(racine, "simple.log"), "--processes", "1", "--quiet"])
+        self.assertEqual(par_dossier, par_fichier)   # ni notes.txt ni les sous-dossiers
+
+    def test_recursive_et_noms_courts_distincts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            racine = self.arbre(tmp)
+            code, out, err = lancer(["search", EXEMPLE, racine, "--recursive", "--regex", "ValueError", "--processes", "1"])
+        self.assertEqual(code, 0)
+        self.assertIn("serveurA/app.log:2", out)
+        self.assertIn("serveurB/app.log:2", out)
+        self.assertIn("3 fichier(s)", err)
+
+    def test_include(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            racine = self.arbre(tmp)
+            _, out, err = lancer(["stats", EXEMPLE, racine, "--include", "*.txt", "--by", "none", "--processes", "1"])
+        self.assertIn("10 entrée(s) comptée(s)", out)
+        self.assertIn("dans 1 fichier(s)", err)
+
+    def test_dossier_sans_fichier_voulu_code_4(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = lancer(["search", EXEMPLE, tmp, "--processes", "1"])
+        self.assertEqual((code, out), (4, ""))
+        self.assertIn("aucun fichier correspondant à *.log", err)
+        self.assertIn("--include", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_toutes_les_commandes_acceptent_un_dossier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            racine = self.arbre(tmp)
+            for commande in ("search", "stats", "anomalies", "report"):
+                code, _, err = lancer([commande, EXEMPLE, racine, "--processes", "1", "--quiet"])
+                self.assertEqual(code, 0, (commande, err))
+
+    def test_aide_mentionne_les_dossiers(self) -> None:
+        texte = aide("search")
+        self.assertIn("--include MOTIF", texte)
+        self.assertIn("--recursive", texte)
+        self.assertIn("ou dossiers", texte)
+
+
+class TestConfirmation(unittest.TestCase):
+    """Terminal simulé : entrée standard interactive, seuil abaissé à 5 résultats."""
+
+    def lancer(self, argv: List[str], saisie: str, interactif: bool = True, seuil: int = 5) -> Tuple[int, str, str]:
+        from analyseur_logs import interaction
+        with mock.patch.object(interaction, "est_interactif", return_value=interactif), \
+                mock.patch.object(interaction, "SEUIL_RESULTATS", seuil), \
+                mock.patch.object(interaction, "SEUIL_ENTREES_COMPLETES", seuil), \
+                mock.patch.object(interaction, "PREMIERS", 2), \
+                mock.patch.object(sys, "stdin", io.StringIO(saisie)):
+            return lancer(argv)
+
+    def test_annuler_n_affiche_rien(self) -> None:
+        code, out, err = self.lancer(["search", EXEMPLE, SIMPLE, "--processes", "1", "--quiet"], "\n")
+        self.assertEqual((code, out), (0, ""))
+        self.assertIn("10 résultats vont être affichés dans le terminal.", err)
+        self.assertIn("affichage annulé : 10 résultats trouvés", err)
+
+    def test_tout_afficher(self) -> None:
+        code, out, err = self.lancer(["search", EXEMPLE, SIMPLE, "--processes", "1", "--quiet"], "t\n")
+        self.assertEqual((code, len(out.splitlines())), (0, 10))
+
+    def test_seulement_les_premiers(self) -> None:
+        code, out, err = self.lancer(["search", EXEMPLE, SIMPLE, "--processes", "1", "--quiet"], "p\n")
+        self.assertEqual(len(out.splitlines()), 2)   # les plus anciens
+        self.assertIn("simple.log:1", out.splitlines()[0])
+
+    def test_pas_de_question_sous_le_seuil_avec_yes_limit_count_ou_sortie_redirigee(self) -> None:
+        base = ["search", EXEMPLE, SIMPLE, "--processes", "1", "--quiet"]
+        for options, interactif in (([], False), (["--yes"], True), (["-y"], True), (["--limit", "5"], True),
+                                    (["--count"], True), (["--regex", "ERROR"], True)):
+            code, out, err = self.lancer(base + options, "", interactif)
+            self.assertEqual(code, 0, options)
+            self.assertNotIn("vont être affichés", err, options)
+            self.assertTrue(out, options)
+
+    def test_limit_au_dessus_du_seuil_demande_le_nombre_reel(self) -> None:
+        _, _, err = self.lancer(["search", EXEMPLE, SIMPLE, "--processes", "1", "--quiet", "--limit", "8"], "a\n")
+        self.assertIn("8 résultats vont être affichés", err)
+
+    def test_full_a_son_propre_seuil(self) -> None:
+        from analyseur_logs import interaction
+        with mock.patch.object(interaction, "SEUIL_ENTREES_COMPLETES", 3), mock.patch.object(interaction, "est_interactif",
+                                                                                          return_value=True), \
+                mock.patch.object(sys, "stdin", io.StringIO("a\n")):
+            _, out, err = lancer(["search", EXEMPLE, SIMPLE, "--processes", "1", "--quiet", "--regex", "ERROR", "--full"])
+        self.assertEqual(out, "")
+        self.assertIn("4 résultats vont être affichés", err)
+
+    def test_csv_aussi(self) -> None:
+        _, out, err = self.lancer(["search", EXEMPLE, SIMPLE, "--processes", "1", "--quiet", "--format", "csv"], "a\n")
+        self.assertEqual(out, "")
+        self.assertIn("vont être affichés", err)
+
+    def test_anomalies_demande_une_fois_apres_le_seuil(self) -> None:
+        argv = ["anomalies", EXEMPLE, RAFALE, SEQUENCE, "--processes", "1", "--quiet"]
+        _, tout, _ = lancer(argv)
+        total = len(tout.splitlines())
+        code, out, err = self.lancer(argv, "\n", seuil=3)   # arrêter à la question
+        self.assertEqual(len(out.splitlines()), 3)
+        self.assertIn("3 détections déjà affichées", err)
+        self.assertIn("affichage arrêté à votre demande après 3 détections", err)
+        code, out, err = self.lancer(argv, "t\n", seuil=3)
+        self.assertEqual(len(out.splitlines()), total)
+        self.assertEqual(err.count("déjà affichées"), 1)   # une seule question
+        code, out, err = self.lancer(argv + ["--yes"], "", seuil=3)
+        self.assertEqual((len(out.splitlines()), "déjà affichées" in err), (total, False))
+        code, out, err = self.lancer(argv, "", interactif=False, seuil=3)
+        self.assertEqual(len(out.splitlines()), total)
+
+    def test_anomalies_sous_le_seuil_aucune_question(self) -> None:
+        _, _, err = self.lancer(["anomalies", EXEMPLE, SEQUENCE, "--processes", "1", "--quiet"], "", seuil=1000)
+        self.assertNotIn("déjà affichées", err)
+
+    def test_ctrl_c_pendant_la_question_code_130(self) -> None:
+        class Interrompu:
+            def readline(self) -> str:
+                raise KeyboardInterrupt()
+        from analyseur_logs import interaction
+        with mock.patch.object(interaction, "est_interactif", return_value=True), \
+                mock.patch.object(interaction, "SEUIL_RESULTATS", 5), mock.patch.object(sys, "stdin", Interrompu()):
+            code, out, err = lancer(["search", EXEMPLE, SIMPLE, "--processes", "1", "--quiet"])
+        self.assertEqual((code, out), (130, ""))
+        self.assertIn("analyse annulée", err)
+
+    def test_aide_mentionne_yes(self) -> None:
+        self.assertIn("--yes", aide("search"))
+        self.assertIn("--yes", aide("anomalies"))
+
+
 class TestOptions(unittest.TestCase):
     def test_lire_date(self) -> None:
         self.assertEqual(lire_date("2026-10-28", "--from"), lire_date("2026-10-28 00:00:00", "--from"))
@@ -844,6 +1064,128 @@ class TestOptions(unittest.TestCase):
         d = construire_demande(construire_parseur().parse_args(["search", "p.json", "a.log"]))
         self.assertEqual(d, construire_demande(construire_parseur().parse_args(["search", "p.json", "b.log"])))
         self.assertIsNone(d.match)
+
+
+COMMANDES = ("check", "search", "stats", "anomalies", "report")
+
+
+def aide(*args: str, colonnes: str = "100") -> str:
+    sortie = io.StringIO()
+    with mock.patch.dict(os.environ, {"COLUMNS": colonnes}), contextlib.redirect_stdout(sortie):
+        with contextlib.suppress(SystemExit):
+            main(list(args) + ["--help"])
+    return sortie.getvalue()
+
+
+class TestAide(unittest.TestCase):
+    def test_aide_generale_explique_le_principe_et_les_premiers_pas(self) -> None:
+        texte = aide()
+        for attendu in ("utilisation : analyseur-logs [-h] COMMANDE ...", "PROFIL", "COMMANDE", "Premiers pas",
+                        "analyseur-logs COMMANDE --help", "Codes de sortie", "profiles/exemple.json"):
+            self.assertIn(attendu, texte)
+        for commande in COMMANDES:
+            self.assertIn(commande, texte)
+
+    def test_chaque_commande_a_description_exemples_et_arguments(self) -> None:
+        for commande in COMMANDES:
+            texte = aide(commande)
+            self.assertIn("utilisation : analyseur-logs %s" % commande, texte, commande)
+            self.assertIn("Exemple", texte, commande)
+            self.assertIn("analyseur-logs %s profil" % commande, texte, commande)   # un exemple copiable
+            self.assertIn("arguments obligatoires:", texte, commande)
+            self.assertIn("profil", texte)
+            self.assertIn("affiche cette aide et quitte", texte, commande)
+
+    def test_aucun_mot_anglais_de_argparse(self) -> None:
+        for commande in ("",) + COMMANDES:
+            texte = aide(*([commande] if commande else []))
+            for interdit in ("usage:", "positional arguments", "show this help", "options:", "optional arguments"):
+                self.assertNotIn(interdit, texte, commande)
+
+    def test_options_regroupees_par_theme(self) -> None:
+        texte = aide("search")
+        titres = ["arguments obligatoires:", "critère de sélection", "résultat:", "période", "performance:", "affichage:"]
+        positions = [texte.index(t) for t in titres]
+        self.assertEqual(positions, sorted(positions))   # le critère et le résultat avant les réglages
+        self.assertIn("anomalies", aide("anomalies"))
+        self.assertIn("rapport:", aide("report"))
+        self.assertIn("statistiques (facultatif", aide("stats"))
+
+    def test_toutes_les_options_sont_expliquees(self) -> None:
+        for commande in COMMANDES:
+            parseur = construire_parseur()
+            sous = [a for a in parseur._actions if a.dest == "commande"][0].choices[commande]
+            for action in sous._actions:
+                if action.option_strings or action.dest in ("profil", "fichiers"):
+                    self.assertTrue(action.help, (commande, action.option_strings))
+
+    def test_largeur_etroite_sans_erreur(self) -> None:
+        for commande in COMMANDES:
+            self.assertIn("Exemple", aide(commande, colonnes="60"))
+
+    def test_erreurs_courantes_en_francais(self) -> None:
+        cas = ((["zzz"], "choix invalide"), (["search"], "arguments obligatoires manquants : profil, fichier"),
+               (["search", EXEMPLE, SIMPLE, "--nope"], "arguments non reconnus : --nope"),
+               (["search", EXEMPLE, SIMPLE, "--limit"], "une valeur est attendue"),
+               (["search", EXEMPLE, SIMPLE, "--limit", "0"], "entier ≥ 1 attendu"))
+        for argv, attendu in cas:
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                with self.assertRaises(SystemExit) as ctx:
+                    main(argv)
+            self.assertEqual(ctx.exception.code, 2, argv)
+            self.assertIn(attendu, err.getvalue(), argv)
+            self.assertIn("utilisation :", err.getvalue())
+            self.assertIn("erreur :", err.getvalue())
+
+    def erreur(self, *argv: str) -> str:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as ctx:
+                main(list(argv))
+        self.assertEqual(ctx.exception.code, 2, argv)
+        return err.getvalue()
+
+    def test_tiret_en_trop_devant_la_commande(self) -> None:
+        for argv, voulu in (("-search", "search"), ("--stats", "stats"), ("-anomalie", "anomalies")):
+            texte = self.erreur(argv)
+            self.assertIn("n'est pas une option : les commandes s'écrivent sans tiret", texte, argv)
+            self.assertIn("Vouliez-vous écrire « %s » ?" % voulu if argv != "-anomalie" else "Vouliez-vous dire « anomalies » ?",
+                          texte, argv)
+
+    def test_faute_de_frappe_dans_la_commande(self) -> None:
+        texte = self.erreur("serach", "p.json", "a.log")
+        self.assertIn("choix invalide : 'serach'", texte)
+        self.assertIn("Vouliez-vous dire « search » ?", texte)
+        self.assertNotIn("Commandes disponibles", texte)   # la liste n'est pas répétée
+        self.assertNotIn("Vouliez-vous", self.erreur("xyz"))
+
+    def test_commande_manquante_liste_les_commandes(self) -> None:
+        texte = self.erreur()
+        self.assertIn("arguments obligatoires manquants : COMMANDE", texte)
+        self.assertIn("Commandes disponibles : check, search, stats, anomalies, report", texte)
+        self.assertIn("Aide : analyseur-logs -h", texte)
+
+    def test_aide_indiquee_pour_la_sous_commande(self) -> None:
+        self.assertIn("Aide : analyseur-logs search -h", self.erreur("search"))
+
+    def test_faute_de_frappe_dans_une_option(self) -> None:
+        texte = self.erreur("search", EXEMPLE, SIMPLE, "--limite", "3")
+        self.assertIn("arguments non reconnus : --limite (Vouliez-vous dire « --limit » ?)", texte)
+        self.assertIn("analyseur-logs search : erreur", texte)
+        self.assertIn("arguments non reconnus : --zzzzzz", self.erreur("search", EXEMPLE, SIMPLE, "--zzzzzz"))
+
+    def test_traduction_messages(self) -> None:
+        from analyseur_logs.aide import traduire_erreur
+        self.assertEqual(traduire_erreur("message déjà en français"), "message déjà en français")
+        self.assertEqual(traduire_erreur("argument --top: expected one argument"), "argument --top : une valeur est attendue")
+        self.assertEqual(traduire_erreur("argument --format: invalid choice: 'x' (choose from 'texte', 'csv')"),
+                         "argument --format : choix invalide : 'x' (choix possibles : 'texte', 'csv')")
+        self.assertEqual(traduire_erreur("argument --top: invalid int value: 'x'"), "argument --top : valeur invalide : 'x'")
+        self.assertEqual(traduire_erreur("argument --color: not allowed with argument --no-color"),
+                         "argument --color : incompatible avec --no-color")
+        self.assertEqual(traduire_erreur("argument --limit: entier ≥ 1 attendu (reçu « 0 »)"),
+                         "argument --limit: entier ≥ 1 attendu (reçu « 0 »)")   # déjà en français : inchangé
 
 
 class TestModuleExecutable(unittest.TestCase):

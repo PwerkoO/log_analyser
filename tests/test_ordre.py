@@ -12,7 +12,7 @@ from analyseur_logs import moteur, ordre
 from analyseur_logs.config import ErreurConfig, charger_profil_texte, lire_texte_profil
 from analyseur_logs.matchers import compiler_profil
 from analyseur_logs.moteur import analyser_fichier, microsecondes
-from analyseur_logs.ordre import (Analyse, Progression, Reglages, agreger, capacite_tampon,
+from analyseur_logs.ordre import (Analyse, Progression, Reglages, agreger, capacite_tampon, elargir_dossiers,
                                   preparer_fichiers, processus_effectifs, traiter_fichier)
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche
@@ -150,6 +150,71 @@ class TestPreparerFichiers(Base):
     def test_analyse_refuse_fichier_introuvable(self) -> None:
         with self.assertRaises(ErreurLecture):
             self.analyse([self.chemin("absent.log")])
+
+
+class TestElargirDossiers(Base):
+    def arbre(self) -> str:
+        racine = self.chemin("logs")
+        os.mkdir(racine)
+        for nom in ("b.log", "a.log", "C.LOG", "app.log.1", "rapport.html", "notes.txt", ".cache.log"):
+            self.ecrire(os.path.join("logs", nom), ["x\n"])
+        for dossier in ("serveurA", ".cache", "dossier.log", "vide"):   # « dossier.log » : un dossier au nom de log
+            os.mkdir(os.path.join(racine, dossier))
+        self.ecrire(os.path.join("logs", "serveurA", "app.log"), ["x\n"])
+        self.ecrire(os.path.join("logs", ".cache", "cache.log"), ["x\n"])
+        return racine
+
+    def noms(self, chemins: List[str], racine: str) -> List[str]:
+        return [os.path.relpath(c, racine) for c in chemins]
+
+    def test_dossier_les_log_dans_l_ordre_sans_cache_ni_sous_dossier(self) -> None:
+        racine = self.arbre()
+        self.assertEqual(self.noms(elargir_dossiers([racine]), racine), ["C.LOG", "a.log", "b.log"])
+
+    def test_include_repetable_et_sans_casse(self) -> None:
+        racine = self.arbre()
+        self.assertEqual(self.noms(elargir_dossiers([racine], ["*.log*"]), racine), ["C.LOG", "a.log", "app.log.1", "b.log"])
+        self.assertEqual(self.noms(elargir_dossiers([racine], ["A.LOG", "*.txt"]), racine), ["a.log", "notes.txt"])
+
+    def test_recursif_sans_dossiers_caches(self) -> None:
+        racine = self.arbre()
+        self.assertEqual(self.noms(elargir_dossiers([racine], recursif=True), racine),
+                         ["C.LOG", "a.log", "b.log", os.path.join("serveurA", "app.log")])
+
+    def test_fichiers_donnes_tels_quels_et_melange(self) -> None:
+        racine = self.arbre()
+        texte = os.path.join(racine, "notes.txt")
+        resultat = elargir_dossiers([texte, racine], recursif=False)
+        self.assertEqual(resultat[0], texte)   # un fichier explicite n'est pas filtré
+        self.assertEqual(len(resultat), 4)
+        self.assertEqual(elargir_dossiers(["inexistant.log"]), ["inexistant.log"])   # l'erreur vient de preparer_fichiers
+
+    def test_dossier_sans_fichier_voulu(self) -> None:
+        racine = self.arbre()
+        with self.assertRaises(ErreurLecture) as ctx:
+            elargir_dossiers([os.path.join(racine, "vide")])
+        self.assertIn("aucun fichier correspondant à *.log", str(ctx.exception))
+        self.assertIn("--include et --recursive", str(ctx.exception))
+        with self.assertRaises(ErreurLecture) as ctx:
+            elargir_dossiers([racine], ["*.csv"], recursif=True)
+        self.assertNotIn("--recursive", str(ctx.exception))
+
+    def test_dossier_illisible(self) -> None:
+        racine = self.arbre()
+        fermé = os.path.join(racine, "serveurA")
+        os.chmod(fermé, 0)
+        self.addCleanup(os.chmod, fermé, 0o755)
+        if os.access(fermé, os.R_OK):
+            self.skipTest("droits non appliqués (root ou système de fichiers sans droits)")
+        with self.assertRaises(ErreurLecture) as ctx:
+            elargir_dossiers([fermé])
+        self.assertIn("dossier illisible", str(ctx.exception))
+
+    def test_dossier_vide_et_doublons_traites_par_preparer(self) -> None:
+        racine = self.arbre()
+        fichiers, avertissements = preparer_fichiers(elargir_dossiers([racine, os.path.join(racine, "a.log")]))
+        self.assertEqual(len(fichiers), 3)
+        self.assertEqual(len(avertissements), 1)
 
 
 # --------------------------------------------------------------------- agreger

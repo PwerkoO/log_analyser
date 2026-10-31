@@ -18,6 +18,7 @@ Usage (identique pour la CLI et l'interface graphique) :
 Les fichiers sont numérotés par **chemin absolu trié** (le numéro départage deux événements de
 même heure) : le même ensemble de fichiers donne toujours la même analyse.
 """
+import fnmatch
 import os
 from dataclasses import dataclass, field
 from typing import Callable, Iterator, List, Optional, Sequence, Tuple
@@ -87,6 +88,46 @@ class Bilan:
 
 
 # ---------------------------------------------------------------- préparation
+
+MOTIF_PAR_DEFAUT = "*.log"
+
+
+def elargir_dossiers(chemins: Sequence[str], motifs: Optional[Sequence[str]] = None,
+                     recursif: bool = False) -> List[str]:
+    """Remplace chaque dossier par ses fichiers de log ; les fichiers donnés tels quels sont gardés sans filtre.
+
+    Un dossier donne les fichiers dont le nom correspond à un des `motifs` (`*.log` par défaut ; sans tenir compte
+    des majuscules ; jamais les fichiers ni dossiers cachés), dans l'ordre alphabétique ; ses sous-dossiers
+    seulement si `recursif`. `ErreurLecture` si un dossier est illisible ou ne contient aucun fichier voulu.
+    """
+    motifs = [m.lower() for m in (motifs or [MOTIF_PAR_DEFAUT])]
+    resultat = []  # type: List[str]
+    for chemin in chemins:
+        if not os.path.isdir(chemin):
+            resultat.append(chemin)
+            continue
+        trouves = []  # type: List[str]
+        erreurs = []  # type: List[str]
+
+        def signaler(e: OSError) -> None:
+            erreurs.append("%s (%s)" % (e.filename or chemin, e.strerror or e))
+
+        for dossier, sous_dossiers, fichiers in os.walk(chemin, onerror=signaler):
+            sous_dossiers[:] = sorted(d for d in sous_dossiers if not d.startswith(".")) if recursif else []
+            for nom in sorted(fichiers):
+                complet = os.path.join(dossier, nom)
+                if (not nom.startswith(".") and any(fnmatch.fnmatchcase(nom.lower(), m) for m in motifs)
+                        and os.path.isfile(complet)):
+                    trouves.append(complet)
+        if erreurs:
+            raise ErreurLecture(chemin, "dossier illisible : %s" % ", ".join(erreurs))
+        if not trouves:
+            raise ErreurLecture(chemin, "aucun fichier correspondant à %s dans ce dossier%s (voir --include%s)"
+                                % (", ".join(motifs), "" if recursif else " (sous-dossiers non parcourus)",
+                                   "" if recursif else " et --recursive"))
+        resultat.extend(trouves)
+    return resultat
+
 
 def preparer_fichiers(chemins: Sequence[str]) -> Tuple[Tuple[str, ...], List[str]]:
     """(chemins retenus triés, avertissements) ; `ErreurLecture` si des fichiers sont illisibles.

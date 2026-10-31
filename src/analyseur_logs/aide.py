@@ -1,0 +1,280 @@
+"""Textes de l'aide en ligne (`-h`) et parseur d'arguments en français.
+
+Aucun comportement ici : des textes (description, exemples, notes de chaque commande) et un parseur
+`argparse` dont les en-têtes (« utilisation », « arguments obligatoires »...) et les messages d'erreur
+courants sont en français. Les exemples utilisent `analyseur-logs` : `./analyseur-logs` ou
+`python3 -m analyseur_logs` selon la façon de lancer l'outil.
+"""
+import argparse
+import difflib
+import re
+import sys
+from typing import Any, Dict, List, Optional, Sequence
+
+PROG = "analyseur-logs"
+
+DESCRIPTION_GENERALE = """\
+Analyse de gros fichiers .log (plusieurs Go, plusieurs fichiers à la fois) à partir d'un profil JSON.
+
+Principe
+  Le PROFIL est un fichier .json qui décrit le format de vos logs : comment reconnaître le début d'une
+  entrée, quels champs en extraire, quelles règles appliquer. L'outil ne connaît aucun format en dur :
+  pour un autre logiciel, on change de profil (exemple commenté : profiles/exemple.json).
+  Une COMMANDE dit ce qu'on veut faire : chercher, compter, repérer des anomalies, faire un rapport.
+  Les FICHIERS sont lus en flux, avec une mémoire bornée ; plusieurs fichiers sont fusionnés et triés par date.
+
+Toutes les commandes s'écrivent :   analyseur-logs COMMANDE PROFIL FICHIER [FICHIER ...] [options]"""
+
+EPILOGUE_GENERAL = """\
+Premiers pas
+  1. Vérifier le profil :              analyseur-logs check profil.json
+  2. Chercher des erreurs :            analyseur-logs search profil.json app-*.log --regex ERROR --limit 20
+  3. Voir la répartition :             analyseur-logs stats profil.json app-*.log --count-by level,host
+  4. Repérer rafales et manques :      analyseur-logs anomalies profil.json app-*.log
+  5. Tout dans une page :              analyseur-logs report profil.json app-*.log --format html -o rapport.html
+
+Le détail d'une commande, ses options et d'autres exemples :   analyseur-logs COMMANDE --help
+
+À savoir
+  - Les résultats vont sur la sortie standard (redirigez avec > fichier, ou | less) ; le bilan et la
+    progression vont sur la sortie d'erreur (--quiet pour les masquer).
+  - Dates : AAAA-MM-JJ ou « AAAA-MM-JJ HH:MM[:SS] », heure du log, sans fuseau horaire.
+  - Codes de sortie : 0 succès ; 1 détections (anomalies --fail-on-detection) ; 2 profil ou option invalide ;
+    3 arrêt en mode strict (ligne non reconnue) ; 4 fichier illisible ou disque ; 130 Ctrl+C.
+  - Rien à installer : ./analyseur-logs depuis le dossier du projet, ou PYTHONPATH=src python3 -m analyseur_logs."""
+
+AIDE_COMMANDES = {
+    "check": "vérifie qu'un profil JSON est valide, avant de s'en servir",
+    "search": "cherche des entrées (regex, règle du profil...) et les affiche, triées par date",
+    "stats": "compte les valeurs d'un champ, résume des durées ou des nombres, série par heure",
+    "anomalies": "repère les rafales d'erreurs et les requêtes sans réponse (règles du profil)",
+    "report": "rapport complet (bilan, statistiques, anomalies) en texte, CSV ou page HTML",
+}
+
+# ------------------------------------------------------------------------ check
+
+DESCRIPTION_CHECK = """\
+Lit et valide un profil JSON sans toucher à aucun log. Toutes les erreurs sont listées avec leur
+chemin dans le fichier (par exemple rules[2].match.all[0].regex), pour les corriger d'un coup."""
+
+EPILOGUE_CHECK = """\
+Exemple
+  analyseur-logs check profil.json
+
+Code de sortie : 0 si le profil est valide, 2 sinon (les erreurs sont écrites sur la sortie d'erreur)."""
+
+# ----------------------------------------------------------------------- search
+
+DESCRIPTION_SEARCH = """\
+Cherche des entrées dans un ou plusieurs fichiers et les affiche, une par ligne, triées par date sur
+l'ensemble des fichiers. Une entrée est une ligne qui commence par une date, plus ses lignes de suite
+(pile d'appels...).
+
+Ce qu'on cherche : un critère, facultatif ; --regex, --rule et --match se combinent en ET. Sans critère,
+toutes les entrées sont affichées.
+Ce qu'on voit : la date, fichier:ligne, puis la première ligne de l'entrée, ou les champs de --fields,
+ou l'entrée entière avec --full."""
+
+EPILOGUE_SEARCH = """\
+Exemples
+  Les erreurs du 28 octobre, sur tous les fichiers, dans l'ordre du temps :
+    analyseur-logs search profil.json app-*.log --regex ERROR --from 2026-10-28 --to 2026-10-29
+  Les entrées retenues par une règle du profil, avec quelques champs seulement :
+    analyseur-logs search profil.json app-*.log --rule erreur-lente --fields host,duree
+  La pile d'appels complète des 5 premières exceptions :
+    analyseur-logs search profil.json app-*.log --regex Exception --limit 5 --full
+  « timeout » (majuscules ou non) dans le champ message, pour un tableur :
+    analyseur-logs search profil.json app-*.log --regex timeout -i --in message --format csv > resultats.csv
+  Seulement le nombre de résultats :
+    analyseur-logs search profil.json app-*.log --regex ERROR --count
+  Tous les *.log d'un dossier (puis de ses sous-dossiers) :
+    analyseur-logs search profil.json logs/ --regex ERROR
+    analyseur-logs search profil.json logs/ --recursive --include "*.log*" --regex ERROR
+
+À savoir
+  - Un DOSSIER à la place des fichiers donne ses fichiers *.log (pas les cachés, pas les sous-dossiers sauf
+    --recursive) ; --include change le motif, par exemple "*.log*" pour les logs tournants (app.log.1...).
+  - Plusieurs --rule : l'une OU l'autre. Le tout combiné avec --regex et --match : ET.
+  - --limit N s'arrête aux N plus anciens et évite de trier tout le reste sur disque ; avec --full, mettez-en un.
+  - Une entrée dont la date est illisible ne peut pas être placée dans le temps : elle n'est pas affichée,
+    mais le bilan (sortie d'erreur) en donne le nombre.
+  - Dans un terminal, si plus de 1000 résultats (100 avec --full) vont être affichés, l'outil demande avant :
+    tout afficher, seulement les 100 premiers, ou annuler (défaut). --yes évite la question ; elle n'est jamais
+    posée si la sortie est redirigée (> fichier, | less).
+  - Rien trouvé n'est pas une erreur : code de sortie 0."""
+
+# ------------------------------------------------------------------------ stats
+
+DESCRIPTION_STATS = """\
+Compte et résume, sur l'ensemble des fichiers, en une seule lecture (sans tri, sans fichier temporaire) :
+  --count-by   combien de fois chaque valeur d'un champ (les N plus fréquentes) : niveaux, hôtes, codes...
+  --summary    min, max, moyenne et percentiles p50, p90, p95, p99 d'un champ numérique ou d'une durée
+  --by         nombre d'entrées par tranche de temps (1 heure par défaut)
+Les champs sont ceux du profil : groupes du début de ligne et champs extraits par ses règles. Sans option
+de champ, seuls le total et la série sont affichés ; le profil peut fixer des valeurs par défaut (clé « stats »)."""
+
+EPILOGUE_STATS = """\
+Exemples
+  Répartition par niveau et par hôte :
+    analyseur-logs stats profil.json app-*.log --count-by level,host
+  Durées des requêtes (champ extrait « duree »), une série par quart d'heure :
+    analyseur-logs stats profil.json app-*.log --summary duree --by 15min
+  Seulement les erreurs de la matinée, 3 hôtes les plus touchés, sans série :
+    analyseur-logs stats profil.json app-*.log --regex ERROR --from 2026-10-28 --to "2026-10-28 12:00" \\
+        --count-by host --top 3 --by none
+  Pour un tableur :
+    analyseur-logs stats profil.json app-*.log --count-by level --summary duree --format csv > stats.csv
+
+À savoir
+  - --count-by accepte les champs texte et entiers ; --summary les entiers, flottants et durées.
+  - Percentiles : exacts à 1 % près, affichés avec « ≈ ». Min, max et moyenne sont exacts.
+  - Un champ qui a plus de --max-keys valeurs différentes (identifiants...) passe en comptage approché,
+    signalé « ≈ n (± e) » : les valeurs vraiment fréquentes restent présentes.
+  - « sans valeur » : entrées où le champ est absent ou invalide ; elles ne faussent pas les résumés.
+  - Les options de la ligne de commande l'emportent sur la clé « stats » du profil."""
+
+# -------------------------------------------------------------------- anomalies
+
+DESCRIPTION_ANOMALIES = """\
+Applique les règles de détection du profil (celles de type « window » et « sequence ») sur l'ensemble des
+fichiers, triés par date :
+  rafale     N entrées du même groupe en un temps donné (exemple : 5 erreurs du même hôte en 1 minute)
+  manque     un événement A sans l'événement B attendu dans le délai (exemple : requête sans réponse en 30 s)
+  suivi      A suivi de B dans le délai (exemple : une erreur suivie d'un redémarrage)
+Les détections sont écrites dans l'ordre où elles sont constatées."""
+
+EPILOGUE_ANOMALIES = """\
+Exemples
+  Toutes les règles du profil :
+    analyseur-logs anomalies profil.json app-*.log
+  Une seule règle, toutes les lignes de chaque rafale :
+    analyseur-logs anomalies profil.json app-*.log --rule rafale-erreurs --details
+  Nombre de détections par règle :
+    analyseur-logs anomalies profil.json app-*.log --count
+  Dans un script (échoue s'il y a au moins une détection) :
+    analyseur-logs anomalies profil.json app-*.log --fail-on-detection --quiet || echo "anomalies !"
+
+À savoir
+  - « incomplet » : un A dont le délai est encore ouvert à la fin des fichiers (on ne sait pas si B viendrait).
+    Affiché à part ; ne compte pas pour --fail-on-detection.
+  - Avec --to, un délai qui dépasse la période est « incomplet », pas un manque.
+  - Dans un terminal, après 1000 détections affichées, l'outil demande une fois s'il faut continuer (défaut :
+    arrêter) ; --yes évite la question, et elle n'est jamais posée si la sortie est redirigée.
+  - Les règles se définissent dans le profil (clé « rules », kind « window » ou « sequence »)."""
+
+# ----------------------------------------------------------------------- report
+
+DESCRIPTION_REPORT = """\
+Produit un rapport complet en une seule lecture des fichiers : le bilan de lecture, les statistiques (comme
+« stats ») et les anomalies (comme « anomalies »). Trois formats :
+  texte   pour le terminal (défaut)
+  csv     pour un tableur (statistiques, plus une ligne par détection)
+  html    une page unique, autonome (sans script ni ressource externe), à ouvrir dans un navigateur"""
+
+EPILOGUE_REPORT = """\
+Exemples
+  Page HTML complète :
+    analyseur-logs report profil.json app-*.log --format html -o rapport.html
+  Avec des statistiques choisies, sur une période :
+    analyseur-logs report profil.json app-*.log --count-by level,host --summary duree \\
+        --from 2026-10-28 --to 2026-10-29 --format html -o rapport-28.html
+  Seulement certaines règles d'anomalies, texte dans le terminal :
+    analyseur-logs report profil.json app-*.log --rule rafale-erreurs --rule requete-sans-reponse
+
+À savoir
+  - -o écrit le fichier d'un bloc : jamais de rapport à moitié écrit, et l'ancien reste intact en cas d'erreur.
+  - Les options de « stats » (--count-by, --summary, --by, --top...) règlent les statistiques ; --rule choisit
+    les règles d'anomalies. Pas de critère de recherche (--regex) : pour cela, utilisez « search » ou « stats ».
+  - Au plus --max-detections détections sont listées par règle ; le total reste exact. La liste complète :
+    analyseur-logs anomalies profil.json app-*.log --rule NOM --format csv"""
+
+# ---------------------------------------------------------------------- erreurs
+
+_TRADUCTIONS = (
+    (re.compile(r"the following arguments are required: (.*)"), r"arguments obligatoires manquants : \1"),
+    (re.compile(r"unrecognized arguments: (.*)"), r"arguments non reconnus : \1"),
+    (re.compile(r"invalid choice: (.*?) \(choose from (.*)\)"), r"choix invalide : \1 (choix possibles : \2)"),
+    (re.compile(r"expected one argument"), r"une valeur est attendue"),
+    (re.compile(r"invalid (.*?) value: (.*)"), r"valeur invalide : \2"),
+    (re.compile(r"not allowed with argument (.*)"), r"incompatible avec \1"),
+    (re.compile(r"ambiguous option: (.*?) could match (.*)"), r"option ambiguë : \1 pourrait être \2"),
+)
+_ARGUMENT = re.compile(r"argument (.*?): (.*)", re.DOTALL)
+
+
+_CHOIX = re.compile(r"invalid choice: '(.*?)' \(choose from (.*)\)")
+
+
+def suggestion(mot: str, candidats: Sequence[str]) -> str:
+    """« Vouliez-vous dire « x » ? » pour un mot proche d'un candidat, sinon rien."""
+    sans_tiret = {c.lstrip("-"): c for c in candidats}   # « -search » ou « --limite » : on compare sans les tirets
+    proches = difflib.get_close_matches(mot.lstrip("-"), list(sans_tiret), n=1, cutoff=0.6)
+    return " Vouliez-vous dire « %s » ?" % sans_tiret[proches[0]] if proches else ""
+
+
+def traduire_erreur(message: str) -> str:
+    """Messages courants d'`argparse` en français ; les autres (déjà écrits en français) sont inchangés.
+    Une faute de frappe dans un choix (nom de commande) reçoit une suggestion."""
+    prefixe, reste = "", message
+    trouve = _ARGUMENT.fullmatch(message)
+    if trouve is not None:
+        prefixe, reste = "argument %s : " % trouve.group(1), trouve.group(2)
+    for motif, remplacement in _TRADUCTIONS:
+        if motif.fullmatch(reste):
+            traduit = prefixe + motif.sub(remplacement, reste)
+            choix = _CHOIX.fullmatch(reste)
+            if choix is not None:
+                candidats = [c.strip().strip("'") for c in choix.group(2).split(",")]
+                traduit += suggestion(choix.group(1), candidats)
+            return traduit
+    return message
+
+
+class FormateurAide(argparse.RawDescriptionHelpFormatter):
+    """Conserve les retours à la ligne des descriptions et exemples ; « utilisation » au lieu de « usage »."""
+
+    def add_usage(self, usage: Optional[str], actions: Sequence[Any], groups: Any, prefix: Optional[str] = None) -> None:
+        super().add_usage(usage, actions, groups, "utilisation : " if prefix is None else prefix)
+
+
+class ParseurFr(argparse.ArgumentParser):
+    """`ArgumentParser` dont l'aide et les erreurs courantes sont en français."""
+
+    def __init__(self, *args: Any, **kw: Any) -> None:
+        kw["add_help"] = False
+        kw.setdefault("formatter_class", FormateurAide)
+        super().__init__(*args, **kw)
+        self._positionals.title = "arguments obligatoires"
+        self._optionals.title = "aide"
+        self.add_argument("-h", "--help", action="help", default=argparse.SUPPRESS,
+                          help="affiche cette aide et quitte")
+
+    def commandes(self) -> List[str]:
+        """Noms des sous-commandes de ce parseur (vide pour une sous-commande)."""
+        for action in self._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                return list(action.choices)
+        return []
+
+    def sous_parseur(self, nom: str) -> "ParseurFr":
+        for action in self._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                return action.choices[nom]  # type: ignore[no-any-return]
+        raise KeyError(nom)
+
+    def error(self, message: str) -> Any:   # type: ignore[override]
+        self.print_usage(sys.stderr)
+        texte = "%s : erreur : %s\n" % (self.prog, traduire_erreur(message))
+        commandes = self.commandes()
+        if commandes and "COMMANDE" in message and "invalid choice" not in message:
+            texte += "Commandes disponibles : %s\n" % ", ".join(commandes)
+        self.exit(2, texte + "Aide : %s -h\n" % self.prog)
+
+
+DESCRIPTIONS = {
+    "check": (DESCRIPTION_CHECK, EPILOGUE_CHECK),
+    "search": (DESCRIPTION_SEARCH, EPILOGUE_SEARCH),
+    "stats": (DESCRIPTION_STATS, EPILOGUE_STATS),
+    "anomalies": (DESCRIPTION_ANOMALIES, EPILOGUE_ANOMALIES),
+    "report": (DESCRIPTION_REPORT, EPILOGUE_REPORT),
+}  # type: Dict[str, Any]

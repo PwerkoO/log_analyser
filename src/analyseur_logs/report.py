@@ -6,7 +6,7 @@ viennent du profil, les couleurs ne dépendent d'aucune valeur du log.
 """
 import csv
 import datetime
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, TextIO, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, TextIO, Tuple
 
 from analyseur_logs.config import ParamStats, Profil, RegleFenetre, RegleSequence
 from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
@@ -125,13 +125,29 @@ def ligne_condensee(t: Trouvaille, champs: Sequence[str], types: Sequence[str], 
                     avec_ms: bool = False, couleur: bool = False) -> str:
     """`date  fichier:ligne  valeurs`. La première ligne de l'entrée s'affiche telle quelle ;
     les champs choisis s'affichent `nom=valeur`."""
-    debut = "%s  %s:%d" % (formater_date(t.horodatage, avec_ms), fichier_court, t.lineno)
+    debut = "%s  %s:%d" % (formater_date(t.horodatage, avec_ms), _nettoyer(fichier_court), t.lineno)
     if tuple(champs) == (CHAMP_PAR_DEFAUT,):
         reste = _nettoyer(formater_valeur("str", t.valeurs[0]))
     else:
         reste = "  ".join(["%s=%s" % (nom, _nettoyer(formater_valeur(type_, v, avec_ms)))
                            for nom, type_, v in zip(champs, types, t.valeurs)])
     return "%s  %s" % (attenuer(debut, couleur), reste)
+
+
+def lignes_entree_complete(t: Trouvaille, champs: Sequence[str], types: Sequence[str], fichier_court: str,
+                           lignes: Sequence[str], tronquee: bool, avec_ms: bool = False, couleur: bool = False,
+                           maximum: int = 0) -> List[str]:
+    """`search --full` : `date  fichier:ligne` (plus les champs demandés), puis l'entrée complète indentée.
+    Les tabulations deviennent quatre espaces (piles d'appels) ; tout autre caractère de contrôle est remplacé."""
+    entete = "%s  %s:%d" % (formater_date(t.horodatage, avec_ms), _nettoyer(fichier_court), t.lineno)
+    if tuple(champs) != (CHAMP_PAR_DEFAUT,):   # la première ligne figure déjà dans l'entrée complète
+        entete += "  " + "  ".join(["%s=%s" % (nom, _nettoyer(formater_valeur(type_, v, avec_ms)))
+                                    for nom, type_, v in zip(champs, types, t.valeurs)])
+    sortie = [attenuer(entete, couleur)]
+    sortie.extend(["  " + _nettoyer(ligne.replace("\t", "    ")) for ligne in lignes])
+    if tronquee:
+        sortie.append("  … (entrée tronquée à %d lignes)" % maximum)
+    return sortie
 
 
 def _cellule(type_: str, valeur: Any, avec_ms: bool) -> Any:
@@ -148,20 +164,22 @@ def _cellule(type_: str, valeur: Any, avec_ms: bool) -> Any:
 
 def ecrire_csv(trouvailles: Sequence[Trouvaille], sortie: TextIO, fichiers_courts: Sequence[str],
                champs: Sequence[str], types: Sequence[str], avec_ms: bool = False,
-               entete: bool = True) -> int:
+               entete: bool = True, entree: Optional[Callable[[Trouvaille], str]] = None) -> int:
     """Écrit les résultats en CSV (`date,fichier,ligne,<champs>`) ; rend le nombre de lignes écrites.
 
     `trouvailles` peut être n'importe quel itérable (flux paresseux). Les durées sont en secondes,
     un champ absent est une cellule vide, et un texte qui commencerait par `=`, `+`, `-` ou `@` est
-    précédé d'une apostrophe (protection contre les formules des tableurs).
+    précédé d'une apostrophe (protection contre les formules des tableurs). `entree` (`search --full`) ajoute
+    une colonne `entree` : l'entrée complète, lignes séparées par un saut de ligne.
     """
     ecrivain = csv.writer(sortie, lineterminator="\n")
     if entete:
-        ecrivain.writerow(["date", "fichier", "ligne"] + list(champs))
+        ecrivain.writerow(["date", "fichier", "ligne"] + list(champs) + (["entree"] if entree is not None else []))
     n = 0
     for t in trouvailles:
         ecrivain.writerow([formater_date(t.horodatage, avec_ms), fichiers_courts[t.fichier], t.lineno]
-                          + [_cellule(type_, v, avec_ms) for type_, v in zip(types, t.valeurs)])
+                          + [_cellule(type_, v, avec_ms) for type_, v in zip(types, t.valeurs)]
+                          + ([_texte_csv(entree(t))] if entree is not None else []))
         n += 1
     return n
 

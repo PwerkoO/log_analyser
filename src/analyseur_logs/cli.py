@@ -17,17 +17,21 @@ import tempfile
 from typing import Any, Callable, Dict, Iterator, List, Optional, TextIO
 
 from analyseur_logs.anomalies import Detecteur, regles_multi
+from analyseur_logs.aide import (AIDE_COMMANDES, DESCRIPTION_GENERALE, DESCRIPTIONS, EPILOGUE_GENERAL, PROG,
+                                 ParseurFr, suggestion)
 from analyseur_logs.config import (ErreurConfig, ErreurValidation, Profil, charger_profil, charger_profil_texte,
                                    lire_texte_profil)
-from analyseur_logs.detection import INCOMPLET
+from analyseur_logs.detection import INCOMPLET, Detection
 from analyseur_logs.moteur import FiltreMulti, microsecondes
-from analyseur_logs.ordre import Analyse, Progression, Reglages
+from analyseur_logs import interaction
+from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossiers
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
+from analyseur_logs.relecture import Relecteur
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
                                    ecrire_csv_detections, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
                                    ligne_detection, lignes_bilan, lignes_bilan_anomalies, lignes_bilan_stats,
-                                   lignes_rapport, lignes_stats, noms_fichiers_courts)
+                                   lignes_entree_complete, lignes_rapport, lignes_stats, noms_fichiers_courts)
 from analyseur_logs.rendu_html import page_html
 from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import construire_synthese
@@ -140,110 +144,152 @@ def _traduire_chemins(erreur: ErreurConfig, args: argparse.Namespace) -> ErreurC
 def _critere() -> argparse.ArgumentParser:
     """Options de critère communes à `search` et `stats`."""
     critere = argparse.ArgumentParser(add_help=False)
-    critere.add_argument("--regex", metavar="MOTIF", help="regex cherchée dans toute l'entrée (ou dans --in)")
-    critere.add_argument("-i", dest="ignorer_casse", action="store_true", help="--regex sans tenir compte de la casse")
-    critere.add_argument("--in", dest="dans", metavar="CHAMP", help="champ visé par --regex (défaut : toute l'entrée)")
-    critere.add_argument("--rule", action="append", metavar="NOM",
-                         help="règle d'entrée du profil (répétable : l'une OU l'autre)")
-    critere.add_argument("--match", metavar="JSON", help="nœud de matcher complet, même grammaire que rules[].match")
+    g = critere.add_argument_group("critère de sélection (facultatif ; les critères se combinent en ET)")
+    g.add_argument("--regex", metavar="MOTIF",
+                   help="expression régulière Python, cherchée dans tout le texte de l'entrée (lignes de suite "
+                        "comprises), ou dans un seul champ avec --in")
+    g.add_argument("-i", dest="ignorer_casse", action="store_true", help="--regex sans tenir compte des majuscules")
+    g.add_argument("--in", dest="dans", metavar="CHAMP",
+                   help="limite --regex à ce champ du profil (exemple : message, host)")
+    g.add_argument("--rule", action="append", metavar="NOM",
+                   help="garde les entrées retenues par cette règle du profil (clé « rules ») ; répétable : "
+                        "l'une OU l'autre")
+    g.add_argument("--match", metavar="JSON",
+                   help="condition en JSON, même syntaxe que « match » dans le profil ; exemple : "
+                        "'{\"field\": \"code\", \"gte\": 500}'")
     return critere
 
 
 def _parent() -> argparse.ArgumentParser:
-    """Options communes aux sous-commandes qui analysent des fichiers."""
+    """Arguments et options communes aux sous-commandes qui analysent des fichiers."""
     parent = argparse.ArgumentParser(add_help=False)
-    parent.add_argument("profil", help="chemin du profil JSON")
-    parent.add_argument("fichiers", nargs="+", metavar="fichier", help="fichiers de log (plusieurs : tri global par date)")
-    parent.add_argument("--from", dest="depuis", metavar="DATE", help="début de période, inclus (AAAA-MM-JJ[ HH:MM[:SS]])")
-    parent.add_argument("--to", dest="jusqua", metavar="DATE", help="fin de période, exclue")
-    parent.add_argument("--processes", type=_entier_min(0), default=0, metavar="N",
-                        help="processus de lecture (0 = automatique, 1 = séquentiel)")
-    parent.add_argument("--memory", type=lire_taille, default=Reglages().memoire, metavar="TAILLE",
-                        help="mémoire du tri avant écriture sur disque (défaut 512M)")
-    parent.add_argument("--tmp-dir", metavar="DOSSIER", help="dossier des fichiers temporaires du tri")
-    parent.add_argument("--quiet", action="store_true", help="ni progression ni bilan sur la sortie d'erreur")
-    parent.add_argument("--color", dest="color", action="store_const", const=True, default=None,
-                        help="forcer les couleurs")
-    parent.add_argument("--no-color", dest="color", action="store_const", const=False, help="sans couleurs")
+    parent.add_argument("profil", help="profil JSON qui décrit le format des logs (exemple : profiles/exemple.json)")
+    parent.add_argument("fichiers", nargs="+", metavar="fichier",
+                        help="fichiers de log (jokers acceptés : app-*.log) ou dossiers (tous leurs *.log) ; "
+                             "plusieurs fichiers sont fusionnés et triés par date")
+    d = parent.add_argument_group("dossiers (si un dossier est donné à la place de fichiers)")
+    d.add_argument("--include", action="append", metavar="MOTIF",
+                   help="noms de fichiers pris dans un dossier : *.log (défaut), *.log*, app-*.txt... ; répétable")
+    d.add_argument("--recursive", action="store_true", help="descend aussi dans les sous-dossiers")
+    p = parent.add_argument_group("période (facultatif ; seules les entrées de la période comptent)")
+    p.add_argument("--from", dest="depuis", metavar="DATE", help="début de période, inclus : AAAA-MM-JJ[ HH:MM[:SS]]")
+    p.add_argument("--to", dest="jusqua", metavar="DATE", help="fin de période, exclue (même format)")
+    perf = parent.add_argument_group("performance")
+    perf.add_argument("--processes", type=_entier_min(0), default=0, metavar="N",
+                      help="processus de lecture en parallèle, un par fichier (0 = automatique, 1 = séquentiel)")
+    perf.add_argument("--memory", type=lire_taille, default=Reglages().memoire, metavar="TAILLE",
+                      help="mémoire du tri avant d'écrire sur disque : 256M, 2G... (défaut 512M)")
+    perf.add_argument("--tmp-dir", metavar="DOSSIER",
+                      help="dossier des fichiers temporaires du tri (défaut : celui du système)")
+    sortie = parent.add_argument_group("affichage")
+    sortie.add_argument("--quiet", action="store_true", help="n'écrit ni progression ni bilan sur la sortie d'erreur")
+    sortie.add_argument("--color", dest="color", action="store_const", const=True, default=None,
+                        help="force les couleurs (par défaut : seulement dans un terminal)")
+    sortie.add_argument("--no-color", dest="color", action="store_const", const=False, help="aucune couleur")
     return parent
 
 
+def _options_stats(parseur: argparse.ArgumentParser) -> None:
+    """Réglages des statistiques, communs à `stats` et `report`."""
+    g = parseur.add_argument_group("statistiques (facultatif ; sinon les valeurs de la clé « stats » du profil)")
+    g.add_argument("--count-by", metavar="A,B",
+                   help="champs dont on compte les valeurs (texte ou entiers) ; exemple : level,host")
+    g.add_argument("--summary", metavar="A,B",
+                   help="champs numériques ou durées à résumer (min, max, moyenne, percentiles) ; exemple : duree")
+    g.add_argument("--by", metavar="PAS",
+                   help="pas de la série d'entrées par tranche de temps : 15min, 1h, 1d... (défaut 1h) ; "
+                        "« none » pour ne pas la calculer")
+    g.add_argument("--top", type=_entier_min(1), metavar="N", help="valeurs affichées par champ (défaut 10)")
+    g.add_argument("--max-keys", type=_entier_min(1), metavar="N",
+                   help="valeurs différentes gardées par champ avant de passer en comptage approché (défaut 10000)")
+    g.add_argument("--max-buckets", type=_entier_min(1), metavar="N",
+                   help="tranches de temps gardées au plus dans la série (défaut 100000)")
+
+
+_ORDRE_GROUPES = ("arguments obligatoires", "critère", "résultat", "statistiques", "anomalies", "rapport", "période",
+                  "performance", "affichage", "aide")
+
+
+def _ordonner_groupes(parseur: argparse.ArgumentParser) -> None:
+    """Dans l'aide, ce qui sert le plus (critère, résultat) avant les réglages (performance, affichage)."""
+    def rang(groupe: Any) -> int:
+        for i, debut in enumerate(_ORDRE_GROUPES):
+            if (groupe.title or "").startswith(debut):
+                return i
+        return len(_ORDRE_GROUPES)
+    parseur._action_groups.sort(key=rang)   # tri stable
+
+
+def _sous_commande(sous: Any, nom: str, parents: List[argparse.ArgumentParser]) -> argparse.ArgumentParser:
+    description, epilogue = DESCRIPTIONS[nom]
+    return sous.add_parser(nom, parents=parents, help=AIDE_COMMANDES[nom], description=description, epilog=epilogue)
+
+
 def construire_parseur() -> argparse.ArgumentParser:
-    parseur = argparse.ArgumentParser(
-        prog="analyseur_logs",
-        description="Analyse de gros fichiers .log à partir d'un profil JSON.")
-    sous = parseur.add_subparsers(dest="commande", metavar="commande")
+    parseur = ParseurFr(prog=PROG, description=DESCRIPTION_GENERALE, epilog=EPILOGUE_GENERAL)
+    sous = parseur.add_subparsers(dest="commande", metavar="COMMANDE", title="commandes", parser_class=ParseurFr)
     sous.required = True
-    check = sous.add_parser("check", help="valide un profil JSON (sortie 0 si valide, 2 sinon)")
-    check.add_argument("profil", help="chemin du profil JSON")
+    check = _sous_commande(sous, "check", [])
+    check.add_argument("profil", help="profil JSON à vérifier")
     check.set_defaults(fonction=commande_check)
-    search = sous.add_parser(
-        "search", parents=[_parent(), _critere()], help="cherche des entrées sur plusieurs fichiers, triées par date",
-        description="Affiche, par date croissante sur l'ensemble des fichiers, les entrées qui correspondent "
-                    "(critères combinés en ET). Résultats sur la sortie standard, bilan sur la sortie d'erreur.")
-    search.add_argument("--fields", metavar="A,B,C", help="champs affichés (défaut : préréglage du profil, sinon première ligne)")
-    search.add_argument("--limit", type=_entier_min(1), metavar="N", help="n'afficher que les N premiers résultats (plus anciens), sans trier tout le reste sur disque")
-    search.add_argument("--format", choices=("texte", "csv"), default="texte", help="format de sortie")
-    search.add_argument("--count", action="store_true", help="afficher seulement le nombre de résultats")
+
+    search = _sous_commande(sous, "search", [_parent(), _critere()])
+    g = search.add_argument_group("résultat")
+    g.add_argument("--fields", metavar="A,B,C",
+                   help="champs à afficher après fichier:ligne (défaut : ceux de la clé « search » du profil, "
+                        "sinon la première ligne de l'entrée)")
+    g.add_argument("--full", action="store_true",
+                   help="affiche l'entrée entière (pile d'appels...) ; le fichier est relu à la ligne trouvée, "
+                        "pour les seuls résultats affichés")
+    g.add_argument("--limit", type=_entier_min(1), metavar="N",
+                   help="n'affiche que les N entrées les plus anciennes (plus rapide : le reste n'est pas trié)")
+    g.add_argument("--count", action="store_true", help="affiche seulement le nombre de résultats")
+    g.add_argument("-y", "--yes", action="store_true",
+                   help="n'interroge pas avant d'afficher un très grand nombre de résultats dans le terminal")
+    g.add_argument("--format", choices=("texte", "csv"), default="texte", help="texte (défaut) ou csv pour un tableur")
     search.set_defaults(fonction=commande_search)
-    stats = sous.add_parser(
-        "stats", parents=[_parent(), _critere()], help="comptages par champ, résumés numériques, série par heure",
-        description="Compte les valeurs de champs (top N), résume des champs numériques (min, max, moyenne, "
-                    "percentiles à 1 % près) et donne une série par pas de temps, sur l'ensemble des fichiers, en "
-                    "mémoire bornée (au-delà de --max-keys valeurs distinctes, les comptes sont approchés et "
-                    "signalés). Sans tri ni fichier temporaire. Les options l'emportent sur la clé « stats » du profil.")
-    stats.add_argument("--count-by", metavar="A,B", help="champs (str ou int) dont on compte les valeurs")
-    stats.add_argument("--summary", metavar="A,B", help="champs (int, float ou duration) à résumer")
-    stats.add_argument("--by", metavar="PAS", help="pas de la série (ex. 15min, 1h, 1d ; défaut 1h) ou « none »")
-    stats.add_argument("--top", type=_entier_min(1), metavar="N", help="valeurs affichées par champ (défaut 10)")
-    stats.add_argument("--max-keys", type=_entier_min(1), metavar="N",
-                       help="valeurs distinctes gardées par champ avant approximation (défaut 10000)")
-    stats.add_argument("--max-buckets", type=_entier_min(1), metavar="N", help="cases de la série (défaut 100000)")
-    stats.add_argument("--format", choices=("texte", "csv"), default="texte", help="format de sortie")
+
+    stats = _sous_commande(sous, "stats", [_parent(), _critere()])
+    _options_stats(stats)
+    stats.add_argument_group("résultat").add_argument(
+        "--format", choices=("texte", "csv"), default="texte", help="texte (défaut) ou csv pour un tableur")
     stats.set_defaults(fonction=commande_stats)
-    report = sous.add_parser(
-        "report", parents=[_parent()], help="rapport : bilan, statistiques et anomalies en une seule lecture",
-        description="Regroupe le bilan, les statistiques (comme `stats`) et les anomalies (comme `anomalies`) "
-                    "en une seule lecture des fichiers, en texte, en CSV ou en page HTML autonome. Les options "
-                    "de `stats` (--count-by, --summary, --by, --top...) règlent les statistiques ; --rule choisit "
-                    "les règles d'anomalies (fenêtres et séquences). Pas de critère de recherche.")
-    report.add_argument("--format", choices=("texte", "csv", "html"), default="texte",
-                        help="format du rapport (html : une page autonome, sans script ni ressource externe)")
-    report.add_argument("-o", "--output", metavar="FICHIER",
-                        help="écrire le rapport dans ce fichier (remplacé d'un bloc, jamais à moitié écrit) "
-                             "au lieu de la sortie standard")
-    report.add_argument("--rule", action="append", metavar="NOM",
-                        help="règle d'anomalies (fenêtre ou séquence ; répétable ; défaut : toutes)")
-    report.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
-                        help="ne pas lister les « incomplets » de fin de fichiers")
-    report.add_argument("--details", action="store_true", help="toutes les lignes d'une rafale")
-    report.add_argument("--max-detections", type=_entier_min(1), default=1000, metavar="N",
-                        help="détections listées par règle (le total reste exact ; défaut 1000)")
-    report.add_argument("--count-by", metavar="A,B", help="champs (str ou int) dont on compte les valeurs")
-    report.add_argument("--summary", metavar="A,B", help="champs (int, float ou duration) à résumer")
-    report.add_argument("--by", metavar="PAS", help="pas de la série (ex. 15min, 1h, 1d ; défaut 1h) ou « none »")
-    report.add_argument("--top", type=_entier_min(1), metavar="N", help="valeurs affichées par champ (défaut 10)")
-    report.add_argument("--max-keys", type=_entier_min(1), metavar="N",
-                        help="valeurs distinctes gardées par champ avant approximation (défaut 10000)")
-    report.add_argument("--max-buckets", type=_entier_min(1), metavar="N", help="cases de la série (défaut 100000)")
-    report.set_defaults(fonction=commande_report)
-    anomalies = sous.add_parser(
-        "anomalies", parents=[_parent()], help="repère les rafales et les séquences (A sans B, A suivi de B)",
-        description="Applique les règles de fenêtre (kind « window ») et de séquence (kind « sequence ») du "
-                    "profil sur l'ensemble des fichiers, triés par date. Détections sur la sortie standard, dans "
-                    "l'ordre où elles sont constatées ; bilan sur la sortie d'erreur. Un `| head` qui ferme la "
-                    "sortie arrête proprement (code 0, sans bilan).")
-    anomalies.add_argument("--rule", action="append", metavar="NOM",
-                           help="règle de fenêtre ou de séquence à appliquer (répétable ; défaut : toutes)")
-    anomalies.add_argument("--format", choices=("texte", "csv"), default="texte", help="format de sortie")
-    anomalies.add_argument("--count", action="store_true", help="afficher seulement le nombre de détections par règle")
-    anomalies.add_argument("--details", action="store_true", help="toutes les lignes d'une rafale (défaut : première et dernière)")
-    anomalies.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
-                           help="ne pas afficher les « incomplets » (délai encore ouvert à la fin des fichiers)")
-    anomalies.add_argument("--fail-on-detection", action="store_true",
-                           help="code de sortie 1 s'il y a au moins une détection (rafale, suivi ou manque ; "
-                                "les incomplets ne comptent pas)")
+
+    anomalies = _sous_commande(sous, "anomalies", [_parent()])
+    g = anomalies.add_argument_group("anomalies")
+    g.add_argument("--rule", action="append", metavar="NOM",
+                   help="règle de fenêtre ou de séquence du profil à appliquer ; répétable (défaut : toutes)")
+    g.add_argument("--details", action="store_true",
+                   help="toutes les lignes d'une rafale (défaut : la première et la dernière)")
+    g.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
+                   help="n'affiche pas les « incomplets » (délai encore ouvert à la fin des fichiers)")
+    g.add_argument("--count", action="store_true", help="affiche seulement le nombre de détections par règle")
+    g.add_argument("-y", "--yes", action="store_true",
+                   help="n'interroge pas après un grand nombre de détections affichées dans le terminal")
+    g.add_argument("--fail-on-detection", action="store_true",
+                   help="code de sortie 1 s'il y a au moins une détection (rafale, suivi ou manque ; "
+                        "les incomplets ne comptent pas)")
+    g.add_argument("--format", choices=("texte", "csv"), default="texte", help="texte (défaut) ou csv pour un tableur")
     anomalies.set_defaults(fonction=commande_anomalies)
+
+    report = _sous_commande(sous, "report", [_parent()])
+    g = report.add_argument_group("rapport")
+    g.add_argument("--format", choices=("texte", "csv", "html"), default="texte",
+                   help="texte (défaut), csv ou html (une page autonome, sans script ni ressource externe)")
+    g.add_argument("-o", "--output", metavar="FICHIER",
+                   help="écrit le rapport dans ce fichier au lieu de la sortie standard (remplacé d'un bloc : "
+                        "jamais à moitié écrit)")
+    g.add_argument("--rule", action="append", metavar="NOM",
+                   help="règle d'anomalies (fenêtre ou séquence) à inclure ; répétable (défaut : toutes)")
+    g.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
+                   help="ne liste pas les « incomplets » de fin de fichiers")
+    g.add_argument("--details", action="store_true", help="toutes les lignes d'une rafale")
+    g.add_argument("--max-detections", type=_entier_min(1), default=1000, metavar="N",
+                   help="détections listées par règle ; le total reste exact (défaut 1000)")
+    _options_stats(report)
+    report.set_defaults(fonction=commande_report)
+    for sous_parseur in (check, search, stats, anomalies, report):
+        _ordonner_groupes(sous_parseur)
     return parseur
 
 
@@ -290,10 +336,12 @@ def commande_search(args: argparse.Namespace) -> int:
 
 def _search(args: argparse.Namespace) -> int:
     texte = lire_texte_profil(args.profil)
+    if args.full and args.count:
+        raise _erreur_option("--full", "incompatible avec --count (rien n'est affiché)")
     demande = construire_demande(args)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     try:
-        analyse = Analyse(args.fichiers, texte, args.profil, reglages, progression=_progression(args.quiet),
+        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet),
                           recherche=demande)
     except ErreurConfig as erreur:
         raise _traduire_chemins(erreur, args) if erreur.source == SOURCE_RECHERCHE else erreur
@@ -308,6 +356,17 @@ def _search(args: argparse.Namespace) -> int:
         if sys.stderr.isatty() and not args.quiet:
             sys.stderr.write("\r\x1b[K")
         limite_atteinte = [False]
+        if not args.count and not args.yes and interaction.est_interactif():
+            seuil = interaction.SEUIL_ENTREES_COMPLETES if args.full else interaction.SEUIL_RESULTATS
+            a_afficher = bilan.evenements if args.limit is None else min(bilan.evenements, args.limit)
+            if a_afficher > seuil:
+                choix = interaction.demander_affichage(a_afficher)
+                if choix == interaction.ANNULER:
+                    print("affichage annulé : %s résultats trouvés (--limit N pour n'en voir que N, --count pour les "
+                          "compter, > fichier pour les enregistrer)" % interaction.espaces(a_afficher), file=sys.stderr)
+                    return CODE_OK
+                if choix == interaction.PREMIERS_SEULS:
+                    args.limit = interaction.PREMIERS
         if args.count:
             trouvees = bilan.evenements if args.limit is None else min(bilan.evenements, args.limit)
             limite_atteinte[0] = args.limit is not None and bilan.evenements > args.limit
@@ -316,19 +375,34 @@ def _search(args: argparse.Namespace) -> int:
             noms = noms_fichiers_courts(a.fichiers)
             avec_ms = date_a_millisecondes(a.profil)
             flux = _limiter(a.trouvailles(), args.limit, limite_atteinte)
+            relecteur = Relecteur(a.profil) if args.full else None
             if args.format == "csv":
-                trouvees = ecrire_csv(flux, sys.stdout, noms, recherche.champs, recherche.types, avec_ms)
+                entree = None  # type: Optional[Callable[[Trouvaille], str]]
+                if relecteur is not None:
+                    entree = lambda t: "\n".join(relecteur.entree(a.fichiers[t.fichier], t.lineno)[0])   # noqa: E731
+                trouvees = ecrire_csv(flux, sys.stdout, noms, recherche.champs, recherche.types, avec_ms, entree=entree)
             else:
                 couleur = couleur_active(args.color, sys.stdout, os.environ)
                 trouvees = 0
                 for t in flux:
-                    print(ligne_condensee(t, recherche.champs, recherche.types, noms[t.fichier], avec_ms, couleur))
+                    if relecteur is None:
+                        print(ligne_condensee(t, recherche.champs, recherche.types, noms[t.fichier], avec_ms, couleur))
+                    else:
+                        lignes, tronquee = relecteur.entree(a.fichiers[t.fichier], t.lineno)
+                        for ligne in lignes_entree_complete(t, recherche.champs, recherche.types, noms[t.fichier], lignes,
+                                                            tronquee, avec_ms, couleur, a.profil.max_entry_lines):
+                            print(ligne)
                     trouvees += 1
         sys.stdout.flush()
     if not args.quiet:
         for ligne in lignes_bilan(bilan, trouvees, limite_atteinte[0]):
             print(ligne, file=sys.stderr)
     return CODE_OK
+
+
+def _fichiers(args: argparse.Namespace) -> List[str]:
+    """Fichiers à analyser : les dossiers donnés sont remplacés par leurs fichiers de log."""
+    return elargir_dossiers(args.fichiers, args.include, args.recursive)
 
 
 def _liste(texte: str) -> List[str]:
@@ -359,7 +433,7 @@ def _stats(args: argparse.Namespace) -> int:
     critere = construire_demande(args)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     try:
-        analyse = Analyse(args.fichiers, texte, args.profil, reglages, progression=_progression(args.quiet),
+        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet),
                           stats=DemandeStats(critere, _parametres_stats(args)))
     except ErreurConfig as erreur:
         raise _traduire_chemins(erreur, args) if erreur.source in (SOURCE_RECHERCHE, SOURCE_STATS) else erreur
@@ -459,7 +533,7 @@ def _report(args: argparse.Namespace) -> int:
     if reconfigurer is not None:
         reconfigurer(errors="replace")   # « — », « ≈ » : un encodage étroit ne doit pas donner de trace
     try:
-        analyse = Analyse(args.fichiers, texte, args.profil, reglages, progression=_progression(args.quiet),
+        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet),
                           filtre=filtre, stats=DemandeStats(DemandeRecherche(depuis=depuis, jusqua=jusqua),
                                                             _parametres_stats(args)))
     except ErreurConfig as erreur:
@@ -506,6 +580,19 @@ def commande_anomalies(args: argparse.Namespace) -> int:
     return executer_analyse(lambda: _anomalies(args))
 
 
+def _surveiller(flux: Iterator[Detection], arrete: List[bool]) -> Iterator[Detection]:
+    """Dans un terminal, demande une fois s'il faut continuer après `SEUIL_RESULTATS` détections affichées
+    (leur nombre total n'est pas connu d'avance). `arrete[0]` devient vrai si l'utilisateur arrête."""
+    if not interaction.est_interactif():
+        yield from flux
+        return
+    for n, d in enumerate(flux, 1):
+        if n == interaction.SEUIL_RESULTATS + 1 and not interaction.continuer_apres(interaction.SEUIL_RESULTATS):
+            arrete[0] = True
+            return
+        yield d
+
+
 def _anomalies(args: argparse.Namespace) -> int:
     texte = lire_texte_profil(args.profil)
     profil = charger_profil_texte(texte, args.profil)
@@ -519,7 +606,7 @@ def _anomalies(args: argparse.Namespace) -> int:
     reconfigurer = getattr(sys.stdout, "reconfigure", None)
     if reconfigurer is not None:
         reconfigurer(errors="replace")
-    with Analyse(args.fichiers, texte, args.profil, reglages, progression=_progression(args.quiet),
+    with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet),
                  filtre=filtre) as a:
         bilan = a.lire()
         if sys.stderr.isatty() and not args.quiet:
@@ -528,7 +615,10 @@ def _anomalies(args: argparse.Namespace) -> int:
         cles = cles_des_regles(a.profil)
         noms = noms_fichiers_courts(a.fichiers)
         avec_ms = date_a_millisecondes(a.profil)
+        arrete = [False]
         flux = detecteur.flux(a, jusqua, args.sans_incomplets)
+        if not args.count and not args.yes:
+            flux = _surveiller(flux, arrete)
         if args.count:
             for _ in flux:
                 pass
@@ -546,7 +636,11 @@ def _anomalies(args: argparse.Namespace) -> int:
                 print(ligne_detection(d, cles, noms, avec_ms, couleur, args.details))
         sys.stdout.flush()
         total = sum(detecteur.detections.values())
-        complet = a.complet
+        complet = a.complet and not arrete[0]
+    if arrete[0]:
+        print("affichage arrêté à votre demande après %s détections ; le bilan ci-dessous est partiel (--yes pour tout "
+              "afficher sans question, > fichier pour les enregistrer)" % interaction.espaces(interaction.SEUIL_RESULTATS),
+              file=sys.stderr)
     if not args.quiet:
         for ligne in lignes_bilan_anomalies(bilan, detecteur.detections, detecteur.incomplets,
                                             detecteur.evictions, detecteur.debordements, detecteur.then_seuls,
@@ -592,5 +686,20 @@ def executer_analyse(travail: Callable[[], int]) -> int:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    args = construire_parseur().parse_args(argv)
+    parseur = construire_parseur()
+    premier = (sys.argv[1:] if argv is None else argv)[:1]
+    if premier and premier[0].startswith("-") and premier[0] not in ("-h", "--help"):
+        # « -search » : un tiret de trop, que argparse prendrait pour une option inconnue
+        nom = premier[0].lstrip("-")
+        commandes = parseur.commandes()  # type: ignore[attr-defined]
+        if nom in commandes or suggestion(nom, commandes):
+            parseur.error("« %s » n'est pas une option : les commandes s'écrivent sans tiret.%s"
+                          % (premier[0], " Vouliez-vous écrire « %s » ?" % nom if nom in commandes else suggestion(nom, commandes)))
+    args, inconnus = parseur.parse_known_args(argv)
+    if inconnus:   # on signale depuis la sous-commande, pour suggérer l'option voulue (--limite -> --limit)
+        sous = parseur.sous_parseur(args.commande)  # type: ignore[attr-defined]
+        options = list(sous._option_string_actions)
+        sous.error("arguments non reconnus : " + " ".join(
+            [a + (" (%s)" % suggestion(a, options).strip() if a.startswith("-") and suggestion(a, options) else "")
+             for a in inconnus]))
     return args.fonction(args)

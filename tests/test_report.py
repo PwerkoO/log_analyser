@@ -17,7 +17,8 @@ from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.report import (attenuer, cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
                                    ecrire_csv_detections, formater_date, formater_duree, formater_valeur,
                                    ligne_condensee, ligne_detection, lignes_bilan, lignes_bilan_anomalies,
-                                   lignes_bilan_stats, lignes_diagnostic, lignes_stats, ecrire_csv_stats,
+                                   lignes_bilan_stats, lignes_diagnostic, lignes_entree_complete, lignes_stats,
+                                   ecrire_csv_stats,
                                    noms_fichiers_courts)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -102,11 +103,39 @@ class TestLigneCondensee(unittest.TestCase):
         t = trouvaille(["a\tb\rc"])
         self.assertEqual(ligne_condensee(t, ("_line",), ("str",), "f").split("  ", 2)[2], "a b c")
 
+    def test_nom_de_fichier_nettoye(self) -> None:
+        t = trouvaille(["x"])
+        self.assertNotIn("\x1b", ligne_condensee(t, ("_line",), ("str",), "a\x1b[31m.log"))
+        self.assertNotIn("\x1b", "\n".join(lignes_entree_complete(t, ("_line",), ("str",), "a\x1b[31m.log", ["x"], False)))
+
     def test_couleur_seulement_sur_la_localisation(self) -> None:
         t = trouvaille(["x"])
         ligne = ligne_condensee(t, ("_line",), ("str",), "f", couleur=True)
         self.assertTrue(ligne.startswith("\x1b[2m2026-10-28 12:00:01  f:1234\x1b[0m"))
         self.assertTrue(ligne.endswith("  x"))
+
+
+class TestEntreeComplete(unittest.TestCase):
+    T = trouvaille(["ERROR", "web-1"])
+
+    def test_defaut_sans_valeurs_dans_l_entete(self) -> None:
+        lignes = lignes_entree_complete(trouvaille(["x"]), ("_line",), ("str",), "app.log", ["a", "\tb"], False)
+        self.assertEqual(lignes, ["2026-10-28 12:00:01  app.log:1234", "  a", "      b"])   # tabulation = 4 espaces
+
+    def test_champs_demandes_dans_l_entete(self) -> None:
+        lignes = lignes_entree_complete(self.T, ("level", "host"), ("str", "str"), "a.log", ["x"], False, avec_ms=True)
+        self.assertEqual(lignes[0], "2026-10-28 12:00:01.250  a.log:1234  level=ERROR  host=web-1")
+
+    def test_tronquee_signalee(self) -> None:
+        lignes = lignes_entree_complete(trouvaille(["x"]), ("_line",), ("str",), "a.log", ["a"], True, maximum=1000)
+        self.assertEqual(lignes[-1], "  … (entrée tronquée à 1000 lignes)")
+
+    def test_caracteres_de_controle_remplaces_et_couleur_sur_l_entete(self) -> None:
+        lignes = lignes_entree_complete(trouvaille(["x"]), ("_line",), ("str",), "a.log", ["\x1b[31mrouge\x1b[0m\u202e"],
+                                        False, couleur=True)
+        self.assertTrue(lignes[0].startswith("\x1b[2m") and lignes[0].endswith("\x1b[0m"))
+        self.assertNotIn("\x1b", lignes[1])
+        self.assertNotIn("\u202e", lignes[1])
 
 
 class TestCsv(unittest.TestCase):
@@ -129,6 +158,15 @@ class TestCsv(unittest.TestCase):
     def test_protection_des_formules(self) -> None:
         texte = self.ecrire([trouvaille(["=CMD()"]), trouvaille(["-1x"]), trouvaille(["ok"])], ("_line",), ("str",))
         self.assertEqual([l.split(",")[-1] for l in texte.splitlines()[1:]], ["'=CMD()", "'-1x", "ok"])
+
+    def test_colonne_entree(self) -> None:
+        sortie = io.StringIO()
+        ecrire_csv([trouvaille(["x"]), trouvaille(["y"])], sortie, ["a.log"], ("level",), ("str",),
+                   entree=lambda t: "=ligne 1\nsuite")
+        lignes = sortie.getvalue().split("\n")
+        self.assertEqual(lignes[0], "date,fichier,ligne,level,entree")
+        self.assertTrue(lignes[1].endswith(',x,"\'=ligne 1'))   # formule de tableur neutralisée, saut de ligne conservé
+        self.assertEqual(lignes[2], 'suite"')
 
     def test_nombre_negatif_non_modifie(self) -> None:
         texte = self.ecrire([trouvaille([-5])], ("code",), ("int",))

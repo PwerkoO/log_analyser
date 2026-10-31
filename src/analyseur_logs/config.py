@@ -287,11 +287,12 @@ def lire_texte_profil(chemin: str) -> str:
     try:
         etat = os.stat(chemin)
     except FileNotFoundError:
-        raise _erreur_fichier(chemin, "fichier introuvable")
+        raise _erreur_fichier(chemin, "profil JSON introuvable : le premier argument de la commande doit être le "
+                                      "fichier de profil (exemple : profiles/exemple.json), suivi des fichiers de log")
     except OSError as e:
         raise _erreur_fichier(chemin, "lecture impossible : %s" % (e.strerror or e))
     if stat.S_ISDIR(etat.st_mode):
-        raise _erreur_fichier(chemin, "c'est un dossier, pas un fichier")
+        raise _erreur_fichier(chemin, "c'est un dossier, pas un fichier de profil JSON")
     if not stat.S_ISREG(etat.st_mode):
         raise _erreur_fichier(chemin, "ce n'est pas un fichier ordinaire")
     if etat.st_size > TAILLE_MAX_PROFIL:
@@ -316,7 +317,11 @@ def charger_profil_texte(texte: str, source: str = "<texte>") -> Profil:
     try:
         donnees = json.loads(texte, object_pairs_hook=_sans_doublon, parse_constant=_refuser_constante)
     except json.JSONDecodeError as e:
-        raise _erreur_fichier(source, "JSON mal formé, ligne %d, colonne %d : %s" % (e.lineno, e.colno, e.msg))
+        indice = ""
+        if not texte.lstrip().startswith("{"):   # souvent : un log (ou autre chose) donné à la place du profil
+            indice = (" ; ce fichier ne ressemble pas à un profil JSON : le premier argument de la commande doit être "
+                      "le profil (exemple : profiles/exemple.json), les fichiers de log viennent ensuite")
+        raise _erreur_fichier(source, "JSON mal formé, ligne %d, colonne %d : %s%s" % (e.lineno, e.colno, e.msg, indice))
     except ValueError as e:  # ex. entier de plusieurs milliers de chiffres
         raise _erreur_fichier(source, "JSON inutilisable : %s" % e)
     except _CleDouble as e:
