@@ -27,6 +27,7 @@ from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_milli
                                    ecrire_csv_detections, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
                                    ligne_detection, lignes_bilan, lignes_bilan_anomalies, lignes_bilan_stats,
                                    lignes_rapport, lignes_stats, noms_fichiers_courts)
+from analyseur_logs.rendu_html import page_html
 from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import construire_synthese
 from analyseur_logs.suites import ErreurTri
@@ -205,7 +206,8 @@ def construire_parseur() -> argparse.ArgumentParser:
                     "en une seule lecture des fichiers, en texte, en CSV ou en page HTML autonome. Les options "
                     "de `stats` (--count-by, --summary, --by, --top...) règlent les statistiques ; --rule choisit "
                     "les règles d'anomalies (fenêtres et séquences). Pas de critère de recherche.")
-    report.add_argument("--format", choices=("texte", "csv"), default="texte", help="format du rapport")
+    report.add_argument("--format", choices=("texte", "csv", "html"), default="texte",
+                        help="format du rapport (html : une page autonome, sans script ni ressource externe)")
     report.add_argument("-o", "--output", metavar="FICHIER",
                         help="écrire le rapport dans ce fichier (remplacé d'un bloc, jamais à moitié écrit) "
                              "au lieu de la sortie standard")
@@ -462,6 +464,8 @@ def _report(args: argparse.Namespace) -> int:
     with _flux_sortie(args.output) as sortie:
         if args.format == "csv":
             ecrire_csv_synthese(synthese, sortie)
+        elif args.format == "html":
+            sortie.write(page_html(synthese))
         else:
             couleur = args.output is None and couleur_active(args.color, sys.stdout, os.environ)
             for ligne in lignes_rapport(synthese, couleur, args.details):

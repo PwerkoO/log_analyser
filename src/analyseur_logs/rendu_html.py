@@ -1,0 +1,199 @@
+"""Rapport HTML autonome : un seul fichier, CSS en ligne, aucun JavaScript, aucune ressource externe.
+
+Le contenu des logs n'est pas fiable. Défenses, du plus au moins important :
+- **Tout texte** passe par `_t` : caractères de contrôle et marques bidirectionnelles remplacés
+  (`report._nettoyer`), puis `html.escape(quote=True)`. Les nombres sont formatés par le code.
+- Aucun attribut (`href`, `src`, `style`, `on*`, `id`) n'est construit à partir du log ; le texte du log
+  n'apparaît que comme contenu d'éléments (`<td>`, `<li>`, `<title>` SVG).
+- Une politique de sécurité de contenu (`<meta http-equiv="Content-Security-Policy">`) interdit tout
+  script et toute ressource externe : même si un échappement manquait, le navigateur ne chargerait rien.
+- Barres et séries sont des `<rect>` SVG en ligne, aux coordonnées calculées en nombres.
+"""
+import html
+from typing import List, Tuple
+
+from analyseur_logs.moteur import horodatage_de
+from analyseur_logs.report import (_cle_texte, _compte_texte, _description, _entree_texte, _fin_texte, _format_case,
+                                   _nettoyer, formater_date, formater_duree, formater_valeur, lignes_bilan_synthese)
+from analyseur_logs.stats import PERCENTILES, Frequences, Resume, Serie
+from analyseur_logs.synthese import Synthese
+
+CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+LIGNES_REPLIEES = 200          # au-delà, un tableau est replié dans un <details>
+LARGEUR_SVG = 1000
+HAUTEUR_SVG = 120
+
+STYLE = """
+:root{--fond:#fafafa;--texte:#1d1d1f;--doux:#6e6e73;--ligne:#d2d2d7;--accent:#2f6fdb;--carte:#fff;--alerte:#b4231a}
+@media (prefers-color-scheme:dark){:root{--fond:#16161a;--texte:#ececf0;--doux:#9a9aa5;--ligne:#34343c;--accent:#6ea2ff;--carte:#1f1f25;--alerte:#ff7b72}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--texte);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:70rem;margin:0 auto;padding:1.5rem 16px 4rem}
+h1{font-size:1.6rem;margin:0 0 .25rem}h2{font-size:1.2rem;margin:2.2rem 0 .6rem;border-bottom:1px solid var(--ligne);padding-bottom:.3rem}
+h3{font-size:1rem;margin:1.4rem 0 .4rem}
+p,ul{margin:.4rem 0}.doux{color:var(--doux)}.alerte{color:var(--alerte)}
+section,details{background:var(--carte);border:1px solid var(--ligne);border-radius:8px;padding:.6rem 1rem;margin:.8rem 0}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+th,td{text-align:left;padding:.25rem .6rem;border-bottom:1px solid var(--ligne);vertical-align:top}
+th{color:var(--doux);font-weight:600}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td.mono,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;word-break:break-all}
+svg{display:block;width:100%;height:auto;max-height:10rem}.barre{fill:var(--accent)}
+.fond-barre{width:7rem}summary{cursor:pointer;color:var(--doux)}
+@media (max-width:40rem){main{padding-inline:12px}th,td{padding:.25rem .3rem}}
+"""
+
+
+def _t(texte: object) -> str:
+    """Texte du log (ou du profil) échappé : le seul chemin vers le HTML pour du texte non fiable."""
+    return html.escape(_nettoyer(str(texte)), quote=True)
+
+
+def _barre(part: float) -> str:
+    """Barre horizontale (0..1) en SVG ; coordonnées calculées en nombres."""
+    largeur = max(0.0, min(1.0, part)) * 100.0
+    return ('<svg class="fond-barre" viewBox="0 0 100 10" role="img" aria-hidden="true">'
+            '<rect class="barre" x="0" y="1" width="%.1f" height="8" rx="2"></rect></svg>' % largeur)
+
+
+def _tableau(entetes: List[Tuple[str, bool]], lignes: List[str]) -> str:
+    """`entetes` : (texte, aligné à droite) ; `lignes` : HTML déjà échappé des <tr>."""
+    tete = "".join(['<th class="n">%s</th>' % _t(h) if droite else "<th>%s</th>" % _t(h) for h, droite in entetes])
+    corps = "<table><thead><tr>%s</tr></thead><tbody>%s</tbody></table>" % (tete, "".join(lignes))
+    if len(lignes) > LIGNES_REPLIEES:
+        return "<details><summary>%d lignes (afficher)</summary>%s</details>" % (len(lignes), corps)
+    return corps
+
+
+def _cellule(texte: object, classe: str = "") -> str:
+    return '<td%s>%s</td>' % (' class="%s"' % classe if classe else "", _t(texte))
+
+
+def _bloc_frequences(nom: str, f: Frequences, type_: str, top: int) -> str:
+    titre = "<h3>%s</h3>" % _t(nom)
+    resume = "%d valeur(s) comptée(s)" % f.total
+    resume += (" — plus de %d valeurs distinctes : comptes approchés (≈ n ± e)" % f.max_keys if f.approx
+               else ", %d distincte(s)" % f.distinctes())
+    classees = f.top(top)
+    lignes = []
+    for valeur, n in classees:
+        part = n / f.total if f.total else 0.0
+        lignes.append("<tr>%s%s%s<td>%s</td></tr>" % (_cellule(formater_valeur(type_, valeur)),
+                                                      _cellule(_compte_texte(f, n), "n"),
+                                                      _cellule("%.1f %%" % (100 * part), "n"), _barre(part)))
+    notes = []
+    reste = f.distinctes() - len(classees)
+    if reste > 0:
+        notes.append("… et %d autre(s) valeur(s)" % reste)
+    if f.sans_valeur:
+        notes.append("sans valeur : %d" % f.sans_valeur)
+    corps = _tableau([("valeur", False), ("compte", True), ("part", True), ("", False)], lignes) if lignes else ""
+    return "%s<p class=\"doux\">%s</p>%s%s" % (titre, _t(resume), corps,
+                                               "<p class=\"doux\">%s</p>" % _t(" ; ".join(notes)) if notes else "")
+
+
+def _bloc_resume(nom: str, r: Resume, type_: str) -> str:
+    titre = "<h3>%s</h3>" % _t(nom)
+    en_tete = "%d valeur(s)" % r.n + (", %d sans valeur" % r.sans_valeur if r.sans_valeur else "")
+    if not r.n:
+        return "%s<p class=\"doux\">%s</p>" % (titre, _t(en_tete))
+    type_q = "float" if type_ == "int" else type_
+    lignes = ["<tr>%s%s</tr>" % (_cellule(nom_stat), _cellule(valeur, "n")) for nom_stat, valeur in
+              [("min", formater_valeur(type_, r.minimum)), ("max", formater_valeur(type_, r.maximum)),
+               ("moyenne", formater_valeur(type_q, r.moyenne()))] +
+              [("p%d ≈" % q, formater_valeur(type_q, r.percentile(q))) for q in PERCENTILES]]
+    return "%s<p class=\"doux\">%s</p>%s" % (titre, _t(en_tete), _tableau([("mesure", False), ("valeur", True)], lignes))
+
+
+def _graphique_serie(serie: Serie) -> str:
+    cases, complete = serie.lignes()
+    if not cases:
+        return '<p class="doux">aucune entrée datée</p>'
+    plus_grand = max(n for _, n in cases) or 1
+    largeur = LARGEUR_SVG / len(cases)
+    barres = []
+    for i, (debut, n) in enumerate(cases):
+        h = HAUTEUR_SVG * n / plus_grand
+        barres.append('<rect class="barre" x="%.2f" y="%.2f" width="%.2f" height="%.2f"><title>%s : %d</title></rect>'
+                      % (i * largeur, HAUTEUR_SVG - h, max(largeur - 0.5, 0.3), h, _t(_format_case(debut, serie.pas)), n))
+    return ('<svg viewBox="0 0 %d %d" role="img" aria-label="entrées par case de temps" preserveAspectRatio="none">%s</svg>'
+            % (LARGEUR_SVG, HAUTEUR_SVG, "".join(barres)))
+
+
+def _bloc_serie(serie: Serie) -> str:
+    cases, complete = serie.lignes()
+    note = "pas de %s, %d case(s)" % (_duree_pas(serie), len(cases))
+    if not complete:
+        note += " — série creuse : intervalle trop grand pour être complété par des zéros"
+    lignes = ["<tr>%s%s</tr>" % (_cellule(_format_case(debut, serie.pas)), _cellule(n, "n")) for debut, n in cases]
+    plafond = ""
+    if serie.hors_plafond:
+        plafond = '<p class="alerte">%s</p>' % _t("%d entrée(s) dans des cases au-delà du plafond de %d cases : "
+                                                  "augmenter le pas (--by) ou max_buckets" % (serie.hors_plafond, serie.max_buckets))
+    return ("<h3>Série par pas de temps</h3><p class=\"doux\">%s</p>%s%s%s"
+            % (_t(note), _graphique_serie(serie), plafond,
+               _tableau([("début de case", False), ("entrées", True)], lignes) if lignes else ""))
+
+
+def _duree_pas(serie: Serie) -> str:
+    return formater_duree(serie.pas / 1e6)
+
+
+def _bloc_anomalies(syn: Synthese) -> str:
+    if not syn.regles_anomalies:
+        return '<p class="doux">aucune règle de fenêtre ni de séquence dans ce profil</p>'
+    parties = []  # type: List[str]
+    for nom in syn.regles_anomalies:
+        total = syn.totaux.get(nom, 0)
+        parties.append("<h3>%s</h3><p class=\"doux\">%d détection(s)</p>" % (_t(nom), total))
+        liste = syn.detections.get(nom, [])
+        if liste:
+            parties.append(_tableau_detections(syn, liste))
+        if syn.tronquees(nom):
+            parties.append('<p class="doux">%s</p>' % _t("… et %d autre(s) (liste complète : analyseur_logs anomalies "
+                                                        "--rule %s --format csv)" % (syn.tronquees(nom), nom)))
+        incomplets = syn.incomplets.get(nom, [])
+        if syn.totaux_incomplets.get(nom, 0):
+            parties.append("<p class=\"doux\">%d incomplet(s) : délai encore ouvert à la fin des fichiers (non comptés "
+                           "comme détections)</p>" % syn.totaux_incomplets[nom])
+            parties.append(_tableau_detections(syn, incomplets))
+    return "".join(parties)
+
+
+def _tableau_detections(syn: Synthese, liste: list) -> str:
+    lignes = []
+    for d in liste:
+        debut = formater_date(horodatage_de(d.debut), syn.avec_ms)
+        localisation = " → ".join([_entree_texte(e, syn.fichiers_courts) for e in d.entrees]) if len(d.entrees) <= 2 else \
+            "%s … %s" % (_entree_texte(d.entrees[0], syn.fichiers_courts), _entree_texte(d.entrees[-1], syn.fichiers_courts))
+        lignes.append("<tr>%s%s%s%s%s</tr>" % (_cellule(debut), _cellule(_fin_texte(d, syn.avec_ms)),
+                                               _cellule(_cle_texte(d, syn.cles, syn.avec_ms)),
+                                               _cellule(_description(d)), _cellule(localisation, "mono")))
+    return _tableau([("début", False), ("fin", False), ("clé", False), ("description", False), ("entrées", False)], lignes)
+
+
+def page_html(syn: Synthese) -> str:
+    """Page HTML complète, autonome."""
+    titre = "Rapport — %s" % syn.profil
+    fichiers = ", ".join(syn.fichiers_courts)
+    bilan = "".join(["<li>%s</li>" % _t(ligne) for ligne in lignes_bilan_synthese(syn)])
+    stats = []  # type: List[str]
+    for nom in syn.params.count_by:
+        stats.append(_bloc_frequences(nom, syn.agregat.frequences[nom], syn.types[nom], syn.params.top))
+    for nom in syn.params.summary:
+        stats.append(_bloc_resume(nom, syn.agregat.resumes[nom], syn.types[nom]))
+    if syn.agregat.serie is not None:
+        stats.append(_bloc_serie(syn.agregat.serie))
+    comptes = "%d entrée(s) comptée(s)" % syn.agregat.entrees + (
+        ", dont %d sans date valide (hors série)" % syn.agregat.sans_date if syn.agregat.sans_date else "")
+    return (
+        '<!DOCTYPE html>\n<html lang="fr"><head><meta charset="utf-8">'
+        '<meta http-equiv="Content-Security-Policy" content="%s">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        "<title>%s</title><style>%s</style></head><body><main>"
+        "<h1>%s</h1><p class=\"doux\">%d fichier(s) : <span class=\"mono\">%s</span></p>"
+        "<h2>Bilan</h2><section><ul>%s</ul></section>"
+        "<h2>Statistiques</h2><section><p>%s</p>%s</section>"
+        "<h2>Anomalies — %d détection(s)</h2><section>%s</section>"
+        "</main></body></html>\n"
+        % (html.escape(CSP, quote=True), _t(titre), STYLE, _t(titre), len(syn.bilan.fichiers), _t(fichiers), bilan,
+           _t(comptes), "".join(stats), syn.total_detections(), _bloc_anomalies(syn)))
