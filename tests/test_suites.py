@@ -72,6 +72,27 @@ class TestDossierSession(Base):
         self.assertFalse(self.session.cree)
         self.session.fermer()
 
+    def test_fermer_rend_none_si_tout_est_supprime(self) -> None:
+        self.session.nouveau("x")
+        self.assertIsNone(self.session.fermer())
+        self.assertIsNone(self.session.fermer())
+
+    def test_fermer_avertit_si_le_dossier_reste(self) -> None:
+        dossier = os.path.dirname(self.session.nouveau("x"))
+
+        def refuser(chemin: str, onerror: Any = None, **kw: Any) -> None:
+            onerror(os.rmdir, chemin, (OSError, OSError("verrouillé"), None))
+
+        with mock.patch("analyseur_logs.suites.shutil.rmtree", refuser):
+            message = self.session.fermer()
+        self.assertIsNotNone(message)
+        self.assertIn(dossier, message or "")
+        self.assertIn("verrouillé", message or "")
+        self.assertIn("prochain lancement", message or "")
+        self.assertNotIn("rm ", message or "")
+        self.assertFalse(self.session.cree)
+        self.assertIsNone(self.session.fermer())
+
     def test_parent_inexistant(self) -> None:
         parent = os.path.join(self.tmp.name, "absent")
         session = DossierSession(parent)

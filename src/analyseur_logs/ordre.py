@@ -267,8 +267,9 @@ class Analyse:
                  reglages: Reglages = Reglages(), *, arret: Optional[Callable[[], bool]] = None,
                  progression: Optional[Callable[[Progression], None]] = None,
                  recherche: Optional[DemandeRecherche] = None, filtre: Optional[FiltreMulti] = None,
-                 stats: Optional[DemandeStats] = None) -> None:
+                 stats: Optional[DemandeStats] = None, avertir: Optional[Callable[[str], None]] = None) -> None:
         self.reglages = reglages
+        self._avertir = avertir
         self._texte_profil, self._source_profil = texte_profil, source_profil
         self.profil = charger_profil_texte(texte_profil, source_profil)   # ErreurConfig si invalide
         self.fichiers, self.avertissements = preparer_fichiers(chemins)
@@ -300,7 +301,9 @@ class Analyse:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        self.session.fermer()
+        message = self.session.fermer()
+        if message is not None and self._avertir is not None:
+            self._avertir(message)
 
     # -- phase 1
 

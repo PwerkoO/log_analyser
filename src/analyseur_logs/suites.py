@@ -78,11 +78,19 @@ class DossierSession:
         self._compteur += 1
         return os.path.join(chemin, "%s-%05d.suite" % (prefixe, self._compteur))
 
-    def fermer(self) -> None:
-        """Supprime le dossier et tout ce qu'il contient (idempotent)."""
-        if self._chemin is not None:
-            shutil.rmtree(self._chemin, ignore_errors=True)
-            self._chemin = None
+    def fermer(self) -> Optional[str]:
+        """Supprime le dossier et tout ce qu'il contient (idempotent).
+
+        Rend un message si le dossier existe encore après (verrou, partage qui ne répond plus), sinon `None`."""
+        if self._chemin is None:
+            return None
+        chemin, self._chemin = self._chemin, None
+        premiere = []  # type: List[BaseException]
+        shutil.rmtree(chemin, onerror=lambda f, c, info: premiere.append(info[1]) if not premiere else None)
+        if not os.path.lexists(chemin):
+            return None
+        raison = " (%s)" % premiere[0] if premiere else ""
+        return "dossier temporaire non supprimé : %s%s ; il sera retiré au prochain lancement" % (chemin, raison)
 
 
 class EcrivainSuite:

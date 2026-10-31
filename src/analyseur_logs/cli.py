@@ -349,7 +349,7 @@ def _search(args: argparse.Namespace) -> int:
     demande = construire_demande(args)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     try:
-        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet),
+        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
                           recherche=demande)
     except ErreurConfig as erreur:
         raise _traduire_chemins(erreur, args) if erreur.source == SOURCE_RECHERCHE else erreur
@@ -441,7 +441,7 @@ def _stats(args: argparse.Namespace) -> int:
     critere = construire_demande(args)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     try:
-        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet),
+        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
                           stats=DemandeStats(critere, _parametres_stats(args)))
     except ErreurConfig as erreur:
         raise _traduire_chemins(erreur, args) if erreur.source in (SOURCE_RECHERCHE, SOURCE_STATS) else erreur
@@ -541,7 +541,7 @@ def _report(args: argparse.Namespace) -> int:
     if reconfigurer is not None:
         reconfigurer(errors="replace")   # « — », « ≈ » : un encodage étroit ne doit pas donner de trace
     try:
-        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet),
+        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
                           filtre=filtre, stats=DemandeStats(DemandeRecherche(depuis=depuis, jusqua=jusqua),
                                                             _parametres_stats(args)))
     except ErreurConfig as erreur:
@@ -614,7 +614,7 @@ def _anomalies(args: argparse.Namespace) -> int:
     reconfigurer = getattr(sys.stdout, "reconfigure", None)
     if reconfigurer is not None:
         reconfigurer(errors="replace")
-    with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet),
+    with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
                  filtre=filtre) as a:
         bilan = a.lire()
         if sys.stderr.isatty() and not args.quiet:
@@ -723,6 +723,10 @@ def _ecrire_erreur(texte: str) -> None:
         sys.stderr.flush()
     except (OSError, ValueError):
         pass
+
+
+def _avertir(message: str) -> None:
+    _ecrire_erreur("attention : " + message)
 
 
 def _erreur_interne(erreur: BaseException, debug: bool) -> int:

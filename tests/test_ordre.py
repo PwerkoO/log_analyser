@@ -217,6 +217,23 @@ class TestElargirDossiers(Base):
         self.assertEqual(len(avertissements), 1)
 
 
+class TestAvertirDossierRestant(Base):
+    def test_avertit_si_le_dossier_temporaire_reste(self) -> None:
+        messages = []  # type: List[str]
+        with self.analyse([fixture("simple.log")], avertir=messages.append) as a:
+            a.lire()
+            a.session = mock.Mock(fermer=mock.Mock(return_value="dossier temporaire non supprimé : /x"))
+        self.assertEqual(messages, ["dossier temporaire non supprimé : /x"])
+
+    def test_silencieux_sinon(self) -> None:
+        messages = []  # type: List[str]
+        with self.analyse([fixture("simple.log")], avertir=messages.append) as a:
+            a.lire()
+        self.assertEqual(messages, [])
+        with self.analyse([fixture("simple.log")]) as a:   # sans rappel : rien ne plante
+            a.session = mock.Mock(fermer=mock.Mock(return_value="reste"))
+
+
 # --------------------------------------------------------------------- agreger
 
 def stats(source: str, **kw: Any) -> Statistiques:
