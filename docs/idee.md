@@ -32,6 +32,9 @@ Lire à la main des logs de plusieurs Go est impossible. Un outil sans installat
 - **Entrée non reconnue** : réglage dans le JSON (`strict`, `liste` ou `ignore`).
 - **Rapports** : texte dans le terminal, CSV, HTML (page autonome).
 
+- **Déploiement** : réseau fermé, Python 3.9 sur la cible, contrôle strict des bibliothèques. Stdlib seule, modules système-dépendants (`gzip`, `bz2`, `lzma`) en import différé, aucun accès réseau, HTML autonome sans ressource externe. Livraison envisagée en `.pyz` (voir BACKLOG).
+- **Rendu terminal** : couleurs ANSI sans bibliothèque, désactivées hors terminal ou avec `NO_COLOR` ; la couleur n'est jamais la seule information. Détails du rendu (HTML interactif ou non, plafond d'entrées) encore à trancher.
+
 ## Premières pistes
 - Modules : `config` (lecture et validation du JSON, erreurs claires), `matchers` (arbre `all` / `any` / `not` et ses feuilles), `actions` (registre des comportements prédéfinis), `parser` (flux d'entrées, multi-lignes), `windows` et `sequences` (règles multi-entrées), `report` (texte, CSV, HTML).
 - Les feuilles des matchers ne sont pas encore choisies. Proposition : regex sur la ligne ou sur un champ, « contient » / « commence par », comparaison d'un champ (`==`, `>`, `dans une liste`).

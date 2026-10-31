@@ -21,7 +21,8 @@ Légende : 🔴 prioritaire · 🟡 utile · 🟢 plus tard · `[x]` fait.
 - [ ] 🟡 Détection d'anomalies (à définir sur les champs extraits).
 
 ## Plus tard
-- [ ] 🟢 Fichiers compressés (`.gz`, `.bz2`) et rotation de logs.
+- [ ] 🟢 Fichiers compressés (`.gz`, `.bz2`) et rotation de logs (import différé de `gzip`/`bz2`, message clair si le module manque).
+- [ ] 🟢 Livraison en réseau fermé : archive `.pyz` (`zipapp`, stdlib) à un seul fichier, avec empreinte (hash) pour le contrôle ; liste des modules stdlib utilisés pour l'audit.
 - [ ] 🟢 Fuseaux horaires.
 - [ ] 🟢 Suivi en direct (`tail -f`).
 - [ ] 🟢 Autres actions : compter / agréger, marquer / alerter, ignorer / regrouper.
