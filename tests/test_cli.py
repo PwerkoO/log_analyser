@@ -448,6 +448,152 @@ class TestAnomalies(unittest.TestCase):
             self.assertIn(option, out.getvalue())
 
 
+def stats(*options: str, fichiers: Tuple[str, ...] = (SIMPLE,)) -> Tuple[int, str, str]:
+    return lancer(["stats", EXEMPLE] + list(fichiers) + ["--processes", "1"] + list(options))
+
+
+class TestStats(unittest.TestCase):
+    def test_comptages_resumes_serie(self) -> None:
+        code, out, err = stats("--count-by", "level,host", "--summary", "duree")
+        self.assertEqual(code, 0)
+        self.assertIn("10 entrée(s) comptée(s)", out)
+        self.assertIn("level : 10 valeur(s) comptée(s), 4 distincte(s)", out)
+        self.assertIn("  4   40.0 %  ERROR", out)
+        self.assertIn("duree : 4 valeur(s), 6 sans valeur", out)
+        self.assertIn("min 499ms  max 900ms", out)
+        self.assertIn("série par pas de 1h : 1 case(s)", out)
+        self.assertIn("2026-10-28 10:00  10", out)
+        self.assertIn("10 entrée(s) comptée(s) sur 10 lue(s), dans 1 fichier(s)", err)
+
+    def test_plusieurs_fichiers_additionnes(self) -> None:
+        _, out, _ = stats("--count-by", "host", "--quiet", fichiers=(SIMPLE, MULTI))
+        self.assertIn("15 entrée(s) comptée(s)", out)
+        self.assertIn("  6   40.0 %  web-01", out)
+
+    def test_critere_comme_search(self) -> None:
+        _, out, _ = stats("--regex", "ERROR", "--count-by", "host", "--quiet")
+        self.assertIn("4 entrée(s) comptée(s)", out)
+        _, out, _ = stats("--rule", "erreur-lente", "--count-by", "host", "--quiet")
+        self.assertIn("2 entrée(s) comptée(s)", out)
+
+    def test_periode(self) -> None:
+        _, out, _ = stats("--from", "2026-10-28 10:00:02", "--to", "2026-10-28 10:00:05", "--quiet")
+        self.assertIn("3 entrée(s) comptée(s)", out)
+
+    def test_by_none_et_pas_personnalise(self) -> None:
+        _, out, _ = stats("--by", "none", "--quiet")
+        self.assertNotIn("série", out)
+        _, out, _ = stats("--by", "5s", "--quiet")
+        self.assertIn("série par pas de 5s : 2 case(s)", out)
+
+    def test_top(self) -> None:
+        _, out, _ = stats("--count-by", "level", "--top", "1", "--quiet")
+        self.assertIn("… et 3 autre(s) valeur(s)", out)
+
+    def test_approximation_signalee(self) -> None:
+        code, out, err = stats("--count-by", "level", "--max-keys", "2", "--top", "2")
+        self.assertEqual(code, 0)
+        self.assertIn("comptes approchés", out)
+        self.assertIn("comptes approchés (plus de valeurs distinctes que max_keys) : level", err)
+
+    def test_csv(self) -> None:
+        code, out, err = stats("--count-by", "level", "--summary", "duree", "--format", "csv", "--quiet")
+        lignes = out.splitlines()
+        self.assertEqual(lignes[0], "section,champ,cle,valeur,erreur_max")
+        self.assertIn("total,,entrees,10,", lignes)
+        self.assertIn("frequence,level,ERROR,4,0", lignes)
+        self.assertIn("serie,,2026-10-28 10:00,10,", lignes)
+        self.assertEqual(err, "")
+
+    def test_profil_sans_parametres_donne_total_et_serie(self) -> None:
+        _, out, _ = stats("--quiet")
+        self.assertEqual(out.splitlines()[0], "10 entrée(s) comptée(s)")
+
+    def test_sans_date_signale(self) -> None:
+        _, out, err = stats("--quiet", fichiers=(DATES,))
+        self.assertIn("dont 5 sans date valide (hors série)", out)
+        _, _, err = stats(fichiers=(DATES,))
+        self.assertIn("5 entrée(s) retenue(s) sans date valide : comptées, mais hors de la série", err)
+        _, _, err = stats("--from", "2000-01-01", fichiers=(DATES,))
+        self.assertIn("exclues de la période", err)
+
+    def test_fichier_vide(self) -> None:
+        code, out, _ = stats("--count-by", "level", "--quiet", fichiers=(os.path.join(FIX, "vide.log"),))
+        self.assertEqual(code, 0)
+        self.assertIn("0 entrée(s) comptée(s)", out)
+
+    def test_erreurs_avec_nom_d_option_code_2(self) -> None:
+        cas = ((("--count-by", "nope"), "stats: --count-by[0] : champ inconnu"),
+               (("--count-by", "duree"), "--count-by[0] : champ « duree » de type duration"),
+               (("--summary", "host"), "--summary[0] : champ « host » de type str"),
+               (("--by", "1w"), "stats: --by : durée mal formée"),
+               (("--max-keys", "2", "--top", "5"), "--max-keys : doit être supérieur ou égal à top (5)"),
+               (("--regex", "("), "--regex : regex invalide"),
+               (("--match", "[1]"), "--match : objet JSON attendu"),
+               (("--rule", "rafale-erreurs"), "--rule[0]"),
+               (("--from", "28/10"), "--from : date invalide"))
+        for options, attendu in cas:
+            code, out, err = stats(*options)
+            self.assertEqual((code, out), (2, ""), options)
+            self.assertIn(attendu, err)
+            self.assertNotIn("Traceback", err)
+
+    def test_options_numeriques_refusees_par_argparse(self) -> None:
+        for options in (["--top", "0"], ["--max-keys", "x"], ["--max-buckets", "-1"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    main(["stats", EXEMPLE, SIMPLE] + options)
+            self.assertEqual(ctx.exception.code, 2, options)
+
+    def test_fichier_introuvable_code_4_et_strict_code_3(self) -> None:
+        self.assertEqual(stats(fichiers=(os.path.join(FIX, "absent.log"),))[0], 4)
+        with tempfile.TemporaryDirectory() as tmp:
+            profil = os.path.join(tmp, "strict.json")
+            with open(EXEMPLE, encoding="utf-8") as f:
+                donnees = json.load(f)
+            donnees["unmatched"] = "strict"
+            with open(profil, "w", encoding="utf-8") as f:
+                json.dump(donnees, f)
+            code, _, _ = lancer(["stats", profil, os.path.join(FIX, "orphelines.log"), "--processes", "1"])
+        self.assertEqual(code, 3)
+
+    def test_preset_du_profil_et_options_prioritaires(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            profil = os.path.join(tmp, "p.json")
+            with open(EXEMPLE, encoding="utf-8") as f:
+                donnees = json.load(f)
+            donnees["stats"] = {"count_by": ["host"], "by": None, "top": 1}
+            with open(profil, "w", encoding="utf-8") as f:
+                json.dump(donnees, f)
+            _, out, _ = lancer(["stats", profil, SIMPLE, "--processes", "1", "--quiet"])
+            self.assertIn("host : 10 valeur(s)", out)
+            self.assertNotIn("série", out)
+            _, out, _ = lancer(["stats", profil, SIMPLE, "--processes", "1", "--quiet", "--count-by", "level", "--by", "1h"])
+            self.assertIn("level :", out)
+            self.assertNotIn("host :", out)
+            self.assertIn("série", out)
+
+    def test_parallele_identique(self) -> None:
+        options = ["--count-by", "level,host", "--summary", "duree", "--quiet", "--max-keys", "3", "--top", "3"]
+        un = lancer(["stats", EXEMPLE, SIMPLE, MULTI, RAFALE, "--processes", "1"] + options)
+        deux = lancer(["stats", EXEMPLE, SIMPLE, MULTI, RAFALE, "--processes", "2"] + options)
+        self.assertEqual(un, deux)
+
+    def test_tube_ferme(self) -> None:
+        with mock.patch("analyseur_logs.cli.ecrire_csv_stats", side_effect=BrokenPipeError()), \
+                mock.patch("os.dup2"), mock.patch("os.open", return_value=3):
+            code, _, _ = stats("--format", "csv")
+        self.assertEqual(code, 0)
+
+    def test_aide(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit) as ctx:
+                main(["stats", "--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        for option in ("--count-by", "--summary", "--by", "--top", "--max-keys", "--regex", "--from", "--format"):
+            self.assertIn(option, out.getvalue())
+
+
 class FauxTerminal(io.StringIO):
     def isatty(self) -> bool:
         return True
