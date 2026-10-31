@@ -878,6 +878,40 @@ class TestModuleExecutable(unittest.TestCase):
         self.assertNotIn("Traceback", r.stderr)
 
 
+class TestLanceur(unittest.TestCase):
+    LANCEUR = os.path.join(RACINE, "analyseur-logs")
+
+    def lancer(self, *args: str, lanceur: str = "") -> "subprocess.CompletedProcess[str]":
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}   # le lanceur ne doit pas en dépendre
+        return subprocess.run([sys.executable, lanceur or self.LANCEUR] + list(args), cwd=tempfile.gettempdir(), env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=60)
+
+    def test_check_sans_pythonpath_depuis_un_autre_dossier(self) -> None:
+        r = self.lancer("check", EXEMPLE)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertIn("profil valide", r.stdout)
+
+    def test_lecture_en_parallele_spawn(self) -> None:
+        r = self.lancer("anomalies", EXEMPLE, RAFALE, SEQUENCE, "--processes", "2", "--quiet")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("rafale-erreurs", r.stdout)
+
+    def test_code_de_sortie_et_lien_symbolique(self) -> None:
+        self.assertEqual(self.lancer("check", os.path.join(RACINE, "absent.json")).returncode, 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            lien = os.path.join(tmp, "al")
+            try:
+                os.symlink(self.LANCEUR, lien)
+            except (OSError, NotImplementedError):
+                self.skipTest("liens symboliques indisponibles")
+            self.assertEqual(self.lancer("check", EXEMPLE, lanceur=lien).returncode, 0)
+
+    def test_sans_argument_code_2(self) -> None:
+        r = self.lancer()
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("Traceback", r.stderr)
+
+
 class TestGardeMain(unittest.TestCase):
     def test_import_ne_lance_pas_la_cli(self) -> None:
         sys.modules.pop("analyseur_logs.__main__", None)
