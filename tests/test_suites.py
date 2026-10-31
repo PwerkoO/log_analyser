@@ -80,8 +80,11 @@ class TestDossierSession(Base):
     def test_fermer_avertit_si_le_dossier_reste(self) -> None:
         dossier = os.path.dirname(self.session.nouveau("x"))
 
-        def refuser(chemin: str, onerror: Any = None, **kw: Any) -> None:
-            onerror(os.rmdir, chemin, (OSError, OSError("verrouillé"), None))
+        def refuser(chemin: str, onerror: Any = None, onexc: Any = None, **kw: Any) -> None:
+            if onexc is not None:   # Python 3.12 et suivants
+                onexc(os.rmdir, chemin, OSError("verrouillé"))
+            else:
+                onerror(os.rmdir, chemin, (OSError, OSError("verrouillé"), None))
 
         with mock.patch("analyseur_logs.suites.shutil.rmtree", refuser):
             message = self.session.fermer()
@@ -627,6 +630,13 @@ class TestPurgeOrphelins(Base):
     def test_pid_illisible_traite_comme_absent(self) -> None:
         recent = self.dossier("analyseur-logs-r", pid="pas un nombre\n")
         ancien = self.dossier("analyseur-logs-a", pid="\n", age=2 * 86400)
+        self.assertEqual(self.purger(), ([ancien], []))
+        self.assertTrue(os.path.isdir(recent))
+
+    def test_pid_nul_ou_negatif_traite_comme_abime(self) -> None:
+        # os.kill(0, 0) réussit toujours : un tel pid ne doit pas rendre le dossier « vivant » pour toujours
+        recent = self.dossier("analyseur-logs-r", pid="0\n\n")
+        ancien = self.dossier("analyseur-logs-a", pid="-1\n\n", age=2 * 86400)
         self.assertEqual(self.purger(), ([ancien], []))
         self.assertTrue(os.path.isdir(recent))
 

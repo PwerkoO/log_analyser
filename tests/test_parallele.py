@@ -183,6 +183,53 @@ class TestParallele(unittest.TestCase):
         self.assertIn("mémoire", str(ctx.exception))
         self.assertEqual(multiprocessing.active_children(), [])
 
+    def test_echec_d_initialisation_du_fils_message_exact(self) -> None:
+        # un profil que le fils ne peut pas recharger : l'erreur vient du fils, pas d'un « arrêt brutal »
+        chemins = self.trois()[:2]
+        a = Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name))
+        self.addCleanup(a.session.fermer)
+        a._texte_profil = "{ pas du json"
+        with self.assertRaises(Exception) as ctx:
+            parallele.executer(a, 2, delai_grace=1.0, delai_kill=1.0)
+        self.assertNotIn("brutalement", str(ctx.exception))
+        self.assertEqual(multiprocessing.active_children(), [])
+
+    def test_echec_de_lancement_arrete_les_fils_deja_partis(self) -> None:
+        compteur = {"n": 0}
+
+        class Contexte:
+            def __init__(self, ctx: Any) -> None:
+                self.ctx = ctx
+
+            def Process(self, *args: Any, **kw: Any) -> Any:
+                compteur["n"] += 1
+                if compteur["n"] == 2:
+                    raise OSError("trop de processus")
+                return self.ctx.Process(*args, **kw)
+
+            def __getattr__(self, nom: str) -> Any:
+                return getattr(self.ctx, nom)
+
+        vrai_ctx = multiprocessing.get_context("spawn")
+        with mock.patch.object(multiprocessing, "get_context", return_value=Contexte(vrai_ctx)):
+            a = Analyse(self.trois(), self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name))
+            self.addCleanup(a.session.fermer)
+            with self.assertRaises(ErreurTri) as ctx:
+                parallele.executer(a, 2, delai_grace=1.0, delai_kill=1.0)
+        self.assertIn("--processes 1", str(ctx.exception))
+        self.assertEqual(multiprocessing.active_children(), [])
+
+    def test_erreur_non_transportable_remplacee(self) -> None:
+        class Illisible(Exception):
+            def __init__(self, a: int, b: int) -> None:
+                super().__init__("seul message")   # args != (a, b) : pickle.loads échoue
+
+        transporte = parallele._transportable(Illisible(1, 2))
+        self.assertIsInstance(transporte, ErreurTri)
+        self.assertIn("Illisible", str(transporte))
+        simple = ValueError("x")
+        self.assertIs(parallele._transportable(simple), simple)
+
     def test_fils_bloques_rendent_la_main(self) -> None:
         # deux tubes sans fin : les fils restent bloqués en lecture, sans jamais consulter l'arrêt
         chemins, fds = [], []
@@ -284,6 +331,27 @@ class TestArreter(unittest.TestCase):
         o = FauxProcessus(2, "kill")
         self.assertEqual(self.arreter([o])[0], [])
         self.assertEqual(o.appels, ["terminate", "kill"])
+
+    def test_apres_terminate_seule_la_file_de_progression_est_lue(self) -> None:
+        o = FauxProcessus(1, "terminate")
+        avant, apres = [0], [0]
+        temps = [0.0]
+
+        def horloge() -> float:
+            temps[0] += 0.1
+            return temps[0]
+
+        parallele._arreter([o], lambda: avant.__setitem__(0, avant[0] + 1), 1.0, 1.0, horloge,
+                           lambda: apres.__setitem__(0, apres[0] + 1))
+        self.assertGreater(avant[0], 0)
+        o.appels.clear()
+        # `vider` (file des résultats) n'est jamais rappelée une fois terminate() envoyé
+        vues = []  # type: List[str]
+        o2 = FauxProcessus(2, "kill")
+        parallele._arreter([o2], lambda: vues.append("vider:" + ",".join(o2.appels)), 0.3, 0.3, horloge,
+                           lambda: vues.append("apres:" + ",".join(o2.appels)))
+        self.assertTrue(all(v == "vider:" for v in vues if v.startswith("vider")), vues)
+        self.assertTrue(any(v.startswith("apres:terminate") for v in vues), vues)
 
     def test_survivant_signale(self) -> None:
         sain, bloque = FauxProcessus(1, "terminate"), FauxProcessus(7, "jamais")

@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from typing import List, Optional
+from unittest import mock
 
 from analyseur_logs.signaux import ArretSignal, arret_sur_signal
 
@@ -70,6 +71,13 @@ class TestArretSignal(unittest.TestCase):
             self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
         finally:
             signal.signal(signal.SIGTERM, avant)
+
+    def test_gestionnaire_pose_hors_python_restaure_par_defaut(self) -> None:
+        with mock.patch("analyseur_logs.signaux.signal.getsignal", return_value=None), \
+                mock.patch("analyseur_logs.signaux.signal.signal") as pose:
+            with arret_sur_signal([signal.SIGTERM]):
+                pass
+        self.assertEqual(pose.call_args_list[-1], mock.call(signal.SIGTERM, signal.SIG_DFL))
 
     def test_thread_secondaire_rien_installe(self) -> None:
         avant = signal.getsignal(signal.SIGTERM)

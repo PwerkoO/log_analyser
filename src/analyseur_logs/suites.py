@@ -20,6 +20,7 @@ import marshal
 import os
 import shutil
 import stat
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -86,7 +87,10 @@ def _lire_pid(dossier: str) -> Optional[Tuple[int, Optional[int], str]]:
         with open(os.path.join(dossier, FICHIER_PID), "r", encoding="utf-8", errors="replace") as f:
             lignes = f.read(512).split("\n")
         debut = int(lignes[1]) if lignes[1].strip() else None
-        return int(lignes[0]), debut, lignes[2]
+        pid = int(lignes[0])
+        if pid <= 0:   # os.kill(0, 0) et os.kill(-1, 0) réussissent toujours : un tel pid ne prouve rien
+            raise ValueError(pid)
+        return pid, debut, lignes[2]
     except (OSError, ValueError, IndexError):
         return None
 
@@ -186,7 +190,14 @@ class DossierSession:
             return None
         chemin, self._chemin = self._chemin, None
         premiere = []  # type: List[BaseException]
-        shutil.rmtree(chemin, onerror=lambda f, c, info: premiere.append(info[1]) if not premiere else None)
+        def garder(fonction: Any, chemin_en_erreur: str, info: Any) -> None:
+            if not premiere:   # `onerror` reçoit (type, valeur, trace), `onexc` (valeur) : 3.12 a changé de nom
+                premiere.append(info[1] if isinstance(info, tuple) else info)
+
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(chemin, onexc=garder)   # type: ignore[call-arg]
+        else:
+            shutil.rmtree(chemin, onerror=garder)
         if not os.path.lexists(chemin):
             return None
         raison = " (%s)" % premiere[0] if premiere else ""

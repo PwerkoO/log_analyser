@@ -102,9 +102,22 @@ def _notifier(analyse: Analyse, etat: Dict[int, Tuple[int, int, int, int]], fini
         sum(v[2] for v in valeurs), sum(v[3] for v in valeurs)))
 
 
+def _transportable(erreur: BaseException) -> BaseException:
+    """L'erreur si elle survit à `pickle` (aller et retour), sinon une `ErreurTri` qui la décrit."""
+    try:
+        pickle.loads(pickle.dumps(erreur))
+        return erreur
+    except Exception:
+        return ErreurTri("%s : %s" % (type(erreur).__name__, erreur))
+
+
 def _ouvrier(initargs: Tuple[Any, ...], chemins: Sequence[str], prochain: Any, resultats: Any) -> None:
     """Corps d'un processus fils : prend les fichiers dans l'ordre des numéros tant qu'il en reste."""
-    _initialiser(*initargs)
+    try:
+        _initialiser(*initargs)
+    except Exception as erreur:   # profil refusé, mémoire... : le parent le relève au lieu de croire à un fils tué
+        resultats.put(("init", -1, _transportable(erreur)))
+        return
     while True:
         with prochain.get_lock():
             index = prochain.value
@@ -114,44 +127,45 @@ def _ouvrier(initargs: Tuple[Any, ...], chemins: Sequence[str], prochain: Any, r
         try:
             resultats.put(("fini", index, _travail(index, chemins[index])))
         except Exception as erreur:   # remonté au parent, qui le relève comme avec un pool
-            try:
-                pickle.dumps(erreur)
-            except Exception:
-                erreur = ErreurTri("%s : %s" % (type(erreur).__name__, erreur))
-            resultats.put(("exception", index, erreur))
+            resultats.put(("exception", index, _transportable(erreur)))
 
 
 def _lancer(ctx: Any, nombre: int, initargs: Tuple[Any, ...], chemins: Sequence[str], prochain: Any,
-            resultats: Any) -> List[Any]:
-    ouvriers = []  # type: List[Any]
+            resultats: Any, ouvriers: List[Any]) -> None:
+    """Lance les fils en les ajoutant à `ouvriers` au fur et à mesure : le `finally` de l'appelant arrête
+    ceux déjà partis si un lancement échoue."""
     try:
         for _ in range(nombre):
             ouvrier = ctx.Process(target=_ouvrier, args=(initargs, chemins, prochain, resultats), daemon=True)
             ouvrier.start()
             ouvriers.append(ouvrier)
     except OSError as e:
-        _arreter(ouvriers, lambda: None, 0.0, DELAI_KILL)
         raise ErreurTri("impossible de lancer les processus d'analyse (%s) : essayez --processes 1" % e)
-    return ouvriers
 
 
 def _arreter(ouvriers: Sequence[Any], vider: Callable[[], None], delai: float, delai_kill: float,
-             horloge: Callable[[], float] = time.monotonic) -> List[int]:
+             horloge: Callable[[], float] = time.monotonic,
+             vider_apres: Optional[Callable[[], None]] = None) -> List[int]:
     """Arrête les processus : délai de grâce, `terminate()`, `kill()`. Rend les pid qui ont survécu.
 
-    `vider` est appelée à chaque tour : un fils qui pousse un gros résultat dans une file que personne
-    ne lit ne sortirait jamais.
+    `vider` est appelée à chaque tour du délai de grâce : un fils qui pousse un gros résultat dans une file
+    que personne ne lit ne sortirait jamais. Après `terminate()`, un fils peut avoir laissé un message
+    à moitié écrit dans la file des résultats, dont la lecture bloquerait : on n'appelle plus que
+    `vider_apres` (la file de progression, faite de messages minuscules écrits d'un bloc).
     """
+    etape = [vider]
+
     def attendre(duree: float) -> None:
         fin = horloge() + duree
         while True:
-            vider()
+            etape[0]()
             vivants = [o for o in ouvriers if o.is_alive()]
             if not vivants or horloge() >= fin:
                 return
             vivants[0].join(0.05)
 
     attendre(delai)
+    etape[0] = vider_apres or (lambda: None)
     for o in ouvriers:
         if o.is_alive():
             o.terminate()
@@ -199,17 +213,21 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
             (recus if genre == "fini" else erreurs)[index] = valeur
 
     try:
-        ouvriers = _lancer(ctx, min(processus, len(fichiers)), initargs, fichiers, prochain, file_res)
+        _lancer(ctx, min(processus, len(fichiers)), initargs, fichiers, prochain, file_res, ouvriers)
         absorbes = 0
         arret_demande = None   # type: Optional[float]
         while len(recus) + len(erreurs) < len(fichiers):
             try:
                 genre, index, valeur = file_res.get(timeout=0.1)
+                if genre == "init":
+                    raise valeur
                 (recus if genre == "fini" else erreurs)[index] = valeur
             except queue.Empty:
                 if arret_demande is None and any(o.exitcode not in (None, 0) for o in ouvriers):
                     raise ErreurTri("un processus d'analyse s'est arrêté brutalement "
                                     "(échec au démarrage ou mémoire insuffisante ?)")
+            except (OSError, EOFError, ValueError) as e:
+                raise ErreurTri("échange avec un processus d'analyse impossible : %s" % e)
             while absorbes in recus:
                 analyse.absorber(recus[absorbes])   # dans l'ordre des numéros, dès que le préfixe est fini
                 absorbes += 1
@@ -221,12 +239,12 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
             if arret_demande is not None and time.monotonic() - arret_demande > delai_grace:
                 break   # un processus ne répond plus : le `finally` le termine
         vider()
-        if erreurs:
-            raise erreurs[min(erreurs)]
+        if erreurs and all(i in recus or i in erreurs for i in range(min(erreurs))):
+            raise erreurs[min(erreurs)]   # comme en séquentiel : seulement si les fichiers d'avant ont répondu
         return [recus[i] for i in sorted(recus)]
     finally:
         evt_arret.set()
-        survivants = _arreter(ouvriers, vider, delai_grace, delai_kill)
+        survivants = _arreter(ouvriers, vider, delai_grace, delai_kill, vider_apres=lambda: _vider(file_prog, etat))
         if survivants:
             analyse.avertissements.append("processus d'analyse impossible à arrêter (pid %s)"
                                           % ", ".join(str(p) for p in survivants))

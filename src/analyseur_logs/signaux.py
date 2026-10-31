@@ -63,7 +63,7 @@ def arret_sur_signal(signaux: Optional[Sequence[int]] = None) -> Iterator[None]:
             precedent = signal.getsignal(n)
             if precedent == signal.SIG_IGN:
                 continue
-            anciens[n] = precedent
+            anciens[n] = signal.SIG_DFL if precedent is None else precedent   # None : posé hors de Python
             signal.signal(n, gestionnaire)
         yield
     finally:
