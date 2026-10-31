@@ -1,7 +1,9 @@
 """Tests de analyseur_logs.cli et du lancement `python -m analyseur_logs`."""
+import argparse
 import contextlib
 import importlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -10,7 +12,8 @@ import unittest
 from typing import List, Tuple
 from unittest import mock
 
-from analyseur_logs.cli import CODE_CONFIG_INVALIDE, CODE_OK, executer_analyse, main
+from analyseur_logs.cli import (CODE_CONFIG_INVALIDE, CODE_OK, construire_demande, construire_parseur,
+                                executer_analyse, lire_date, lire_taille, main)
 from analyseur_logs.config import ErreurConfig, ErreurValidation
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.suites import ErreurTri
@@ -158,6 +161,199 @@ class TestExecuterAnalyse(unittest.TestCase):
             code, err = self.executer(lever(BrokenPipeError()))
         self.assertEqual(code, 0)
         self.assertEqual(err, "")
+
+
+FIX = os.path.join(RACINE, "tests", "fixtures")
+SIMPLE = os.path.join(FIX, "simple.log")
+MULTI = os.path.join(FIX, "multilignes.log")
+DATES = os.path.join(FIX, "dates_invalides.log")
+
+
+def chercher(*options: str, fichiers: Tuple[str, ...] = (SIMPLE,)) -> Tuple[int, str, str]:
+    return lancer(["search", EXEMPLE] + list(fichiers) + ["--processes", "1"] + list(options))
+
+
+class TestSearch(unittest.TestCase):
+    def test_champs_choisis_et_bilan_sur_stderr(self) -> None:
+        code, out, err = chercher("--regex", "ERROR", "--fields", "level,host,duree")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines()[0], "2026-10-28 10:00:03  simple.log:4  level=ERROR  host=web-01  duree=750ms")
+        self.assertEqual(len(out.splitlines()), 4)
+        self.assertIn("4 résultat(s) dans 1 fichier(s)", err)
+
+    def test_defaut_premiere_ligne(self) -> None:
+        code, out, _ = chercher("--regex", "démarrage")
+        self.assertEqual(out, "2026-10-28 10:00:00  simple.log:1  2026-10-28 10:00:00 [INFO] web-01 démarrage du service\n")
+
+    def test_ordre_chronologique_sur_plusieurs_fichiers(self) -> None:
+        code, out, _ = chercher("--regex", "ERROR", fichiers=(MULTI, SIMPLE))
+        dates = [l[:19] for l in out.splitlines()]
+        self.assertEqual(dates, sorted(dates))
+        self.assertIn("multilignes.log:2", out)
+        self.assertIn("simple.log:4", out)
+
+    def test_aucun_resultat_code_0(self) -> None:
+        code, out, err = chercher("--regex", "introuvable-xyz")
+        self.assertEqual((code, out), (0, ""))
+        self.assertIn("0 résultat(s)", err)
+
+    def test_quiet_sans_bilan(self) -> None:
+        code, out, err = chercher("--regex", "ERROR", "--quiet")
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out)
+
+    def test_count(self) -> None:
+        self.assertEqual(chercher("--regex", "ERROR", "--count", "--quiet")[1], "4\n")
+        self.assertEqual(chercher("--regex", "ERROR", "--count", "--limit", "3", "--quiet")[1], "3\n")
+
+    def test_limit(self) -> None:
+        code, out, err = chercher("--limit", "2")
+        self.assertEqual(len(out.splitlines()), 2)
+        self.assertIn("(limite atteinte)", err)
+        _, out, err = chercher("--limit", "10")
+        self.assertEqual(len(out.splitlines()), 10)
+        self.assertNotIn("limite atteinte", err)
+
+    def test_bornes_de_dates(self) -> None:
+        _, out, _ = chercher("--from", "2026-10-28 10:00:02", "--to", "2026-10-28 10:00:04", "--quiet")
+        self.assertEqual([l.split()[2] for l in out.splitlines()], ["simple.log:3", "simple.log:4"])
+
+    def test_csv(self) -> None:
+        _, out, _ = chercher("--format", "csv", "--fields", "level,duree", "--limit", "5", "--quiet")
+        lignes = out.splitlines()
+        self.assertEqual(lignes[0], "date,fichier,ligne,level,duree")
+        self.assertEqual(lignes[4], "2026-10-28 10:00:03,simple.log,4,ERROR,0.75")
+
+    def test_regle_et_match_en_et(self) -> None:
+        # erreur-lente : lignes 4 et 6 (web-01) ; la ligne 5 contient « Timeout » et la 7 dure 499ms
+        _, out, _ = chercher("--rule", "erreur-lente", "--fields", "host", "--quiet")
+        self.assertEqual([l.split()[2] for l in out.splitlines()], ["simple.log:4", "simple.log:6"])
+        _, out, _ = chercher("--rule", "erreur-lente", "--match", '{"field": "host", "equals": "web-02"}', "--quiet")
+        self.assertEqual(out, "")
+
+    def test_in_et_i(self) -> None:
+        _, out, _ = chercher("--regex", "^WEB-02$", "-i", "--in", "host", "--quiet", "--fields", "host")
+        self.assertEqual(len(out.splitlines()), 4)   # lignes 3, 5, 7 et 9
+
+    def test_sans_date_comptee_sur_stderr(self) -> None:
+        code, out, err = chercher("--regex", "ERROR", fichiers=(DATES,))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertIn("5 résultat(s) sans date valide", err)
+
+    def test_couleur_forcee_et_absente(self) -> None:
+        self.assertIn("\x1b[2m", chercher("--limit", "1", "--color")[1])
+        self.assertNotIn("\x1b", chercher("--limit", "1")[1])
+        self.assertNotIn("\x1b", chercher("--limit", "1", "--color", "--no-color")[1])
+
+    def test_erreurs_de_critere_avec_option_et_code_2(self) -> None:
+        cas = ((("--regex", "("), "--regex : regex invalide"), (("--from", "28/10"), "--from : date invalide"),
+               (("--rule", "zzz"), "--rule[0] : règle inconnue"), (("--rule", "rafale-erreurs"), "--rule[0]"),
+               (("--fields", "level,nope"), "--fields[1] : champ inconnu"),
+               (("--match", '{"regex":'), "--match : JSON mal formé (ligne 1, colonne 10)"),
+               (("--match", '{"contains": 3}'), "--match.contains"),
+               (("--regex", "x", "--in", "nope"), "--in : champ inconnu"),
+               (("-i",), "-i : exige --regex"),
+               (("--from", "2026-10-29", "--to", "2026-10-28"), "--from : doit être antérieure"))
+        for options, attendu in cas:
+            code, out, err = chercher(*options)
+            self.assertEqual((code, out), (2, ""), options)
+            self.assertIn(attendu, err)
+            self.assertNotIn("Traceback", err)
+
+    def test_fichier_introuvable_code_4(self) -> None:
+        code, out, err = chercher(fichiers=(os.path.join(FIX, "absent.log"),))
+        self.assertEqual((code, out), (4, ""))
+        self.assertIn("introuvable", err)
+
+    def test_dossier_temporaire_introuvable_code_4(self) -> None:
+        code, _, err = chercher("--tmp-dir", os.path.join(FIX, "absent"))
+        self.assertEqual(code, 4)
+        self.assertIn("dossier temporaire introuvable", err)
+
+    def test_profil_invalide_code_2(self) -> None:
+        code, _, err = lancer(["search", INVALIDE, SIMPLE])
+        self.assertEqual(code, 2)
+        self.assertIn("version", err)
+
+    def test_strict_code_3(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            profil = os.path.join(tmp, "strict.json")
+            with open(EXEMPLE, encoding="utf-8") as f:
+                donnees = json.load(f)
+            donnees["unmatched"] = "strict"
+            with open(profil, "w", encoding="utf-8") as f:
+                json.dump(donnees, f)
+            code, _, err = lancer(["search", profil, os.path.join(FIX, "orphelines.log"), "--processes", "1"])
+        self.assertEqual(code, 3)
+        self.assertIn("mode strict", err)
+
+    def test_erreur_de_tri_simulee_code_4(self) -> None:
+        with mock.patch("analyseur_logs.ordre.Analyse.lire", side_effect=ErreurTri("No space left on device")):
+            code, out, err = chercher()
+        self.assertEqual((code, out), (4, ""))
+        self.assertIn("No space left on device", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_tube_ferme(self) -> None:
+        with mock.patch("analyseur_logs.cli.ecrire_csv", side_effect=BrokenPipeError()), \
+                mock.patch("os.dup2"), mock.patch("os.open", return_value=3):
+            code, _, _ = chercher("--format", "csv")
+        self.assertEqual(code, 0)
+
+    def test_aide(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit) as ctx:
+                main(["search", "--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        for option in ("--regex", "--rule", "--match", "--fields", "--from", "--limit", "--format", "--tmp-dir"):
+            self.assertIn(option, out.getvalue())
+
+
+class TestOptions(unittest.TestCase):
+    def test_lire_date(self) -> None:
+        self.assertEqual(lire_date("2026-10-28", "--from"), lire_date("2026-10-28 00:00:00", "--from"))
+        self.assertEqual(lire_date("2026-10-28 12:30", "--from") - lire_date("2026-10-28", "--from"),
+                         (12 * 60 + 30) * 60 * 10 ** 6)
+        self.assertEqual(lire_date("2026-10-28T12:00:00.5", "--to") % 10 ** 6, 500000)
+
+    def test_lire_date_refus(self) -> None:
+        for texte in ("", "28/10", "2026-13-01", "2026-10-28 24:00", "20261028", "2026-10-28Z",
+                      "2026-10-28 12:00+02:00", "2026-1-5", " 2026-10-28", "2026-10-28\n"):
+            with self.assertRaises(ErreurConfig, msg=texte):
+                lire_date(texte, "--from")
+
+    def test_lire_taille(self) -> None:
+        self.assertEqual(lire_taille("512M"), 512 * 2 ** 20)
+        self.assertEqual(lire_taille("2g"), 2 * 2 ** 30)
+        self.assertEqual(lire_taille("64K"), 65536)
+        self.assertEqual(lire_taille("1000"), 1000)
+        for texte in ("", "0", "-1", "1.5G", "M", "10T"):
+            with self.assertRaises(argparse.ArgumentTypeError, msg=texte):
+                lire_taille(texte)
+
+    def test_options_numeriques_refusees_par_argparse(self) -> None:
+        for options in (["--limit", "0"], ["--limit", "x"], ["--processes", "-1"], ["--memory", "0"]):
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    main(["search", EXEMPLE, SIMPLE] + options)
+            self.assertEqual(ctx.exception.code, 2, options)
+
+    def test_construire_demande(self) -> None:
+        args = construire_parseur().parse_args(
+            ["search", "p.json", "a.log", "--regex", "x", "-i", "--in", "message", "--match", '{"exists": true}',
+             "--rule", "r1", "--rule", "r2", "--fields", "a, b,,c", "--from", "2026-10-28"])
+        d = construire_demande(args)
+        self.assertEqual(d.match, {"all": [{"regex": "x", "field": "message", "ignore_case": True},
+                                           {"exists": True}]})
+        self.assertEqual((d.regles, d.champs), (("r1", "r2"), ("a", "b", "c")))
+        self.assertEqual(d.depuis, lire_date("2026-10-28", "--from"))
+        self.assertIsNone(d.jusqua)
+
+    def test_demande_vide(self) -> None:
+        d = construire_demande(construire_parseur().parse_args(["search", "p.json", "a.log"]))
+        self.assertEqual(d, construire_demande(construire_parseur().parse_args(["search", "p.json", "b.log"])))
+        self.assertIsNone(d.match)
 
 
 class TestModuleExecutable(unittest.TestCase):

@@ -1,15 +1,24 @@
 """Ligne de commande : analyse des arguments et appel des modules (aucune logique ici).
 
-Sous-commandes disponibles : `check` (valide un profil). Les autres (`search`,
-`stats`, `anomalies`, `report`) viendront avec leurs modules.
+Sous-commandes disponibles : `check` (valide un profil) et `search` (recherche condensée sur
+plusieurs fichiers). Les autres (`stats`, `anomalies`, `report`) viendront avec leurs modules.
 """
 import argparse
+import datetime
+import itertools
+import json
 import os
+import re
 import sys
-from typing import Callable, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
-from analyseur_logs.config import ErreurConfig, charger_profil
+from analyseur_logs.config import ErreurConfig, ErreurValidation, charger_profil, lire_texte_profil
+from analyseur_logs.moteur import microsecondes
+from analyseur_logs.ordre import Analyse, Progression, Reglages
 from analyseur_logs.parser import ArretStrict, ErreurLecture
+from analyseur_logs.recherche import DemandeRecherche, Trouvaille
+from analyseur_logs.report import (couleur_active, date_a_millisecondes, ecrire_csv, ligne_condensee,
+                                   lignes_bilan, noms_fichiers_courts)
 from analyseur_logs.suites import ErreurTri
 
 CODE_OK = 0
@@ -17,6 +26,104 @@ CODE_CONFIG_INVALIDE = 2  # profil refusé ; argparse utilise aussi 2 pour un ma
 CODE_ARRET_STRICT = 3     # mode `strict` : premier élément non reconnu
 CODE_LECTURE = 4          # fichier illisible, ou fichier temporaire / disque (tri externe)
 CODE_INTERROMPU = 130     # Ctrl+C
+SOURCE_RECHERCHE = "recherche"
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]{1,6})?)?)?")
+_TAILLE = re.compile(r"([0-9]+)([KMG]?)", re.IGNORECASE)
+_MULTIPLES = {"": 1, "K": 2 ** 10, "M": 2 ** 20, "G": 2 ** 30}
+
+
+def _erreur_recherche(option: str, message: str) -> ErreurConfig:
+    return ErreurConfig(SOURCE_RECHERCHE, [ErreurValidation(option, message)])
+
+
+def lire_date(texte: str, option: str) -> int:
+    """`AAAA-MM-JJ[ HH:MM[:SS]]` -> microsecondes depuis 1970 (même forme sur tous les Python 3.x)."""
+    if _DATE.fullmatch(texte):
+        try:
+            return microsecondes(datetime.datetime.fromisoformat(texte))
+        except ValueError:
+            pass   # jour ou heure impossible : même message que pour une forme incorrecte
+    raise _erreur_recherche(option, "date invalide « %s » (attendu AAAA-MM-JJ[ HH:MM[:SS]])" % texte)
+
+
+def lire_taille(texte: str) -> int:
+    """`512M`, `2G`, `64K` ou un nombre d'octets (type d'argument argparse)."""
+    trouve = _TAILLE.fullmatch(texte)
+    if trouve is None or int(trouve.group(1)) == 0:
+        raise argparse.ArgumentTypeError("taille invalide « %s » (exemples : 512M, 2G, 65536)" % texte)
+    return int(trouve.group(1)) * _MULTIPLES[trouve.group(2).upper()]
+
+
+def _entier_min(minimum: int) -> Callable[[str], int]:
+    def lire(texte: str) -> int:
+        try:
+            valeur = int(texte)
+        except ValueError:
+            valeur = minimum - 1
+        if valeur < minimum:
+            raise argparse.ArgumentTypeError("entier ≥ %d attendu (reçu « %s »)" % (minimum, texte))
+        return valeur
+    return lire
+
+
+def construire_demande(args: argparse.Namespace) -> DemandeRecherche:
+    """Critère de `search` à partir des options ; `ErreurConfig` (source « recherche ») si incorrect."""
+    noeuds = []  # type: List[Dict[str, Any]]
+    if args.regex is not None:
+        noeud = {"regex": args.regex}   # type: Dict[str, Any]
+        if args.dans is not None:
+            noeud["field"] = args.dans
+        if args.ignorer_casse:
+            noeud["ignore_case"] = True
+        noeuds.append(noeud)
+    elif args.dans is not None or args.ignorer_casse:
+        raise _erreur_recherche("--in" if args.dans is not None else "-i", "exige --regex")
+    if args.match is not None:
+        try:
+            noeuds.append(json.loads(args.match))
+        except json.JSONDecodeError as erreur:
+            raise _erreur_recherche("--match", "JSON mal formé (ligne %d, colonne %d)" % (erreur.lineno, erreur.colno))
+    depuis = lire_date(args.depuis, "--from") if args.depuis is not None else None
+    jusqua = lire_date(args.jusqua, "--to") if args.jusqua is not None else None
+    if depuis is not None and jusqua is not None and depuis >= jusqua:
+        raise _erreur_recherche("--from", "doit être antérieure à --to")
+    champs = tuple([c.strip() for c in args.fields.split(",") if c.strip()]) if args.fields else ()
+    return DemandeRecherche(
+        match=noeuds[0] if len(noeuds) == 1 else {"all": noeuds} if noeuds else None,
+        regles=tuple(args.rule or ()), champs=champs, depuis=depuis, jusqua=jusqua)
+
+
+def _traduire_chemins(erreur: ErreurConfig, args: argparse.Namespace) -> ErreurConfig:
+    """Chemins de `valider_selection` (`match.regex`, `rules[0]`) -> options de la ligne de commande."""
+    def option(chemin: str) -> str:
+        if chemin.startswith("rules"):
+            return "--rule" + chemin[len("rules"):]
+        if chemin.startswith("fields"):
+            return "--fields" + chemin[len("fields"):]
+        if args.match is not None:
+            return "--match" + chemin[len("match"):]
+        return "--in" if chemin.endswith(".field") else "-i" if chemin.endswith(".ignore_case") else "--regex"
+    return ErreurConfig(erreur.source, [ErreurValidation(option(e.chemin), e.message) for e in erreur.erreurs],
+                        erreur.tronque)
+
+
+def _parent() -> argparse.ArgumentParser:
+    """Options communes aux sous-commandes qui analysent des fichiers."""
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument("profil", help="chemin du profil JSON")
+    parent.add_argument("fichiers", nargs="+", metavar="fichier", help="fichiers de log (plusieurs : tri global par date)")
+    parent.add_argument("--from", dest="depuis", metavar="DATE", help="début de période, inclus (AAAA-MM-JJ[ HH:MM[:SS]])")
+    parent.add_argument("--to", dest="jusqua", metavar="DATE", help="fin de période, exclue")
+    parent.add_argument("--processes", type=_entier_min(0), default=0, metavar="N",
+                        help="processus de lecture (0 = automatique, 1 = séquentiel)")
+    parent.add_argument("--memory", type=lire_taille, default=Reglages().memoire, metavar="TAILLE",
+                        help="mémoire du tri avant écriture sur disque (défaut 512M)")
+    parent.add_argument("--tmp-dir", metavar="DOSSIER", help="dossier des fichiers temporaires du tri")
+    parent.add_argument("--quiet", action="store_true", help="ni progression ni bilan sur la sortie d'erreur")
+    parent.add_argument("--color", dest="color", action="store_const", const=True, default=None,
+                        help="forcer les couleurs")
+    parent.add_argument("--no-color", dest="color", action="store_const", const=False, help="sans couleurs")
+    return parent
 
 
 def construire_parseur() -> argparse.ArgumentParser:
@@ -28,6 +135,21 @@ def construire_parseur() -> argparse.ArgumentParser:
     check = sous.add_parser("check", help="valide un profil JSON (sortie 0 si valide, 2 sinon)")
     check.add_argument("profil", help="chemin du profil JSON")
     check.set_defaults(fonction=commande_check)
+    search = sous.add_parser(
+        "search", parents=[_parent()], help="cherche des entrées sur plusieurs fichiers, triées par date",
+        description="Affiche, par date croissante sur l'ensemble des fichiers, les entrées qui correspondent "
+                    "(critères combinés en ET). Résultats sur la sortie standard, bilan sur la sortie d'erreur.")
+    search.add_argument("--regex", metavar="MOTIF", help="regex cherchée dans toute l'entrée (ou dans --in)")
+    search.add_argument("-i", dest="ignorer_casse", action="store_true", help="--regex sans tenir compte de la casse")
+    search.add_argument("--in", dest="dans", metavar="CHAMP", help="champ visé par --regex (défaut : toute l'entrée)")
+    search.add_argument("--rule", action="append", metavar="NOM",
+                        help="règle d'entrée du profil (répétable : l'une OU l'autre)")
+    search.add_argument("--match", metavar="JSON", help="nœud de matcher complet, même grammaire que rules[].match")
+    search.add_argument("--fields", metavar="A,B,C", help="champs affichés (défaut : préréglage du profil, sinon première ligne)")
+    search.add_argument("--limit", type=_entier_min(1), metavar="N", help="s'arrêter après N résultats")
+    search.add_argument("--format", choices=("texte", "csv"), default="texte", help="format de sortie")
+    search.add_argument("--count", action="store_true", help="afficher seulement le nombre de résultats")
+    search.set_defaults(fonction=commande_search)
     return parseur
 
 
@@ -39,6 +161,79 @@ def commande_check(args: argparse.Namespace) -> int:
             print(ligne, file=sys.stderr)
         return CODE_CONFIG_INVALIDE
     print("%s : profil valide (« %s », %d règle(s))" % (args.profil, profil.name, len(profil.rules)))
+    return CODE_OK
+
+
+def _progression(quiet: bool) -> Optional[Callable[[Progression], None]]:
+    """Progression sur la sortie d'erreur, seulement si c'est un terminal."""
+    if quiet or not sys.stderr.isatty():
+        return None
+
+    def afficher(p: Progression) -> None:
+        if p.phase == "lecture":
+            texte = "lecture : %d/%d fichier(s), %d Mo" % (p.fichiers_finis, p.fichiers_total, p.octets_lus >> 20)
+        else:
+            texte = "tri : %d/%d résultat(s)" % (p.fusionnes, p.evenements)
+        sys.stderr.write("\r\x1b[K" + texte)
+        sys.stderr.flush()
+    return afficher
+
+
+def _limiter(flux: Iterator[Trouvaille], limite: Optional[int], etat: List[bool]) -> Iterator[Trouvaille]:
+    """Au plus `limite` résultats ; `etat[0]` devient vrai s'il en restait d'autres."""
+    if limite is None:
+        yield from flux
+        return
+    for n, t in enumerate(flux):
+        if n >= limite:
+            etat[0] = True
+            return
+        yield t
+
+
+def commande_search(args: argparse.Namespace) -> int:
+    return executer_analyse(lambda: _search(args))
+
+
+def _search(args: argparse.Namespace) -> int:
+    texte = lire_texte_profil(args.profil)
+    demande = construire_demande(args)
+    reglages = Reglages(args.processes, args.memory, args.tmp_dir)
+    try:
+        analyse = Analyse(args.fichiers, texte, args.profil, reglages, progression=_progression(args.quiet),
+                          recherche=demande)
+    except ErreurConfig as erreur:
+        raise _traduire_chemins(erreur, args) if erreur.source == SOURCE_RECHERCHE else erreur
+    reconfigurer = getattr(sys.stdout, "reconfigure", None)
+    if reconfigurer is not None:
+        reconfigurer(errors="replace")   # un caractère inencodable ne doit pas arrêter la sortie
+    with analyse as a:
+        bilan = a.lire()
+        recherche = a.recherche
+        assert recherche is not None
+        if sys.stderr.isatty() and not args.quiet:
+            sys.stderr.write("\r\x1b[K")
+        limite_atteinte = [False]
+        if args.count:
+            trouvees = bilan.evenements if args.limit is None else min(bilan.evenements, args.limit)
+            limite_atteinte[0] = args.limit is not None and bilan.evenements > args.limit
+            print(trouvees)
+        else:
+            noms = noms_fichiers_courts(a.fichiers)
+            avec_ms = date_a_millisecondes(a.profil)
+            flux = _limiter(a.trouvailles(), args.limit, limite_atteinte)
+            if args.format == "csv":
+                trouvees = ecrire_csv(flux, sys.stdout, noms, recherche.champs, recherche.types, avec_ms)
+            else:
+                couleur = couleur_active(args.color, sys.stdout, os.environ)
+                trouvees = 0
+                for t in flux:
+                    print(ligne_condensee(t, recherche.champs, recherche.types, noms[t.fichier], avec_ms, couleur))
+                    trouvees += 1
+        sys.stdout.flush()
+    if not args.quiet:
+        for ligne in lignes_bilan(bilan, trouvees, limite_atteinte[0]):
+            print(ligne, file=sys.stderr)
     return CODE_OK
 
 
