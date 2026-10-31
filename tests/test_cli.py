@@ -5,6 +5,8 @@ import importlib
 import io
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,12 +14,13 @@ import unittest
 from typing import List, Tuple
 from unittest import mock
 
+import analyseur_logs
 from analyseur_logs.cli import (CODE_CONFIG_INVALIDE, CODE_DETECTION, CODE_INTERNE, CODE_OK, construire_demande, construire_parseur,
                                 _progression, executer_analyse, lire_date, lire_taille, main)
 from analyseur_logs.config import ErreurConfig, ErreurValidation
 from analyseur_logs.ordre import Progression
 from analyseur_logs.parser import ArretStrict, ErreurLecture
-from analyseur_logs.suites import ErreurTri
+from analyseur_logs.suites import ErreurProcessus, ErreurTri
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
@@ -40,6 +43,14 @@ class TestMain(unittest.TestCase):
         self.assertIn("exemple-fictif", out)
         self.assertIn("6 règle(s)", out)
         self.assertEqual(err, "")
+
+    def test_check_affiche_l_empreinte_du_fichier(self) -> None:
+        import hashlib
+        with open(EXEMPLE, "rb") as f:
+            attendu = hashlib.sha256(f.read()).hexdigest()
+        code, out, _ = lancer(["check", EXEMPLE])
+        self.assertEqual(code, CODE_OK)
+        self.assertIn("empreinte SHA-256 : " + attendu, out)
 
     def test_profil_invalide(self) -> None:
         code, out, err = lancer(["check", INVALIDE])
@@ -172,10 +183,20 @@ class TestExecuterAnalyse(unittest.TestCase):
 
     def test_tri_disque_plein(self) -> None:
         code, err = self.executer(lever(ErreurTri("disque plein")))
-        self.assertEqual(code, 4)
+        self.assertEqual(code, 5)
         self.assertIn("disque plein", err)
         self.assertIn("--tmp-dir", err)
         self.assertNotIn("Traceback", err)
+
+    def test_processus_de_lecture_message_et_code_propres(self) -> None:
+        code, err = self.executer(lever(ErreurProcessus("un processus d'analyse s'est arrêté brutalement")))
+        self.assertEqual(code, 5)
+        self.assertIn("--processes 1", err)
+        self.assertNotIn("--tmp-dir", err)
+
+    def test_log_illisible_reste_4(self) -> None:
+        code, _ = self.executer(lever(ErreurLecture("a.log", "droits")))
+        self.assertEqual(code, 4)
 
     def test_interruption(self) -> None:
         code, err = self.executer(lever(KeyboardInterrupt()))
@@ -227,11 +248,268 @@ class TestRegexLentes(unittest.TestCase):
         self.assertIn("rules[6].match.regex : avertissement", err)
 
 
+class TestProvenanceDuRapport(unittest.TestCase):
+    """`report` écrit de quoi refaire la même exécution (texte en tête, CSV après l'en-tête, HTML en fin de page)."""
+
+    def lancer_report(self, *options: str) -> Tuple[int, str, str]:
+        with mock.patch("analyseur_logs.cli._genere_le", return_value="2026-10-31T14:05:12+01:00"):
+            return lancer(["report", EXEMPLE, RAFALE, "--processes", "1", "--quiet"] + list(options))
+
+    def empreinte(self) -> str:
+        import hashlib
+        with open(EXEMPLE, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
+    def test_texte_en_tete_avant_le_bilan(self) -> None:
+        code, out, _ = self.lancer_report()
+        self.assertEqual(code, 0)
+        lignes = out.splitlines()
+        i, j = lignes.index("== Provenance =="), lignes.index("== Bilan ==")
+        self.assertLess(i, j)
+        bloc = "\n".join(lignes[i:j])
+        self.assertIn("outil : analyseur-logs %s (Python " % analyseur_logs.__version__, bloc)
+        self.assertIn("généré le : 2026-10-31T14:05:12+01:00", bloc)
+        self.assertIn("profil : %s (grammaire 1)" % EXEMPLE, bloc)
+        self.assertIn("empreinte SHA-256 du profil : " + self.empreinte(), bloc)
+        self.assertIn("dossier : " + os.getcwd(), bloc)
+        self.assertIn("commande : analyseur-logs report %s %s --processes 1 --quiet" % (EXEMPLE, RAFALE), bloc)
+        self.assertIn("fichiers : 1 (%d octets)" % os.path.getsize(RAFALE), bloc)
+        self.assertIn("%s : %d octets, modifié le " % (os.path.abspath(RAFALE), os.path.getsize(RAFALE)), bloc)
+
+    def test_csv_premiere_ligne_inchangee_et_cinq_colonnes(self) -> None:
+        import csv
+        code, out, _ = self.lancer_report("--format", "csv")
+        self.assertEqual(code, 0)
+        lignes = out.splitlines()
+        self.assertEqual(lignes[0], "section,champ,cle,valeur,erreur_max")
+        lecture = list(csv.reader(io.StringIO(out)))
+        self.assertTrue(all(len(l) == 5 for l in lecture))
+        provenance = {l[2]: l[3] for l in lecture if l[0] == "provenance" and not l[1]}
+        self.assertEqual(provenance["profil_sha256"], self.empreinte())
+        self.assertEqual(provenance["genere_le"], "2026-10-31T14:05:12+01:00")
+        self.assertEqual(provenance["grammaire"], "1")
+        fichiers = [l for l in lecture if l[0] == "provenance" and l[1] == "fichier"]
+        self.assertEqual([(l[2], l[3]) for l in fichiers], [(os.path.abspath(RAFALE), str(os.path.getsize(RAFALE)))])
+        premiere_donnee = next(i for i, l in enumerate(lecture) if l[0] == "total")
+        self.assertTrue(all(l[0] == "provenance" for l in lecture[1:premiere_donnee]))   # juste après l'en-tête
+
+    def test_html_section_et_generator(self) -> None:
+        code, out, _ = self.lancer_report("--format", "html")
+        self.assertEqual(code, 0)
+        self.assertIn('<meta name="generator" content="analyseur-logs %s">' % analyseur_logs.__version__, out)
+        self.assertIn("<h2>Provenance</h2>", out)
+        self.assertIn(self.empreinte(), out)
+        self.assertLess(out.index("<h2>Anomalies"), out.index("<h2>Provenance</h2>"))   # la page commence par le bilan
+
+    def test_source_date_epoch_rend_le_rapport_reproductible(self) -> None:
+        with mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "0"}):
+            un = lancer(["report", EXEMPLE, RAFALE, "--processes", "1", "--quiet"])
+            deux = lancer(["report", EXEMPLE, RAFALE, "--processes", "1", "--quiet"])
+        self.assertEqual(un, deux)
+        self.assertIn("généré le : 1970-01-01T00:00:00+00:00", un[1])
+
+    def test_autres_commandes_sans_en_tete(self) -> None:
+        _, out, _ = lancer(["search", EXEMPLE, RAFALE, "--processes", "1", "--quiet", "--format", "csv",
+                            "--regex", "ERROR"])
+        self.assertTrue(out.startswith("date,"), out[:40])
+        self.assertNotIn("provenance", out)
+        _, out, _ = lancer(["stats", EXEMPLE, RAFALE, "--processes", "1", "--quiet", "--format", "csv"])
+        self.assertNotIn("provenance", out)
+
+    def test_dossier_en_argument_liste_les_fichiers_elargis(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for nom in ("a.log", "b.log"):
+                shutil.copyfile(RAFALE, os.path.join(tmp, nom))
+            with mock.patch("analyseur_logs.cli._genere_le", return_value="t"):
+                _, out, _ = lancer(["report", EXEMPLE, tmp, "--processes", "1", "--quiet"])
+        self.assertIn("fichiers : 2 (%d octets)" % (2 * os.path.getsize(RAFALE)), out)
+        self.assertIn("commande : analyseur-logs report %s %s" % (EXEMPLE, shlex.quote(tmp)), out)
+
+    def test_fichier_vide(self) -> None:
+        with mock.patch("analyseur_logs.cli._genere_le", return_value="t"):
+            _, out, _ = lancer(["report", EXEMPLE, os.path.join(FIX, "vide.log"), "--processes", "1", "--quiet"])
+        self.assertIn("fichiers : 1 (0 octets)", out)
+
+
+class TestJournalCli(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.log = os.path.join(self.tmp.name, "run.log")
+
+    def lire(self) -> str:
+        with open(self.log, encoding="utf-8") as f:
+            return f.read()
+
+    def test_journal_complet_d_un_report(self) -> None:
+        code, _, err = lancer(["report", EXEMPLE, RAFALE, SEQUENCE, "--processes", "1", "--quiet", "--log", self.log])
+        self.assertEqual((code, err), (0, ""))   # rien sur la sortie d'erreur : tout va dans le fichier
+        texte = self.lire()
+        for attendu in ("INFO début : analyseur-logs %s" % analyseur_logs.__version__, "INFO commande : analyseur-logs report",
+                        "INFO profil : %s, sha256 " % EXEMPLE, "INFO fichiers : 2,", "INFO lecture %s : " % os.path.abspath(RAFALE),
+                        "INFO lecture %s : " % os.path.abspath(SEQUENCE), "INFO phase lecture : ", "INFO phase fusion : ",
+                        "INFO fin : code 0, "):
+            self.assertIn(attendu, texte)
+        self.assertRegex(texte, r"(?m)^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d INFO début")
+        self.assertRegex(texte, r"\d+ entrées, \d+\.\d s \(")
+        self.assertNotIn("DEBUG", texte)
+
+    def test_ajout_en_fin_de_fichier(self) -> None:
+        for _ in range(2):
+            lancer(["check", EXEMPLE, "--log", self.log])
+        self.assertEqual(self.lire().count("INFO début"), 2)
+
+    def test_check_journalise(self) -> None:
+        code, out, err = lancer(["check", EXEMPLE, "--log", self.log])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("INFO fin : code 0", self.lire())
+
+    def test_erreur_du_profil_dans_le_journal_avec_le_code(self) -> None:
+        code, _, _ = lancer(["check", INVALIDE, "--log", self.log])
+        self.assertEqual(code, CODE_CONFIG_INVALIDE)
+        texte = self.lire()
+        self.assertIn("INFO fin : code 2", texte)
+
+    def test_debordement_sur_disque_chiffre(self) -> None:
+        from analyseur_logs import ordre
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            code, _, _ = lancer(["search", EXEMPLE, RAFALE, SEQUENCE, "--processes", "1", "--quiet", "--regex", ".",
+                                 "--memory", "1", "--count", "--log", self.log])
+        self.assertEqual(code, 0)
+        self.assertRegex(self.lire(), r"INFO lecture .*rafale\.log : .* 0 suite\(s\) sur disque")   # --count n'écrit rien
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            lancer(["search", EXEMPLE, RAFALE, SEQUENCE, "--processes", "1", "--quiet", "--regex", ".",
+                    "--memory", "1", "--log", self.log])
+        self.assertRegex(self.lire(), r"[1-9]\d* suite\(s\) sur disque \([1-9]\d* octets\)")
+
+    def test_avertissements_journalises(self) -> None:
+        with mock.patch("analyseur_logs.suites.diagnostiquer_dossier", return_value=["dossier en mémoire"]):
+            from analyseur_logs import ordre
+            with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+                lancer(["search", EXEMPLE, RAFALE, "--processes", "1", "--quiet", "--regex", ".", "--memory", "1",
+                        "--log", self.log])
+        self.assertIn("WARNING dossier en mémoire", self.lire())
+
+    def test_erreur_interne_journalisee_avec_trace_en_debug(self) -> None:
+        with mock.patch("analyseur_logs.cli.charger_profil_texte", side_effect=ValueError("boum")):
+            code, _, err = lancer(["check", EXEMPLE, "--log", self.log, "--debug"])
+        self.assertEqual(code, CODE_INTERNE)
+        texte = self.lire()
+        self.assertIn("ERROR erreur interne : ValueError : boum", texte)
+        self.assertIn("Traceback", texte)
+        self.assertIn("INFO fin : code 70", texte)
+
+    def test_log_impossible_a_ouvrir_code_5_sans_trace(self) -> None:
+        code, _, err = lancer(["check", EXEMPLE, "--log", os.path.join(self.tmp.name, "absent", "j.log")])
+        self.assertEqual(code, 5)
+        self.assertIn("journal impossible à ouvrir", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_log_ne_peut_pas_etre_un_log_analyse_ni_la_sortie(self) -> None:
+        copie = os.path.join(self.tmp.name, "a.log")
+        shutil.copyfile(RAFALE, copie)
+        code, _, err = lancer(["report", EXEMPLE, copie, "--quiet", "--log", copie])
+        self.assertEqual(code, CODE_CONFIG_INVALIDE)
+        self.assertIn("un log à analyser", err)
+        with open(copie, encoding="utf-8") as f:
+            self.assertEqual(f.read(), open(RAFALE, encoding="utf-8").read())   # rien n'y a été écrit
+        sortie = os.path.join(self.tmp.name, "rapport.txt")
+        open(sortie, "w").close()
+        code, _, err = lancer(["report", EXEMPLE, RAFALE, "--quiet", "-o", sortie, "--log", sortie])
+        self.assertEqual(code, CODE_CONFIG_INVALIDE)
+        self.assertIn("fichier de sortie", err)
+
+    def test_log_dans_un_dossier_analyse_refuse(self) -> None:
+        shutil.copyfile(RAFALE, os.path.join(self.tmp.name, "a.log"))
+        dedans = os.path.join(self.tmp.name, "run.log")
+        open(dedans, "w").close()
+        code, _, err = lancer(["report", EXEMPLE, self.tmp.name, "--quiet", "--log", dedans])
+        self.assertEqual(code, CODE_CONFIG_INVALIDE)
+        self.assertIn("un log à analyser", err)
+
+    def test_log_et_sortie_identiques_meme_inexistants(self) -> None:
+        cible = os.path.join(self.tmp.name, "meme.txt")
+        code, _, err = lancer(["report", EXEMPLE, RAFALE, "--quiet", "-o", cible, "--log", cible])
+        self.assertEqual(code, CODE_CONFIG_INVALIDE)
+        self.assertIn("fichier de sortie", err)
+        self.assertFalse(os.path.exists(cible))   # ni le journal ni le rapport n'ont été créés
+
+    def test_debug_sans_log_une_seule_trace_et_pas_de_doublon_d_erreur(self) -> None:
+        with mock.patch("analyseur_logs.cli.charger_profil_texte", side_effect=ValueError("boum")):
+            _, _, err = lancer(["check", EXEMPLE, "--debug"])
+        self.assertEqual(err.count("Traceback"), 1)
+        self.assertEqual(err.count("erreur interne inattendue"), 1)
+        _, _, err = lancer(["check", INVALIDE, "--debug"])
+        self.assertFalse([l for l in err.splitlines() if " ERROR " in l])
+
+    def test_ctrl_c_journalise_avec_sa_cause(self) -> None:
+        with mock.patch("analyseur_logs.cli._search", side_effect=KeyboardInterrupt()):
+            code, _, _ = lancer(["search", EXEMPLE, SIMPLE, "--log", self.log])
+        self.assertEqual(code, 130)
+        self.assertIn("ERROR interrompu (Ctrl+C)", self.lire())
+
+    def test_sans_log_ni_debug_rien_n_est_ecrit(self) -> None:
+        code, out, err = lancer(["check", EXEMPLE])
+        self.assertEqual(err, "")
+        self.assertNotIn("INFO", out)
+
+    def test_debug_sans_log_ecrit_le_journal_sur_la_sortie_d_erreur(self) -> None:
+        code, _, err = lancer(["check", EXEMPLE, "--debug"])
+        self.assertEqual(code, 0)
+        self.assertIn("INFO début", err)
+        self.assertIn("INFO fin : code 0", err)
+
+    def test_gestionnaires_retires_apres_l_execution(self) -> None:
+        import logging
+        avant = list(logging.getLogger("analyseur_logs").handlers)
+        lancer(["check", EXEMPLE, "--log", self.log])
+        lancer(["check", EXEMPLE, "--debug"])
+        self.assertEqual(logging.getLogger("analyseur_logs").handlers, avant)
+        self.assertTrue(logging.getLogger("analyseur_logs").propagate)
+
+    def test_arret_par_signal_ecrit_la_ligne_de_fin(self) -> None:
+        from analyseur_logs.signaux import ArretSignal
+        import signal as _signal
+        with mock.patch("analyseur_logs.cli._search", side_effect=ArretSignal(_signal.SIGTERM)):
+            code, _, _ = lancer(["search", EXEMPLE, SIMPLE, "--log", self.log])
+        self.assertEqual(code, 143)
+        texte = self.lire()
+        self.assertIn("ERROR interrompu par SIGTERM", texte)
+        self.assertIn("INFO fin : code 143", texte)
+
+
+class TestVersion(unittest.TestCase):
+    def test_version_sur_la_sortie_standard_code_0(self) -> None:
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie), self.assertRaises(SystemExit) as ctx:
+            main(["--version"])
+        self.assertEqual(ctx.exception.code, 0)
+        texte = sortie.getvalue()
+        self.assertTrue(texte.startswith("analyseur-logs %s (Python " % analyseur_logs.__version__), texte)
+        self.assertIn("grammaire de profil 1", texte)
+        self.assertEqual(len(texte.splitlines()), 1)
+
+    def test_numero_au_format_majeur_mineur_correctif(self) -> None:
+        self.assertRegex(analyseur_logs.__version__, r"^\d+\.\d+\.\d+$")
+
+    def test_aide_mentionne_version(self) -> None:
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie), self.assertRaises(SystemExit):
+            main(["--help"])
+        self.assertIn("--version", sortie.getvalue())
+        self.assertIn("affiche la version", sortie.getvalue())
+
+    def test_bibliotheque_muette_sans_journal(self) -> None:
+        import logging
+        manipulateurs = logging.getLogger("analyseur_logs").handlers
+        self.assertTrue(any(isinstance(h, logging.NullHandler) for h in manipulateurs))
+
+
 class TestErreurInterne(unittest.TestCase):
     """Filet de `main` : une erreur inattendue donne un message court et le code 70, jamais une trace."""
 
     def test_message_court_sans_trace(self) -> None:
-        with mock.patch("analyseur_logs.cli.charger_profil", side_effect=ValueError("boum")):
+        with mock.patch("analyseur_logs.cli.charger_profil_texte", side_effect=ValueError("boum")):
             code, out, err = lancer(["check", EXEMPLE])
         self.assertEqual(code, CODE_INTERNE)
         self.assertEqual(out, "")
@@ -240,14 +518,14 @@ class TestErreurInterne(unittest.TestCase):
         self.assertNotIn("Traceback", err)
 
     def test_debug_affiche_la_trace(self) -> None:
-        with mock.patch("analyseur_logs.cli.charger_profil", side_effect=RuntimeError("boum")):
+        with mock.patch("analyseur_logs.cli.charger_profil_texte", side_effect=RuntimeError("boum")):
             code, _, err = lancer(["check", EXEMPLE, "--debug"])
         self.assertEqual(code, CODE_INTERNE)
         self.assertIn("Traceback", err)
         self.assertIn("RuntimeError: boum", err)
 
     def test_memoire_message_dedie(self) -> None:
-        with mock.patch("analyseur_logs.cli.charger_profil", side_effect=MemoryError()):
+        with mock.patch("analyseur_logs.cli.charger_profil_texte", side_effect=MemoryError()):
             code, _, err = lancer(["check", EXEMPLE])
         self.assertEqual(code, CODE_INTERNE)
         self.assertIn("mémoire insuffisante", err)
@@ -459,9 +737,9 @@ class TestSearch(unittest.TestCase):
         self.assertEqual((code, out), (4, ""))
         self.assertIn("introuvable", err)
 
-    def test_dossier_temporaire_introuvable_code_4(self) -> None:
+    def test_dossier_temporaire_introuvable_code_5(self) -> None:
         code, _, err = chercher("--tmp-dir", os.path.join(FIX, "absent"))
-        self.assertEqual(code, 4)
+        self.assertEqual(code, 5)
         self.assertIn("dossier temporaire introuvable", err)
 
     def test_profil_invalide_code_2(self) -> None:
@@ -481,10 +759,10 @@ class TestSearch(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("mode strict", err)
 
-    def test_erreur_de_tri_simulee_code_4(self) -> None:
+    def test_erreur_de_tri_simulee_code_5(self) -> None:
         with mock.patch("analyseur_logs.ordre.Analyse.lire", side_effect=ErreurTri("No space left on device")):
             code, out, err = chercher()
-        self.assertEqual((code, out), (4, ""))
+        self.assertEqual((code, out), (5, ""))
         self.assertIn("No space left on device", err)
         self.assertNotIn("Traceback", err)
 
@@ -873,10 +1151,10 @@ class TestReport(unittest.TestCase):
             with open(sortie, encoding="utf-8") as f:
                 self.assertEqual(f.read(), "ancien")
 
-    def test_dossier_de_sortie_inexistant_code_4(self) -> None:
+    def test_dossier_de_sortie_inexistant_code_5(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             code, _, err = rapport("-o", os.path.join(tmp, "nope", "r.txt"), "--quiet")
-        self.assertEqual(code, 4)
+        self.assertEqual(code, 5)
         self.assertIn("erreur de fichier", err)
         self.assertIn("dossier de sortie introuvable", err)
         self.assertIn("nope", err)
@@ -888,7 +1166,7 @@ class TestReport(unittest.TestCase):
             cible = os.path.join(tmp, "r.txt")
             with mock.patch("tempfile.mkstemp", side_effect=PermissionError(13, "Permission denied")):
                 code, _, err = rapport("-o", cible, "--quiet")
-        self.assertEqual(code, 4)
+        self.assertEqual(code, 5)
         self.assertIn(cible, err)
         self.assertNotIn(".rapport-", err)
 
@@ -931,7 +1209,8 @@ class TestReport(unittest.TestCase):
         options = ["--count-by", "level,host", "--summary", "duree", "--quiet"]
         un = lancer(["report", EXEMPLE, RAFALE, SEQUENCE, SIMPLE, "--processes", "1"] + options)
         deux = lancer(["report", EXEMPLE, RAFALE, SEQUENCE, SIMPLE, "--processes", "2"] + options)
-        self.assertEqual(un, deux)
+        sans_commande = lambda r: (r[0], [l for l in r[1].splitlines() if not l.startswith(("commande :", "généré le :"))], r[2])  # noqa: E731
+        self.assertEqual(sans_commande(un), sans_commande(deux))   # seules la commande et la date enregistrées diffèrent
 
     def test_fichier_vide_et_tube_ferme(self) -> None:
         code, out, _ = rapport("--quiet", fichiers=(os.path.join(FIX, "vide.log"),))
@@ -1185,7 +1464,7 @@ def aide(*args: str, colonnes: str = "100") -> str:
 class TestAide(unittest.TestCase):
     def test_aide_generale_explique_le_principe_et_les_premiers_pas(self) -> None:
         texte = aide()
-        for attendu in ("utilisation : analyseur-logs [-h] COMMANDE ...", "PROFIL", "COMMANDE", "Premiers pas",
+        for attendu in ("utilisation : analyseur-logs [-h] [--version] COMMANDE ...", "PROFIL", "COMMANDE", "Premiers pas",
                         "analyseur-logs COMMANDE --help", "Codes de sortie", "profiles/exemple.json"):
             self.assertIn(attendu, texte)
         for commande in COMMANDES:

@@ -40,7 +40,8 @@ Le détail d'une commande, ses options et d'autres exemples :   analyseur-logs C
     progression vont sur la sortie d'erreur (--quiet pour les masquer).
   - Dates : AAAA-MM-JJ ou « AAAA-MM-JJ HH:MM[:SS] », heure du log, sans fuseau horaire.
   - Codes de sortie : 0 succès ; 1 détections (anomalies --fail-on-detection) ; 2 profil ou option invalide ;
-    3 arrêt en mode strict (ligne non reconnue) ; 4 fichier illisible ou disque ;
+    3 arrêt en mode strict (ligne non reconnue) ; 4 log illisible ;
+    5 écriture impossible (rapport -o, disque ou dossier temporaire, processus de lecture) ;
     70 erreur interne (relancer avec --debug) ;
     130 Ctrl+C ; 129 et 143 arrêt par un signal (fermeture du terminal, kill) : le nettoyage est fait.
   - Rien à installer : ./analyseur-logs depuis le dossier du projet, ou PYTHONPATH=src python3 -m analyseur_logs."""
@@ -188,7 +189,11 @@ Exemples
   - Les options de « stats » (--count-by, --summary, --by, --top...) règlent les statistiques ; --rule choisit
     les règles d'anomalies. Pas de critère de recherche (--regex) : pour cela, utilisez « search » ou « stats ».
   - Au plus --max-detections détections sont listées par règle ; le total reste exact. La liste complète :
-    analyseur-logs anomalies profil.json app-*.log --rule NOM --format csv"""
+    analyseur-logs anomalies profil.json app-*.log --rule NOM --format csv
+  - Traçabilité : le rapport (texte, CSV, HTML) porte la version de l'outil, l'empreinte SHA-256 du profil
+    (celle de « sha256sum profil.json »), la date, le dossier, la commande et les fichiers lus (taille, date de
+    modification). SOURCE_DATE_EPOCH fixe la date (rapports reproductibles). --log FICHIER garde en plus un
+    journal des durées et des avertissements."""
 
 # ---------------------------------------------------------------------- erreurs
 

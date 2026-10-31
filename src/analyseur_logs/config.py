@@ -13,6 +13,7 @@ utilise ; un champ au type invalide devient « indéterminé », etc.
 import codecs
 import datetime
 import difflib
+import hashlib
 import json
 import math
 import os
@@ -290,6 +291,12 @@ def charger_profil(chemin: str) -> Profil:
     return charger_profil_texte(lire_texte_profil(chemin), chemin)
 
 
+@dataclass(frozen=True)
+class ProfilLu:
+    texte: str      # UTF-8, BOM retiré
+    sha256: str     # empreinte des octets exacts du fichier (BOM compris) : celle de `sha256sum profil.json`
+
+
 def lire_texte_profil(chemin: str) -> str:
     """Texte du fichier de profil (UTF-8, BOM retiré) ; lève `ErreurConfig` s'il est illisible.
 
@@ -297,6 +304,11 @@ def lire_texte_profil(chemin: str) -> str:
     parallèle : chacun le valide lui-même (un `Profil` n'est pas sérialisable) et tous
     voient le même profil même si le fichier change entre-temps.
     """
+    return lire_profil(chemin).texte
+
+
+def lire_profil(chemin: str) -> ProfilLu:
+    """Texte et empreinte SHA-256 du fichier de profil, lus en une seule fois ; mêmes erreurs que `lire_texte_profil`."""
     try:
         etat = os.stat(chemin)
     except FileNotFoundError:
@@ -312,13 +324,14 @@ def lire_texte_profil(chemin: str) -> str:
         raise _erreur_fichier(chemin, "profil trop gros (%d octets, maximum %d)"
                               % (etat.st_size, TAILLE_MAX_PROFIL))
     try:
-        with open(chemin, encoding="utf-8-sig") as f:
-            texte = f.read()
+        with open(chemin, "rb") as f:
+            octets = f.read()
+        texte = octets.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise _erreur_fichier(chemin, "le profil n'est pas de l'UTF-8")
     except OSError as e:
         raise _erreur_fichier(chemin, "lecture impossible : %s" % (e.strerror or e))
-    return texte
+    return ProfilLu(texte, hashlib.sha256(octets).hexdigest())
 
 
 def charger_profil_texte(texte: str, source: str = "<texte>") -> Profil:

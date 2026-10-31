@@ -919,6 +919,14 @@ class TestLignesBornees(unittest.TestCase):
         self.assertEqual(entrees[0].lignes, [horo(1)])
         self.assertEqual((entrees[0].nb_lignes, entrees[0].tronquee, stats.tronquees), (3, True, 1))
 
+    def test_date_de_modification_relevee_meme_fichier_vide(self) -> None:
+        chemin = os.path.join(self.tmp.name, "vide.log")
+        open(chemin, "w").close()
+        os.utime(chemin, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
+        stats = Statistiques(chemin)
+        self.assertEqual(list(lire_fichier(chemin, profil(), stats)), [])
+        self.assertEqual((stats.modifie_ns, stats.octets_total), (1_700_000_000_000_000_000, 0))
+
     def test_valeurs_par_defaut(self) -> None:
         p = profil()
         self.assertEqual((p.max_line_length, p.max_entry_length, p.max_key_length), (65536, 1048576, 200))

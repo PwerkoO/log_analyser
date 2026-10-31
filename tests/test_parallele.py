@@ -17,7 +17,7 @@ from analyseur_logs.ordre import Analyse, Reglages
 from analyseur_logs.parser import ArretStrict
 from analyseur_logs.recherche import DemandeRecherche
 from analyseur_logs.stats import DemandeStats
-from analyseur_logs.suites import ErreurTri
+from analyseur_logs.suites import ErreurProcessus, ErreurTri
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
@@ -177,7 +177,7 @@ class TestParallele(unittest.TestCase):
         chemins = self.trois()
         with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
                      progression=progression) as a:
-            with self.assertRaises(ErreurTri) as ctx:
+            with self.assertRaises(ErreurProcessus) as ctx:
                 a.lire()
         self.assertIn("démarrage", str(ctx.exception))
         self.assertIn("mémoire", str(ctx.exception))

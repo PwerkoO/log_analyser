@@ -36,7 +36,7 @@ from analyseur_logs.ordre import (GARDER_MAX_PARALLELE, OCTETS_PAR_EVENEMENT, An
 from analyseur_logs.parser import Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Recherche
 from analyseur_logs.stats import CalculStats, DemandeStats
-from analyseur_logs.suites import DossierSession, ErreurTri
+from analyseur_logs.suites import DossierSession, ErreurProcessus, ErreurTri
 
 DELAI_GRACE = 3.0     # secondes laissées aux processus pour s'arrêter d'eux-mêmes après la demande d'arrêt
 DELAI_KILL = 1.0      # puis après terminate() avant kill()
@@ -143,7 +143,7 @@ def _lancer(ctx: Any, nombre: int, initargs: Tuple[Any, ...], chemins: Sequence[
             ouvrier.start()
             ouvriers.append(ouvrier)
     except OSError as e:
-        raise ErreurTri("impossible de lancer les processus d'analyse (%s) : essayez --processes 1" % e)
+        raise ErreurProcessus("impossible de lancer les processus d'analyse (%s) : essayez --processes 1" % e)
 
 
 def _arreter(ouvriers: Sequence[Any], vider: Callable[[], None], delai: float, delai_kill: float,
@@ -228,10 +228,10 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
                 (recus if genre == "fini" else erreurs)[index] = valeur
             except queue.Empty:
                 if arret_demande is None and any(o.exitcode not in (None, 0) for o in ouvriers):
-                    raise ErreurTri("un processus d'analyse s'est arrêté brutalement "
-                                    "(échec au démarrage ou mémoire insuffisante ?)")
+                    raise ErreurProcessus("un processus d'analyse s'est arrêté brutalement "
+                                          "(échec au démarrage ou mémoire insuffisante ?)")
             except (OSError, EOFError, ValueError) as e:
-                raise ErreurTri("échange avec un processus d'analyse impossible : %s" % e)
+                raise ErreurProcessus("échange avec un processus d'analyse impossible : %s" % e)
             while absorbes in recus:
                 analyse.absorber(recus[absorbes])   # dans l'ordre des numéros, dès que le préfixe est fini
                 absorbes += 1

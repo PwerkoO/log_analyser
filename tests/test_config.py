@@ -256,6 +256,47 @@ class TestLecture(unittest.TestCase):
         self.assertEqual(str(ctx.exception), "\n".join(ctx.exception.lignes()))
 
 
+class TestLireProfil(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def ecrire(self, octets: bytes, nom: str = "p.json") -> str:
+        chemin = os.path.join(self.tmp.name, nom)
+        with open(chemin, "wb") as f:
+            f.write(octets)
+        return chemin
+
+    def test_empreinte_des_octets_exacts_bom_compris(self) -> None:
+        import hashlib
+        contenu = json.dumps(base()).encode("utf-8")
+        avec_bom = self.ecrire(b"\xef\xbb\xbf" + contenu, "bom.json")
+        sans_bom = self.ecrire(contenu, "nu.json")
+        lu = config.lire_profil(avec_bom)
+        self.assertEqual(lu.sha256, hashlib.sha256(b"\xef\xbb\xbf" + contenu).hexdigest())   # = sha256sum
+        self.assertFalse(lu.texte.startswith("\ufeff"))
+        self.assertEqual(lu.texte, config.lire_profil(sans_bom).texte)
+        self.assertNotEqual(lu.sha256, config.lire_profil(sans_bom).sha256)
+        self.assertEqual(len(lu.sha256), 64)
+
+    def test_lire_texte_profil_inchange(self) -> None:
+        chemin = self.ecrire(b"\xef\xbb\xbf{}")
+        self.assertEqual(lire_texte_profil(chemin), "{}")
+
+    def test_memes_erreurs_qu_avant(self) -> None:
+        with self.assertRaises(ErreurConfig) as ctx:
+            config.lire_profil(os.path.join(self.tmp.name, "absent.json"))
+        self.assertIn("introuvable", ctx.exception.erreurs[0].message)
+        with self.assertRaises(ErreurConfig) as ctx:
+            config.lire_profil(self.ecrire(b"\xff\xfe\x00bad"))
+        self.assertIn("pas de l'UTF-8", ctx.exception.erreurs[0].message)
+        with self.assertRaises(ErreurConfig) as ctx:
+            config.lire_profil(self.tmp.name)
+        self.assertIn("dossier", ctx.exception.erreurs[0].message)
+        vide = config.lire_profil(self.ecrire(b""))   # lire ne juge pas : c'est charger_profil_texte qui refuse
+        self.assertEqual(vide.texte, "")
+
+
 class TestPlafond(unittest.TestCase):
     def _profil_avec_erreurs(self, n: int) -> Dict[str, Any]:
         d = base()

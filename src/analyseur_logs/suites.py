@@ -45,12 +45,17 @@ class ErreurTri(Exception):
     """Fichier temporaire abîmé, disque plein, dossier inutilisable : un seul argument (picklable)."""
 
 
+class ErreurProcessus(ErreurTri):
+    """Un processus de lecture n'a pas pu démarrer, est mort ou ne répond plus (≠ problème de disque)."""
+
+
 @dataclass(frozen=True)
 class Suite:
     chemin: str
     n: int
     premier: CLE_TRI     # préfixe unique du premier et du dernier événement
     dernier: CLE_TRI
+    octets: int = 0      # taille du fichier (journal : combien le tri a écrit sur disque)
 
 
 def _debut_processus(pid: int) -> Optional[int]:
@@ -269,6 +274,7 @@ class EcrivainSuite:
         self.n = 0
         self._premier = None  # type: Optional[CLE_TRI]
         self._dernier = None  # type: Optional[CLE_TRI]
+        self._octets = 0
         try:
             self._f = open(chemin, "wb")  # type: Optional[BinaryIO]
             self._f.write(ENTETE)
@@ -292,12 +298,13 @@ class EcrivainSuite:
     def fermer(self) -> Suite:
         if self._f is not None:
             try:
+                self._octets = self._f.tell()
                 self._f.close()
             except OSError as e:
                 raise ErreurTri("écriture impossible dans %s : %s" % (self.chemin, e))
             self._f = None
         zero = (0, 0, 0, 0)
-        return Suite(self.chemin, self.n, self._premier or zero, self._dernier or zero)
+        return Suite(self.chemin, self.n, self._premier or zero, self._dernier or zero, self._octets)
 
     def abandonner(self) -> None:
         if self._f is not None:

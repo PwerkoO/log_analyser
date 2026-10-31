@@ -75,6 +75,7 @@ class Statistiques:
                                             # (celles au niveau invalide comptent, celles à la date invalide non)
     octets_lus: int = 0                     # position dans le fichier (progression), approximative
     octets_total: int = 0
+    modifie_ns: Optional[int] = None        # date de modification du fichier à l'ouverture (nanosecondes)
     non_reconnus: Dict[str, int] = field(default_factory=lambda: {r: 0 for r in RAISONS})
     elements: List[NonReconnu] = field(default_factory=list)   # mode `liste` seulement
     invalides: Dict[str, int] = field(default_factory=dict)    # champs de start_line et d'`extract` (moteur)
@@ -160,7 +161,9 @@ def lire_fichier(chemin: str, profil: Profil, stats: Optional[Statistiques] = No
         stats = Statistiques(chemin)
     with ouvrir_log(chemin, profil) as f:
         try:
-            stats.octets_total = os.fstat(f.fileno()).st_size
+            ouvert = os.fstat(f.fileno())
+            stats.octets_total = ouvert.st_size
+            stats.modifie_ns = ouvert.st_mtime_ns
             tampon = f.buffer
 
             def suivi() -> None:

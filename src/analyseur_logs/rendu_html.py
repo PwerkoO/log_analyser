@@ -15,6 +15,7 @@ from typing import List, Tuple
 from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.report import (_cle_texte, _compte_texte, _description, _entree_texte, _fin_texte, _format_case,
                                    _nettoyer, formater_date, formater_duree, formater_valeur, lignes_bilan_synthese)
+from analyseur_logs.provenance import Provenance
 from analyseur_logs.stats import PERCENTILES, Frequences, Resume, Serie
 from analyseur_logs.synthese import Synthese
 
@@ -171,6 +172,19 @@ def _tableau_detections(syn: Synthese, liste: list) -> str:
     return _tableau([("début", False), ("fin", False), ("clé", False), ("description", False), ("entrées", False)], lignes)
 
 
+def _bloc_provenance(p: Provenance) -> str:
+    """Section « Provenance » : de quoi refaire la même exécution (tout le texte est échappé)."""
+    lignes = ["<tr><th>%s</th>%s</tr>" % (_t(nom), _cellule(valeur, classe)) for nom, valeur, classe in [
+        ("outil", "%s (Python %s)" % (p.outil, p.python), ""), ("généré le", p.genere_le, ""),
+        ("profil", "%s (grammaire %d)" % (p.profil, p.grammaire), "mono"),
+        ("empreinte SHA-256 du profil", p.profil_sha256, "mono"), ("dossier", p.dossier, "mono"),
+        ("commande", p.commande, "mono")]]
+    fichiers = ["<tr>%s%s%s</tr>" % (_cellule(f.chemin, "mono"), _cellule(f.octets, "n"), _cellule(f.modifie or "—"))
+                for f in p.fichiers]
+    return "<table><tbody>%s</tbody></table>%s" % (
+        "".join(lignes), _tableau([("fichier", False), ("octets", True), ("modifié le", False)], fichiers))
+
+
 def page_html(syn: Synthese) -> str:
     """Page HTML complète, autonome."""
     titre = "Rapport — %s" % syn.profil
@@ -183,17 +197,22 @@ def page_html(syn: Synthese) -> str:
         stats.append(_bloc_resume(nom, syn.agregat.resumes[nom], syn.types[nom]))
     if syn.agregat.serie is not None:
         stats.append(_bloc_serie(syn.agregat.serie))
+    generateur = ('<meta name="generator" content="%s">' % html.escape(syn.provenance.outil, quote=True)
+                  if syn.provenance is not None else "")
     comptes = "%d entrée(s) comptée(s)" % syn.agregat.entrees + (
         ", dont %d sans date valide (hors série)" % syn.agregat.sans_date if syn.agregat.sans_date else "")
     return (
         '<!DOCTYPE html>\n<html lang="fr"><head><meta charset="utf-8">'
         '<meta http-equiv="Content-Security-Policy" content="%s">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '%s'
         "<title>%s</title><style>%s</style></head><body><main>"
         "<h1>%s</h1><p class=\"doux\">%d fichier(s) : <span class=\"mono\">%s</span></p>"
         "<h2>Bilan</h2><section><ul>%s</ul></section>"
         "<h2>Statistiques</h2><section><p>%s</p>%s</section>"
-        "<h2>Anomalies — %d détection(s)</h2><section>%s</section>"
+        "<h2>Anomalies — %d détection(s)</h2><section>%s</section>%s"
         "</main></body></html>\n"
-        % (html.escape(CSP, quote=True), _t(titre), STYLE, _t(titre), len(syn.bilan.fichiers), _t(fichiers), bilan,
-           _t(comptes), "".join(stats), syn.total_detections(), _bloc_anomalies(syn)))
+        % (html.escape(CSP, quote=True), generateur, _t(titre), STYLE, _t(titre), len(syn.bilan.fichiers),
+           _t(fichiers), bilan, _t(comptes), "".join(stats), syn.total_detections(), _bloc_anomalies(syn),
+           "<h2>Provenance</h2><section>%s</section>" % _bloc_provenance(syn.provenance)
+           if syn.provenance is not None else ""))

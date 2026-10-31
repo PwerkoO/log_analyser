@@ -12,6 +12,7 @@ from analyseur_logs.anomalies import Detecteur
 from analyseur_logs.config import ParamStats, Profil
 from analyseur_logs.detection import INCOMPLET, Detection
 from analyseur_logs.ordre import Analyse, Bilan
+from analyseur_logs.provenance import Provenance
 from analyseur_logs.stats import Agregat
 
 
@@ -35,6 +36,7 @@ class Synthese:
     evictions: int = 0
     debordements: int = 0
     then_seuls: int = 0
+    provenance: Optional[Provenance] = None       # d'où vient le rapport (None : pas d'en-tête de provenance)
 
     def total_detections(self) -> int:
         return sum(self.totaux.values())

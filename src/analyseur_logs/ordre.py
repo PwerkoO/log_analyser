@@ -19,7 +19,9 @@ Les fichiers sont numérotés par **chemin absolu trié** (le numéro départage
 même heure) : le même ensemble de fichiers donne toujours la même analyse.
 """
 import fnmatch
+import logging
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Iterator, List, Optional, Sequence, Tuple
 
@@ -27,10 +29,13 @@ from analyseur_logs import moteur
 from analyseur_logs.config import Profil, charger_profil_texte
 from analyseur_logs.matchers import Predicats, compiler_profil
 from analyseur_logs.moteur import Evenement, FiltreMulti, analyser_fichier
+from analyseur_logs.journal import debit, journal as _journal, secondes
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche, Trouvaille
 from analyseur_logs.stats import Agregat, CalculStats, DemandeStats
 from analyseur_logs.suites import DossierSession, ErreurTri, purger_orphelins, Suite, TrieurFichier, fusionner
+
+journal = _journal()
 
 OCTETS_PAR_EVENEMENT = 250   # estimation en mémoire d'un événement (à confirmer par mesure)
 OCTETS_PAR_CHAMP = 100       # en plus, par champ affiché d'une recherche (valeurs de l'événement)
@@ -73,6 +78,7 @@ class ResultatFichier:
     erreur: Optional[Exception] = None             # ErreurLecture ou ArretStrict
     agregat: Optional[Agregat] = None              # statistiques du fichier (analyse avec `stats`) ; vidé une fois fusionné
     avertissements: List[str] = field(default_factory=list)   # diagnostic du dossier temporaire (voir `DossierSession`)
+    duree: float = 0.0                             # secondes passées à lire ce fichier (journal)
 
 
 @dataclass
@@ -214,6 +220,7 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
     avec `recherche.demande.limite`, seuls les plus anciens sont gardés (si la limite tient dans
     le tampon), `stats.evenements` comptant tout de même toutes les entrées trouvées.
     """
+    debut = time.monotonic()
     trieur = TrieurFichier(capacite, session, index, capacite * octets_evenement)
     stats = Statistiques(chemin)
     agregat = calcul_stats.nouvel_agregat() if calcul_stats is not None else None
@@ -242,7 +249,8 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
         raise
     suites, memoire = trieur.terminer(garder_max)
     return ResultatFichier(index, stats, resultat.complet, suites, memoire, _intervalle(suites, memoire),
-                           agregat=agregat, avertissements=list(session.avertissements))
+                           agregat=agregat, avertissements=list(session.avertissements),
+                           duree=time.monotonic() - debut)
 
 
 def _jeter(evenement: Evenement) -> None:
@@ -284,8 +292,10 @@ class Analyse:
                  reglages: Reglages = Reglages(), *, arret: Optional[Callable[[], bool]] = None,
                  progression: Optional[Callable[[Progression], None]] = None,
                  recherche: Optional[DemandeRecherche] = None, filtre: Optional[FiltreMulti] = None,
-                 stats: Optional[DemandeStats] = None, avertir: Optional[Callable[[str], None]] = None) -> None:
+                 stats: Optional[DemandeStats] = None, avertir: Optional[Callable[[str], None]] = None,
+                 horloge: Callable[[], float] = time.monotonic) -> None:
         self.reglages = reglages
+        self._horloge = horloge
         self._avertir = avertir
         self._texte_profil, self._source_profil = texte_profil, source_profil
         self.profil = charger_profil_texte(texte_profil, source_profil)   # ErreurConfig si invalide
@@ -339,7 +349,12 @@ class Analyse:
         if self._lecture_demandee:
             raise RuntimeError("lire() ne peut être appelé qu'une fois par analyse")
         self._lecture_demandee = True
+        debut = self._horloge()
         self._purger_orphelins()
+        journal.info("fichiers : %d, %d octets ; processus : %s ; mémoire de tri : %d Mo ; dossier temporaire : %s",
+                     len(self.fichiers), sum(_taille(f) for f in self.fichiers),
+                     self.reglages.processus or "automatique", self.reglages.memoire >> 20,
+                     self.reglages.dossier or "défaut")
         processus = processus_effectifs(self.reglages.processus, len(self.fichiers))
         if processus > 1 and len(self.fichiers) > 1:
             from analyseur_logs import parallele
@@ -351,6 +366,7 @@ class Analyse:
             for message in r.avertissements:   # un même dossier peut être signalé par plusieurs fichiers
                 if message not in self.avertissements:
                     self.avertissements.append(message)
+        self._journaliser_lecture(resultats, self._horloge() - debut)
         for r in resultats:
             if r.erreur is not None:
                 raise r.erreur
@@ -361,6 +377,18 @@ class Analyse:
             self.absorber(r)
         return Bilan(self.fichiers, [r.stats for r in resultats], total, elements, total.evenements,
                      [r.intervalle for r in resultats], self.complet, list(self.avertissements), self._fusion)
+
+    def _journaliser_lecture(self, resultats: Sequence[ResultatFichier], duree: float) -> None:
+        for r in resultats:
+            nom = self.fichiers[r.index] if r.index < len(self.fichiers) else "(fichier %d)" % r.index
+            disque = sum(s.octets for s in r.suites)
+            journal.info("lecture %s : %d octets, %d entrées, %s (%s), %d suite(s) sur disque (%d octets)%s",
+                         nom, r.stats.octets_total, r.stats.entrees, secondes(0.0, r.duree),
+                         debit(r.stats.octets_total, r.duree), len(r.suites), disque,
+                         "" if r.erreur is None else " — ERREUR : %s" % r.erreur)
+        journal.info("phase lecture : %s", secondes(0.0, duree))
+        for message in self.avertissements:
+            journal.warning("%s", message)
 
     def _purger_orphelins(self) -> None:
         supprimes, echecs = purger_orphelins(self.reglages.dossier)
@@ -430,6 +458,7 @@ class Analyse:
         if self._flux_demande:
             raise RuntimeError("evenements() ne peut être appelé qu'une fois (la fusion consomme les suites)")
         self._flux_demande = True
+        debut_fusion = self._horloge()
         suites = [s for r in self.resultats for s in r.suites]
         memoires = [r.memoire for r in self.resultats if r.memoire]
         total = sum(r.stats.evenements for r in self.resultats)
@@ -448,3 +477,4 @@ class Analyse:
                         return
         finally:
             flux.close()
+            journal.info("phase fusion : %s, %d événements", secondes(debut_fusion, self._horloge()), fusionnes)

@@ -10,18 +10,21 @@ import datetime
 import errno
 import itertools
 import json
+import logging
 import os
 import re
 import sys
 import tempfile
+import time
 import traceback
 from typing import Any, Callable, Dict, Iterator, List, Optional, TextIO
 
+from analyseur_logs import __version__
 from analyseur_logs.anomalies import Detecteur, regles_multi
 from analyseur_logs.aide import (AIDE_COMMANDES, DESCRIPTION_GENERALE, DESCRIPTIONS, EPILOGUE_GENERAL, PROG,
                                  ParseurFr, suggestion)
-from analyseur_logs.config import (ErreurConfig, ErreurValidation, Profil, charger_profil, charger_profil_texte,
-                                   lire_texte_profil)
+from analyseur_logs.config import (VERSION_GRAMMAIRE, ErreurConfig, ErreurValidation, Profil,
+                                   charger_profil_texte, lire_profil, lire_texte_profil)
 from analyseur_logs.detection import INCOMPLET, Detection
 from analyseur_logs.moteur import FiltreMulti, microsecondes
 from analyseur_logs import interaction
@@ -33,17 +36,21 @@ from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_milli
                                    ecrire_csv_detections, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
                                    ligne_detection, lignes_bilan, lignes_bilan_anomalies, lignes_bilan_stats,
                                    lignes_entree_complete, lignes_rapport, lignes_stats, noms_fichiers_courts)
+from analyseur_logs.journal import configurer_journal, fermer_journal, journal as _journal, secondes
+from analyseur_logs.provenance import construire_provenance, date_generation, ligne_commande
 from analyseur_logs.rendu_html import page_html
 from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import construire_synthese
 from analyseur_logs.signaux import ArretSignal, arret_sur_signal
-from analyseur_logs.suites import ErreurTri
+from analyseur_logs.suites import ErreurProcessus, ErreurTri
 from analyseur_logs.windows import GARDER_EXTREMITES, GARDER_TOUT
 
+journal = _journal()
 CODE_OK = 0
 CODE_CONFIG_INVALIDE = 2  # profil refusé ; argparse utilise aussi 2 pour un mauvais usage
 CODE_ARRET_STRICT = 3     # mode `strict` : premier élément non reconnu
-CODE_LECTURE = 4          # fichier illisible, ou fichier temporaire / disque (tri externe)
+CODE_LECTURE = 4          # log illisible (introuvable, droits, erreur d'entrée-sortie)
+CODE_ECRITURE = 5         # écriture et ressources : tri temporaire, `report -o`, processus de lecture
 CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection
 CODE_INTERROMPU = 130     # Ctrl+C
 CODE_INTERNE = 70         # erreur interne inattendue (EX_SOFTWARE) : bug ou mémoire épuisée
@@ -195,12 +202,20 @@ def _parent() -> argparse.ArgumentParser:
                         help="force les couleurs (par défaut : seulement dans un terminal)")
     sortie.add_argument("--no-color", dest="color", action="store_const", const=False, help="aucune couleur")
     _option_debug(sortie)
+    _option_log(sortie)
     return parent
+
+
+def _option_log(groupe: Any) -> None:
+    groupe.add_argument("--log", metavar="FICHIER",
+                        help="ajoute à ce fichier un journal de l'exécution (version, commande, durée et débit par "
+                             "fichier, débordements sur disque, avertissements, code de sortie)")
 
 
 def _option_debug(groupe: Any) -> None:
     groupe.add_argument("--debug", action="store_true",
-                        help="en cas d'erreur interne, affiche le détail technique (à joindre à un signalement)")
+                        help="détail technique : journal complet sur la sortie d'erreur (sans --log) et trace en cas d'erreur "
+                             "interne (à joindre à un signalement)")
 
 
 def _options_stats(parseur: argparse.ArgumentParser) -> None:
@@ -239,13 +254,22 @@ def _sous_commande(sous: Any, nom: str, parents: List[argparse.ArgumentParser]) 
     return sous.add_parser(nom, parents=parents, help=AIDE_COMMANDES[nom], description=description, epilog=epilogue)
 
 
+def texte_version() -> str:
+    return "%s %s (Python %s, grammaire de profil %d)" % (
+        PROG, __version__, ".".join(str(n) for n in sys.version_info[:3]), VERSION_GRAMMAIRE)
+
+
 def construire_parseur() -> argparse.ArgumentParser:
     parseur = ParseurFr(prog=PROG, description=DESCRIPTION_GENERALE, epilog=EPILOGUE_GENERAL)
+    parseur.add_argument("--version", action="version", version=texte_version(),
+                         help="affiche la version de l'outil et quitte")
     sous = parseur.add_subparsers(dest="commande", metavar="COMMANDE", title="commandes", parser_class=ParseurFr)
     sous.required = True
     check = _sous_commande(sous, "check", [])
     check.add_argument("profil", help="profil JSON à vérifier")
-    _option_debug(check.add_argument_group("affichage"))
+    g_check = check.add_argument_group("affichage")
+    _option_debug(g_check)
+    _option_log(g_check)
     check.set_defaults(fonction=commande_check)
 
     search = _sous_commande(sous, "search", [_parent(), _critere()])
@@ -315,8 +339,10 @@ def commande_check(args: argparse.Namespace) -> int:
 
 
 def _check(args: argparse.Namespace) -> int:
-    profil = charger_profil(args.profil)
+    lu = lire_profil(args.profil)
+    profil = charger_profil_texte(lu.texte, args.profil)
     print("%s : profil valide (« %s », %d règle(s))" % (args.profil, profil.name, len(profil.rules)))
+    print("  empreinte SHA-256 : %s" % lu.sha256)   # comparable à `sha256sum` sur la machine qui a produit un rapport
     for avertissement in profil.avertissements:   # le profil reste valide : code 0
         print("%s: %s : avertissement : %s" % (args.profil, avertissement.chemin, avertissement.message))
     return CODE_OK
@@ -537,8 +563,13 @@ def commande_report(args: argparse.Namespace) -> int:
     return executer_analyse(lambda: _report(args))
 
 
+def _genere_le() -> str:
+    return date_generation()   # SOURCE_DATE_EPOCH la fixe ; les tests remplacent cette fonction
+
+
 def _report(args: argparse.Namespace) -> int:
-    texte = lire_texte_profil(args.profil)
+    lu = lire_profil(args.profil)
+    texte = lu.texte
     profil = charger_profil_texte(texte, args.profil)
     regles = _regles_anomalies(profil, args.rule, exiger=False, source=SOURCE_REPORT)
     depuis = lire_date(args.depuis, "--from", SOURCE_REPORT) if args.depuis is not None else None
@@ -569,6 +600,10 @@ def _report(args: argparse.Namespace) -> int:
             if regles else None, regles,
             jusqua, args.sans_incomplets, args.max_detections, noms, date_a_millisecondes(a.profil),
             depuis is not None or jusqua is not None, cles_des_regles(a.profil))
+        synthese.provenance = construire_provenance(
+            getattr(args, "ligne_commande", []), os.getcwd(), args.profil, lu.sha256, a.profil.version,
+            [(chemin, s.octets_total, s.modifie_ns) for chemin, s in zip(a.fichiers, bilan.par_fichier)],
+            _genere_le())
     with _flux_sortie(args.output) as sortie:
         if args.format == "csv":
             ecrire_csv_synthese(synthese, sortie)
@@ -679,18 +714,27 @@ def executer_analyse(travail: Callable[[], int]) -> int:
     except ErreurConfig as erreur:
         for ligne in erreur.lignes():
             print(ligne, file=sys.stderr)
+            journal.error("%s", ligne)
         return CODE_CONFIG_INVALIDE
     except ArretStrict as erreur:
+        journal.error("arrêt (mode strict) : %s", erreur)
         print("arrêt (mode strict) : %s" % erreur, file=sys.stderr)
         return CODE_ARRET_STRICT
     except ErreurLecture as erreur:
+        journal.error("lecture impossible : %s", erreur)
         print("lecture impossible : %s" % erreur, file=sys.stderr)
         return CODE_LECTURE
+    except ErreurProcessus as erreur:
+        journal.error("processus de lecture : %s", erreur)
+        print("erreur de processus de lecture : %s (essayez --processes 1)" % erreur, file=sys.stderr)
+        return CODE_ECRITURE
     except ErreurTri as erreur:
+        journal.error("fichier temporaire : %s", erreur)
         print("erreur de fichier temporaire : %s (essayez --tmp-dir sur un disque avec plus de place)"
               % erreur, file=sys.stderr)
-        return CODE_LECTURE
+        return CODE_ECRITURE
     except KeyboardInterrupt:
+        journal.error("interrompu (Ctrl+C)")
         print("analyse annulée", file=sys.stderr)
         return CODE_INTERROMPU
     except BrokenPipeError:   # sortie fermée (`| head`) : fin normale, sans trace à la fermeture
@@ -700,14 +744,15 @@ def executer_analyse(travail: Callable[[], int]) -> int:
             pass
         return CODE_OK
     except OSError as erreur:   # écriture du rapport impossible (dossier, droits, disque plein)
+        journal.error("fichier : %s", erreur)
         print("erreur de fichier : %s" % erreur, file=sys.stderr)
-        return CODE_LECTURE
+        return CODE_ECRITURE
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parseur = construire_parseur()
     premier = (sys.argv[1:] if argv is None else argv)[:1]
-    if premier and premier[0].startswith("-") and premier[0] not in ("-h", "--help"):
+    if premier and premier[0].startswith("-") and premier[0] not in ("-h", "--help", "--version"):
         # « -search » : un tiret de trop, que argparse prendrait pour une option inconnue
         nom = premier[0].lstrip("-")
         commandes = parseur.commandes()  # type: ignore[attr-defined]
@@ -715,20 +760,81 @@ def main(argv: Optional[List[str]] = None) -> int:
             parseur.error("« %s » n'est pas une option : les commandes s'écrivent sans tiret.%s"
                           % (premier[0], " Vouliez-vous écrire « %s » ?" % nom if nom in commandes else suggestion(nom, commandes)))
     args, inconnus = parseur.parse_known_args(argv)
+    args.ligne_commande = list(sys.argv[1:] if argv is None else argv)   # la provenance du rapport s'en sert
     if inconnus:   # on signale depuis la sous-commande, pour suggérer l'option voulue (--limite -> --limit)
         sous = parseur.sous_parseur(args.commande)  # type: ignore[attr-defined]
         options = list(sous._option_string_actions)
         sous.error("arguments non reconnus : " + " ".join(
             [a + (" (%s)" % suggestion(a, options).strip() if a.startswith("-") and suggestion(a, options) else "")
              for a in inconnus]))
+    debug = bool(getattr(args, "debug", False))
+    conflit = _log_confondu(args)
+    if conflit is not None:
+        _ecrire_erreur(conflit)
+        return CODE_CONFIG_INVALIDE
+    try:
+        gestionnaire = configurer_journal(getattr(args, "log", None), debug)
+    except OSError as erreur:
+        _ecrire_erreur("journal impossible à ouvrir (%s) : %s" % (args.log, erreur.strerror or erreur))
+        return CODE_ECRITURE
+    try:
+        return _executer(args, debug)
+    finally:
+        fermer_journal(gestionnaire)
+
+
+def _log_confondu(args: argparse.Namespace) -> Optional[str]:
+    """Message d'erreur si `--log` désigne un log analysé ou le fichier de sortie du rapport (on écrirait dedans)."""
+    journal_cible = getattr(args, "log", None)
+    if journal_cible is None:
+        return None
+    try:   # un dossier donné est remplacé par ses logs : le journal peut être l'un d'eux
+        analyses = elargir_dossiers(list(getattr(args, "fichiers", []) or []), getattr(args, "include", None),
+                                    bool(getattr(args, "recursive", False)))
+    except ErreurLecture:
+        analyses = list(getattr(args, "fichiers", []) or [])   # l'erreur sera dite par la commande elle-même
+    candidats = [("un log à analyser", c) for c in analyses]
+    candidats.append(("le fichier de sortie du rapport (-o)", getattr(args, "output", None)))
+    candidats.append(("le profil", getattr(args, "profil", None)))
+    for nature, chemin in candidats:
+        if chemin and _meme_fichier(chemin, journal_cible):
+            return "--log désigne %s (%s) : choisissez un autre fichier de journal" % (nature, chemin)
+    return None
+
+
+def _meme_fichier(a: str, b: str) -> bool:
+    """Même fichier, existant (`samefile`) ou pas encore créé (même chemin absolu normalisé)."""
+    try:
+        if os.path.exists(a) and os.path.exists(b):
+            return os.path.samefile(a, b)
+    except OSError:
+        pass
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def _executer(args: argparse.Namespace, debug: bool) -> int:
+    debut = time.monotonic()
+    journal.info("début : %s %s, Python %s, pid %d, dossier %s", PROG, __version__,
+                 ".".join(str(n) for n in sys.version_info[:3]), os.getpid(), os.getcwd())
+    journal.info("commande : %s", ligne_commande(getattr(args, "ligne_commande", [])))
+    profil = getattr(args, "profil", None)
+    if profil is not None and journal.isEnabledFor(logging.INFO):
+        try:
+            journal.info("profil : %s, sha256 %s, grammaire %d", profil, lire_profil(profil).sha256, VERSION_GRAMMAIRE)
+        except ErreurConfig:
+            pass   # le message d'erreur du profil viendra de la commande elle-même
     try:
         with arret_sur_signal():
-            return args.fonction(args)
+            code = args.fonction(args)
     except ArretSignal as arret:   # les `with` et `finally` ont déjà supprimé les fichiers temporaires
         _ecrire_erreur("analyse interrompue (%s) ; fichiers temporaires nettoyés" % arret.nom)
-        return arret.code
+        journal.error("interrompu par %s", arret.nom)
+        code = arret.code
     except Exception as erreur:   # filet : jamais de trace brute pour l'utilisateur (sauf --debug)
-        return _erreur_interne(erreur, bool(getattr(args, "debug", False)))
+        journal.error("erreur interne : %s : %s", type(erreur).__name__, erreur, exc_info=debug)
+        code = _erreur_interne(erreur, debug)
+    journal.info("fin : code %d, %s", code, secondes(debut, time.monotonic()))
+    return code
 
 
 def _ecrire_erreur(texte: str) -> None:

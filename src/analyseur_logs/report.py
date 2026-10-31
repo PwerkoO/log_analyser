@@ -14,6 +14,7 @@ from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.ordre import Bilan
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.stats import PERCENTILES, Agregat, Frequences, Resume, Serie
+from analyseur_logs.provenance import Provenance
 from analyseur_logs.synthese import Synthese
 
 ABSENT = "?"                         # champ absent ou invalide
@@ -532,11 +533,45 @@ def lignes_bilan_synthese(syn: Synthese) -> List[str]:
     return lignes
 
 
+def lignes_provenance(p: Provenance) -> List[str]:
+    """Bloc « Provenance » du rapport texte : de quoi refaire la même exécution."""
+    lignes = ["== Provenance ==",
+              "outil : %s (Python %s)" % (_nettoyer(p.outil), _nettoyer(p.python)),
+              "généré le : %s" % _nettoyer(p.genere_le),
+              "profil : %s (grammaire %d)" % (_nettoyer(p.profil), p.grammaire),
+              "empreinte SHA-256 du profil : %s" % _nettoyer(p.profil_sha256),
+              "dossier : %s" % _nettoyer(p.dossier),
+              "commande : %s" % _nettoyer(p.commande),
+              "fichiers : %d (%d octets)" % (len(p.fichiers), p.octets_total)]
+    for f in p.fichiers:
+        modifie = ", modifié le %s" % _nettoyer(f.modifie) if f.modifie else ""
+        lignes.append("  %s : %d octets%s" % (_nettoyer(f.chemin), f.octets, modifie))
+    return lignes
+
+
+def lignes_csv_provenance(p: Provenance) -> List[List[Any]]:
+    """Lignes de la section `provenance` du CSV du rapport (mêmes 5 colonnes que le reste)."""
+    champs = [("outil", p.outil), ("python", p.python), ("genere_le", p.genere_le), ("dossier", p.dossier),
+              ("commande", p.commande), ("profil", p.profil), ("profil_sha256", p.profil_sha256),
+              ("grammaire", p.grammaire)]
+    lignes = [["provenance", "", cle, _texte_csv(valeur) if isinstance(valeur, str) else valeur, ""]
+              for cle, valeur in champs]  # type: List[List[Any]]
+    for f in p.fichiers:
+        lignes.append(["provenance", "fichier", _texte_csv(f.chemin), f.octets, ""])
+        if f.modifie:
+            lignes.append(["provenance", "fichier_modifie", _texte_csv(f.chemin), f.modifie, ""])
+    return lignes
+
+
 def lignes_rapport(syn: Synthese, couleur: bool = False, details: bool = False) -> List[str]:
     """Rapport texte : en-tête, bilan, statistiques, anomalies."""
     entete = "Rapport — profil « %s » — %d fichier(s) : %s" % (
         _nettoyer(syn.profil), len(syn.bilan.fichiers), ", ".join([_nettoyer(n) for n in syn.fichiers_courts]))
-    lignes = [entete, "", "== Bilan =="]
+    lignes = [entete, ""]
+    if syn.provenance is not None:
+        lignes.extend(lignes_provenance(syn.provenance))
+        lignes.append("")
+    lignes.append("== Bilan ==")
     lignes.extend(lignes_bilan_synthese(syn))
     lignes.extend(["", "== Statistiques =="])
     lignes.extend(lignes_stats(syn.agregat, syn.params, syn.types))
@@ -549,8 +584,14 @@ def ecrire_csv_synthese(syn: Synthese, sortie: TextIO) -> int:
     """CSV du rapport : celui de `stats` plus les sections `anomalie_total` (champ = règle, cle = genre,
     valeur = nombre exact) et `anomalie` (champ = règle, cle = `début;fin;clé;fichier:ligne…`, valeur = genre,
     au plus `max_detections` par règle)."""
-    n = ecrire_csv_stats(syn.agregat, syn.params, syn.types, sortie)
     ecrivain = csv.writer(sortie, lineterminator="\n")
+    if syn.provenance is None:
+        n = ecrire_csv_stats(syn.agregat, syn.params, syn.types, sortie)
+    else:   # l'en-tête reste la première ligne ; la provenance vient juste après, avant les statistiques
+        ecrivain.writerow(["section", "champ", "cle", "valeur", "erreur_max"])
+        provenance = lignes_csv_provenance(syn.provenance)
+        ecrivain.writerows(provenance)
+        n = len(provenance) + ecrire_csv_stats(syn.agregat, syn.params, syn.types, sortie, entete=False)
     lignes = []  # type: List[List[Any]]
     for nom in syn.regles_anomalies:
         lignes.append(["anomalie_total", _texte_csv(nom), "detections", syn.totaux.get(nom, 0), ""])
