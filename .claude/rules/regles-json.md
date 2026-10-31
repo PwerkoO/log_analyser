@@ -9,10 +9,10 @@ paths:
 
 # Grammaire du JSON de règles
 
-À compléter dès que `docs/grammaire.md` est fixé. Principes déjà décidés (voir `docs/idee.md`) :
-- `start_line` : regex avec groupes nommés marquant le début d'une entrée ; le reste est la suite de l'entrée précédente.
-- Matchers assemblés par `all` / `any` / `not`. Feuilles proposées : regex (ligne ou champ), « contient » / « commence par », comparaison d'un champ (`==`, `>`, dans une liste).
-- Action de la v1 : extraire des champs typés. Les actions sont un registre fixe du logiciel ; le JSON ne contient pas de code.
-- Règles multi-entrées : fenêtres de temps et séquences.
-- `unmatched` : `strict`, `liste` ou `ignore`.
-- Toute clé inconnue ou valeur invalide est refusée au chargement, avec son chemin.
+La référence complète est `docs/grammaire.md` (version 1) : à relire avant de toucher à `config`, `matchers` ou `actions`, et à mettre à jour avec tout changement de grammaire. Points à ne pas oublier :
+- `start_line` : regex avec groupes nommés marquant le début d'une entrée ; le reste est la suite de l'entrée précédente. Pseudo-champs réservés : `_raw`, `_line`, `_lineno`.
+- Matchers : `all` / `any` / `not` ; feuilles `regex`, `contains`, `starts_with`, `ends_with`, `equals`, `gt/gte/lt/lte`, `in`, `exists` (un seul opérateur par nœud).
+- Champs typés : `str`, `int`, `float`, `date`, `duration` ; valeur invalide = `null` + compteur, jamais de rejet de l'entrée.
+- Une seule action en v1 : `extract` (registre fixe ; le JSON ne contient pas de code). Règles multi-entrées : `kind` `window` et `sequence`, horodatage du log (jamais l'horloge système), états bornés (`max_groups`, `max_pending`).
+- `unmatched` : `strict` (sortie 3), `liste`, `ignore`. Non reconnu = orpheline, horodatage invalide, niveau hors `levels`.
+- Toute clé inconnue ou valeur invalide est refusée au chargement, avec son chemin ; erreurs collectées (50 max), sortie 2.
