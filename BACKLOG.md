@@ -11,10 +11,21 @@ Légende : 🔴 prioritaire · 🟡 utile · 🟢 plus tard · `[x]` fait.
 - [ ] 🔴 `parser` : lecture en flux, découpage en entrées (`start_line`), multi-lignes.
 - [ ] 🔴 `matchers` : `all` / `any` / `not` et feuilles.
 - [ ] 🔴 `actions` : registre, action « extraire des champs » (v1).
+- [ ] 🔴 Benchmark de débit sur un log fictif de 500 Mo (lignes/s, mémoire) pour viser l'usage réel (22 fichiers ≈ 11 Go) ; si trop lent, étudier un traitement parallèle par fichier (`multiprocessing`, stdlib).
+- [ ] 🔴 `ordre` : plusieurs fichiers (ordre non fiable, chevauchements) et tri global par horodatage des entrées retenues par les règles : suites triées + fusion `heapq.merge`, repli sur fichiers temporaires, avant `windows` et `sequences`. Chaque entrée garde fichier et numéro de ligne.
 - [ ] 🟡 `windows` : règles par fenêtre de temps (N entrées en T secondes).
 - [ ] 🟡 `sequences` : A suivi de B, A sans B, état borné.
 - [ ] 🟡 CLI : `search`, `stats`, `anomalies`, `report`.
+- [ ] 🟡 `search` à l'affichage condensé (remplace la recherche regex dans Notepad) : date, `fichier:ligne`, champs extraits choisis, ordre chronologique sur l'ensemble des fichiers.
+- [ ] 🟡 Détection automatique des `Exception` et `ERROR` (règles du profil, match sur `_raw`), regroupées par type avec comptage ; règles de séquences type ping / pong (`followed_by` ou `missing`).
+- [ ] 🟡 Traces : série (date, valeur) d'un champ extrait, sur l'ensemble des fichiers.
 - [ ] 🟡 Profil et log fictif Logback (cible : un projet Java) : `profiles/java-logback.json` et un log fictif avec millisecondes (`%d{yyyy-MM-dd HH:mm:ss.SSS}` lu par `%f`), thread entre crochets, logger, niveaux dont `TRACE`, piles d'appels (`\tat …`, `Caused by:`, `... n more`). Le motif exact (`pattern` du `logback.xml`) est à récupérer auprès de l'utilisateur. Rien de propre à Java dans le code : tout reste dans le profil.
+
+## Interface graphique (objectif final, après le cœur et la CLI)
+- [x] 🟡 Technologie décidée : `tkinter` (stdlib, import différé, message clair s'il manque). Cible : VM Linux via MobaXterm (affichage X11).
+- [ ] 🟡 Vérifier sur une VM cible : `python3 -c "import tkinter; tkinter._test()"` (paquet `python3-tk` autorisé ? `DISPLAY` fourni par MobaXterm ?).
+- [ ] 🟡 Prévoir dès le cœur : une analyse annulable avec progression (octets lus, entrées), pour que CLI et interface partagent le même code.
+- [ ] 🟡 `gui` : choix du profil et des fichiers, recherche par regex à affichage condensé, anomalies, séquences, export CSV / HTML ; analyse dans un thread, résultats paginés (jamais 11 Go dans un tableau).
 
 ## Sorties
 - [ ] 🟡 Rapport texte (terminal), CSV, HTML autonome.

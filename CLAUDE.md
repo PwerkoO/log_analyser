@@ -12,11 +12,11 @@ Outil **en ligne de commande**, en **Python 3.9 pur** (bibliothèque standard un
 
 ## Environnement
 - Python **3.9** visé. La machine WSL a Python 3.14 : ne pas utiliser de syntaxe ou d'API postérieures à 3.9 (pas de `match`, pas de `X | Y` en annotation évaluée sans `from __future__ import annotations`, pas de `zip(strict=)`, pas de `int | None` à l'exécution). `scripts/check.py` parse tout le code en `feature_version=(3, 9)` pour attraper la syntaxe trop récente.
-- Aucun paquet tiers : ni `pip install`, ni `requirements.txt`. Tests avec `unittest`.
+- Aucun paquet tiers : ni `pip install`, ni `requirements.txt`. Tests avec `unittest`. Seul module de la stdlib dépendant du système accepté : `tkinter` pour l'interface (import différé). Cible d'exécution : VM Linux (accès par MobaXterm, affichage X11), fichiers sur un partage Windows, réseau fermé.
 - Vérifications avant de conclure : `python3 scripts/check.py` (compatibilité 3.9, compilation, `python3 -m unittest discover -s tests`). Le hook `scripts/hooks/pre-commit` le lance avant chaque commit touchant au code (déjà activé : `git config core.hooksPath scripts/hooks` ; contournement : `--no-verify`).
 
 ## Architecture (cible, à ajuster au fil du code)
-Paquet `src/analyseur_logs/` : `config` (lecture et validation du JSON), `matchers` (arbre `all`/`any`/`not` + feuilles), `actions` (registre des comportements prédéfinis), `parser` (flux d'entrées, multi-lignes), `windows` et `sequences` (règles multi-entrées), `report` (texte, CSV, HTML), `cli` (argparse, sous-commandes). Tests dans `tests/test_*.py`, profils d'exemple dans `profiles/`.
+Paquet `src/analyseur_logs/` : `config` (lecture et validation du JSON), `matchers` (arbre `all`/`any`/`not` + feuilles), `actions` (registre des comportements prédéfinis), `parser` (flux d'entrées, multi-lignes), `windows` et `sequences` (règles multi-entrées), `report` (texte, CSV, HTML), `ordre` (plusieurs fichiers, tri global par horodatage), `cli` (argparse, sous-commandes), `gui` (tkinter, couche fine au-dessus des mêmes modules ; objectif final : tout ce que fait la CLI se fait aussi en interface graphique). Tests dans `tests/test_*.py`, profils d'exemple dans `profiles/`.
 
 ## Conventions
 - Logique pure et testable par module ; la CLI ne fait qu'appeler. Toute logique nouvelle ou modifiée a son test `unittest` (cas nominal, limites : fichier vide, ligne vide, dernière entrée sans fin de ligne, regex invalide, JSON abîmé).
