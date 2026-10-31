@@ -12,7 +12,7 @@ import unittest
 from typing import List, Tuple
 from unittest import mock
 
-from analyseur_logs.cli import (CODE_CONFIG_INVALIDE, CODE_DETECTION, CODE_OK, construire_demande, construire_parseur,
+from analyseur_logs.cli import (CODE_CONFIG_INVALIDE, CODE_DETECTION, CODE_INTERNE, CODE_OK, construire_demande, construire_parseur,
                                 _progression, executer_analyse, lire_date, lire_taille, main)
 from analyseur_logs.config import ErreurConfig, ErreurValidation
 from analyseur_logs.ordre import Progression
@@ -187,6 +187,58 @@ class TestExecuterAnalyse(unittest.TestCase):
             code, err = self.executer(lever(BrokenPipeError()))
         self.assertEqual(code, 0)
         self.assertEqual(err, "")
+
+
+class TestErreurInterne(unittest.TestCase):
+    """Filet de `main` : une erreur inattendue donne un message court et le code 70, jamais une trace."""
+
+    def test_message_court_sans_trace(self) -> None:
+        with mock.patch("analyseur_logs.cli.charger_profil", side_effect=ValueError("boum")):
+            code, out, err = lancer(["check", EXEMPLE])
+        self.assertEqual(code, CODE_INTERNE)
+        self.assertEqual(out, "")
+        self.assertIn("erreur interne inattendue (ValueError : boum)", err)
+        self.assertIn("--debug", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_debug_affiche_la_trace(self) -> None:
+        with mock.patch("analyseur_logs.cli.charger_profil", side_effect=RuntimeError("boum")):
+            code, _, err = lancer(["check", EXEMPLE, "--debug"])
+        self.assertEqual(code, CODE_INTERNE)
+        self.assertIn("Traceback", err)
+        self.assertIn("RuntimeError: boum", err)
+
+    def test_memoire_message_dedie(self) -> None:
+        with mock.patch("analyseur_logs.cli.charger_profil", side_effect=MemoryError()):
+            code, _, err = lancer(["check", EXEMPLE])
+        self.assertEqual(code, CODE_INTERNE)
+        self.assertIn("mémoire insuffisante", err)
+        self.assertIn("--memory", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_commande_d_analyse(self) -> None:
+        with mock.patch("analyseur_logs.cli._search", side_effect=ValueError("boum")):
+            code, _, err = lancer(["search", EXEMPLE, os.path.join(RACINE, "tests", "fixtures", "simple.log")])
+        self.assertEqual(code, CODE_INTERNE)
+        self.assertNotIn("Traceback", err)
+
+    def test_debug_accepte_par_toutes_les_commandes(self) -> None:
+        parseur = construire_parseur()
+        for ligne in (["check", "p.json"], ["search", "p.json", "a.log"], ["stats", "p.json", "a.log"],
+                      ["anomalies", "p.json", "a.log"], ["report", "p.json", "a.log"]):
+            self.assertTrue(parseur.parse_args(ligne + ["--debug"]).debug, ligne)
+            self.assertFalse(parseur.parse_args(ligne).debug, ligne)
+
+    def test_ecriture_impossible_ne_leve_rien(self) -> None:
+        with mock.patch("sys.stderr", mock.Mock(write=mock.Mock(side_effect=OSError(5, "EIO")))):
+            from analyseur_logs.cli import _ecrire_erreur
+            _ecrire_erreur("message")
+
+    def test_code_dans_l_aide(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            main(["--help"])
+        self.assertIn("70 erreur interne", out.getvalue())
 
 
 FIX = os.path.join(RACINE, "tests", "fixtures")
@@ -762,8 +814,9 @@ class TestReport(unittest.TestCase):
                 self.assertEqual(f.read(), "ancien")   # intact
             self.assertEqual(os.listdir(tmp), ["rapport.txt"])
             with mock.patch("analyseur_logs.cli.lignes_rapport", side_effect=RuntimeError("boum")):
-                with self.assertRaises(RuntimeError):
-                    rapport("-o", sortie, "--quiet")
+                code, _, err = rapport("-o", sortie, "--quiet")
+            self.assertEqual(code, CODE_INTERNE)   # le filet de main : message court, pas de trace
+            self.assertNotIn("Traceback", err)
             self.assertEqual(os.listdir(tmp), ["rapport.txt"])   # le temporaire est supprimé
             with open(sortie, encoding="utf-8") as f:
                 self.assertEqual(f.read(), "ancien")

@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import tempfile
+import traceback
 from typing import Any, Callable, Dict, Iterator, List, Optional, TextIO
 
 from analyseur_logs.anomalies import Detecteur, regles_multi
@@ -43,6 +44,7 @@ CODE_ARRET_STRICT = 3     # mode `strict` : premier élément non reconnu
 CODE_LECTURE = 4          # fichier illisible, ou fichier temporaire / disque (tri externe)
 CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection
 CODE_INTERROMPU = 130     # Ctrl+C
+CODE_INTERNE = 70         # erreur interne inattendue (EX_SOFTWARE) : bug ou mémoire épuisée
 SOURCE_RECHERCHE = "recherche"
 SOURCE_ANOMALIES = "anomalies"
 SOURCE_STATS = "stats"
@@ -186,7 +188,13 @@ def _parent() -> argparse.ArgumentParser:
     sortie.add_argument("--color", dest="color", action="store_const", const=True, default=None,
                         help="force les couleurs (par défaut : seulement dans un terminal)")
     sortie.add_argument("--no-color", dest="color", action="store_const", const=False, help="aucune couleur")
+    _option_debug(sortie)
     return parent
+
+
+def _option_debug(groupe: Any) -> None:
+    groupe.add_argument("--debug", action="store_true",
+                        help="en cas d'erreur interne, affiche le détail technique (à joindre à un signalement)")
 
 
 def _options_stats(parseur: argparse.ArgumentParser) -> None:
@@ -231,6 +239,7 @@ def construire_parseur() -> argparse.ArgumentParser:
     sous.required = True
     check = _sous_commande(sous, "check", [])
     check.add_argument("profil", help="profil JSON à vérifier")
+    _option_debug(check.add_argument_group("affichage"))
     check.set_defaults(fonction=commande_check)
 
     search = _sous_commande(sous, "search", [_parent(), _critere()])
@@ -294,12 +303,11 @@ def construire_parseur() -> argparse.ArgumentParser:
 
 
 def commande_check(args: argparse.Namespace) -> int:
-    try:
-        profil = charger_profil(args.profil)
-    except ErreurConfig as erreur:
-        for ligne in erreur.lignes():
-            print(ligne, file=sys.stderr)
-        return CODE_CONFIG_INVALIDE
+    return executer_analyse(lambda: _check(args))
+
+
+def _check(args: argparse.Namespace) -> int:
+    profil = charger_profil(args.profil)
     print("%s : profil valide (« %s », %d règle(s))" % (args.profil, profil.name, len(profil.rules)))
     return CODE_OK
 
@@ -702,4 +710,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         sous.error("arguments non reconnus : " + " ".join(
             [a + (" (%s)" % suggestion(a, options).strip() if a.startswith("-") and suggestion(a, options) else "")
              for a in inconnus]))
-    return args.fonction(args)
+    try:
+        return args.fonction(args)
+    except Exception as erreur:   # filet : jamais de trace brute pour l'utilisateur (sauf --debug)
+        return _erreur_interne(erreur, bool(getattr(args, "debug", False)))
+
+
+def _ecrire_erreur(texte: str) -> None:
+    """Écrit sur la sortie d'erreur ; ne lève rien (terminal fermé, tube cassé)."""
+    try:
+        print(texte, file=sys.stderr)
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def _erreur_interne(erreur: BaseException, debug: bool) -> int:
+    if isinstance(erreur, MemoryError):
+        _ecrire_erreur("mémoire insuffisante : essayez --memory plus petit ou --processes 1")
+    else:
+        _ecrire_erreur("erreur interne inattendue (%s : %s) ; relancez avec --debug pour le détail et signalez-la"
+                       % (type(erreur).__name__, erreur))
+    if debug:
+        _ecrire_erreur("".join(traceback.format_exception(type(erreur), erreur, erreur.__traceback__)).rstrip())
+    return CODE_INTERNE
