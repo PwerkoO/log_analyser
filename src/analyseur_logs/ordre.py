@@ -27,7 +27,7 @@ from analyseur_logs.config import Profil, charger_profil_texte
 from analyseur_logs.matchers import Predicats, compiler_profil
 from analyseur_logs.moteur import Evenement, analyser_fichier
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
-from analyseur_logs.recherche import DemandeRecherche, Recherche, Trouvaille
+from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche, Trouvaille
 from analyseur_logs.suites import DossierSession, ErreurTri, Suite, TrieurFichier, fusionner
 
 OCTETS_PAR_EVENEMENT = 250   # estimation en mémoire d'un événement (à confirmer par mesure)
@@ -153,15 +153,24 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
                     recherche: Optional[Recherche] = None) -> ResultatFichier:
     """Lit un fichier, trie ses événements ; utilisé tel quel par le mode séquentiel et par les processus.
 
-    Avec `recherche`, seuls les événements de la recherche sont produits (ni fenêtres ni séquences).
+    Avec `recherche`, seuls les événements de la recherche sont produits (ni fenêtres ni séquences) ;
+    avec `recherche.demande.limite`, seuls les plus anciens sont gardés (si la limite tient dans
+    le tampon), `stats.evenements` comptant tout de même toutes les entrées trouvées.
     """
     trieur = TrieurFichier(capacite, session, index)
     stats = Statistiques(chemin)
+    limiteur = None  # type: Optional[Limiteur]
+    if recherche is not None and recherche.demande.limite is not None and recherche.demande.limite <= capacite:
+        limiteur = Limiteur(recherche.demande.limite)   # plus anciens seulement : ni tri ni disque
     try:
-        resultat = analyser_fichier(chemin, profil, fichier=index, sortie=trieur.ajouter, predicats=predicats,
-                                    arret=arret, progression=rapport, stats=stats,
+        resultat = analyser_fichier(chemin, profil, fichier=index,
+                                    sortie=limiteur.ajouter if limiteur is not None else trieur.ajouter,
+                                    predicats=predicats, arret=arret, progression=rapport, stats=stats,
                                     collecte=recherche.etape if recherche is not None else None,
                                     multi=recherche is None)
+        if limiteur is not None:
+            for evenement in limiteur.gardes():
+                trieur.ajouter(evenement)
     except (ErreurLecture, ArretStrict) as erreur:
         trieur.abandonner()
         return ResultatFichier(index, stats, False, erreur=erreur)

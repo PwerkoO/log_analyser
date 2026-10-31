@@ -85,7 +85,8 @@ class TestParallele(unittest.TestCase):
 
     def test_recherche_identique_au_mode_sequentiel(self) -> None:
         chemins = self.trois()
-        demande = DemandeRecherche(match={"field": "level", "equals": "ERROR"}, champs=("level", "host", "date"))
+        demande = DemandeRecherche(match={"field": "level", "equals": "ERROR"}, champs=("level", "host", "date"),
+                                   limite=3)
         resultats = []  # type: List[Any]
         for processus in (1, 2):
             dossier = tempfile.mkdtemp(dir=self.tmp.name)

@@ -39,8 +39,9 @@ def _erreur_recherche(option: str, message: str) -> ErreurConfig:
 def lire_date(texte: str, option: str) -> int:
     """`AAAA-MM-JJ[ HH:MM[:SS]]` -> microsecondes depuis 1970 (même forme sur tous les Python 3.x)."""
     if _DATE.fullmatch(texte):
-        try:
-            return microsecondes(datetime.datetime.fromisoformat(texte))
+        entier, point, fraction = texte.partition(".")
+        try:   # Python 3.9 n'accepte que 3 ou 6 chiffres de fraction : on complète à 6
+            return microsecondes(datetime.datetime.fromisoformat(entier + point + fraction.ljust(6, "0") if point else texte))
         except ValueError:
             pass   # jour ou heure impossible : même message que pour une forme incorrecte
     raise _erreur_recherche(option, "date invalide « %s » (attendu AAAA-MM-JJ[ HH:MM[:SS]])" % texte)
@@ -90,7 +91,9 @@ def construire_demande(args: argparse.Namespace) -> DemandeRecherche:
     champs = tuple([c.strip() for c in args.fields.split(",") if c.strip()]) if args.fields else ()
     return DemandeRecherche(
         match=noeuds[0] if len(noeuds) == 1 else {"all": noeuds} if noeuds else None,
-        regles=tuple(args.rule or ()), champs=champs, depuis=depuis, jusqua=jusqua)
+        regles=tuple(args.rule or ()), champs=champs, depuis=depuis, jusqua=jusqua,
+        # un résultat de plus que demandé par fichier : savoir s'il en restait (« limite atteinte »)
+        limite=args.limit + 1 if args.limit is not None else None)
 
 
 def _traduire_chemins(erreur: ErreurConfig, args: argparse.Namespace) -> ErreurConfig:

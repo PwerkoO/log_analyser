@@ -315,7 +315,8 @@ class TestOptions(unittest.TestCase):
         self.assertEqual(lire_date("2026-10-28", "--from"), lire_date("2026-10-28 00:00:00", "--from"))
         self.assertEqual(lire_date("2026-10-28 12:30", "--from") - lire_date("2026-10-28", "--from"),
                          (12 * 60 + 30) * 60 * 10 ** 6)
-        self.assertEqual(lire_date("2026-10-28T12:00:00.5", "--to") % 10 ** 6, 500000)
+        for fraction, micro in (("5", 500000), ("25", 250000), ("250", 250000), ("000123", 123)):
+            self.assertEqual(lire_date("2026-10-28T12:00:00." + fraction, "--to") % 10 ** 6, micro, fraction)
 
     def test_lire_date_refus(self) -> None:
         for texte in ("", "28/10", "2026-13-01", "2026-10-28 24:00", "20261028", "2026-10-28Z",
@@ -349,6 +350,11 @@ class TestOptions(unittest.TestCase):
         self.assertEqual((d.regles, d.champs), (("r1", "r2"), ("a", "b", "c")))
         self.assertEqual(d.depuis, lire_date("2026-10-28", "--from"))
         self.assertIsNone(d.jusqua)
+        self.assertIsNone(d.limite)
+
+    def test_limite_demandee_plus_un(self) -> None:
+        args = construire_parseur().parse_args(["search", "p.json", "a.log", "--limit", "5"])
+        self.assertEqual(construire_demande(args).limite, 6)
 
     def test_demande_vide(self) -> None:
         d = construire_demande(construire_parseur().parse_args(["search", "p.json", "a.log"]))

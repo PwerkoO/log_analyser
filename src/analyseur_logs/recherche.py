@@ -17,6 +17,7 @@ valide ne peut pas être placée dans le temps : elle n'est pas retenue, mais co
 `Statistiques.sans_date`. Une entrée au niveau invalide, mais à la date valide, est retenue.
 """
 import datetime
+import heapq
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -37,6 +38,7 @@ class DemandeRecherche:
     champs: Tuple[str, ...] = ()             # champs affichés ; vide : préréglage du profil, sinon première ligne
     depuis: Optional[int] = None             # microsecondes depuis 1970, borne incluse
     jusqua: Optional[int] = None             # microsecondes depuis 1970, borne exclue
+    limite: Optional[int] = None             # chaque fichier ne garde que ses `limite` plus anciens résultats
 
     def donnees(self) -> Dict[str, Any]:
         """Objet à valider par `config.valider_selection`."""
@@ -105,6 +107,30 @@ class Recherche:
         valeurs = tuple([horodatage_de(v) if type_ == "date" and v is not None else v
                          for v, type_ in zip(cle, self.types)])
         return Trouvaille(evenement[0], evenement[1], evenement[2], valeurs)
+
+
+class Limiteur:
+    """Les `n` plus anciens événements d'un fichier, en mémoire bornée (tas) : rien ne va sur disque.
+
+    Un fichier peut être dans le désordre : on garde donc les `n` plus petits de `(t, ligne)` vus,
+    pas les `n` premiers. Pour obtenir les `n` plus anciens de plusieurs fichiers, il suffit de
+    garder les `n` plus anciens de chacun puis de fusionner.
+    """
+
+    def __init__(self, n: int) -> None:
+        self.n = n
+        self._tas = []  # type: List[Tuple[Tuple[int, int, int], Evenement]]   # clés négées : racine = le plus récent
+
+    def ajouter(self, evenement: Evenement) -> None:
+        cle = (-evenement[0], -evenement[1], -evenement[2])   # unique : l'événement n'est jamais comparé
+        if len(self._tas) < self.n:
+            heapq.heappush(self._tas, (cle, evenement))
+        elif cle > self._tas[0][0]:
+            heapq.heapreplace(self._tas, (cle, evenement))
+
+    def gardes(self) -> List[Evenement]:
+        """Événements gardés, du plus ancien au plus récent."""
+        return [e for _, e in sorted(self._tas, reverse=True)]
 
 
 def _predicat(selection: Selection) -> Optional[Callable[[Entree], bool]]:

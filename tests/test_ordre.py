@@ -14,7 +14,7 @@ from analyseur_logs.moteur import analyser_fichier, microsecondes
 from analyseur_logs.ordre import (Analyse, Progression, Reglages, agreger, capacite_tampon,
                                   preparer_fichiers, processus_effectifs, traiter_fichier)
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
-from analyseur_logs.recherche import DemandeRecherche, Recherche
+from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche
 from analyseur_logs.suites import DossierSession, ErreurTri
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -507,6 +507,37 @@ class TestFluxUneFois(Base):
             self.assertEqual(list(a.evenements()), attendu)
 
 
+class TestLimiteur(unittest.TestCase):
+    def evenement(self, t: int, ligne: int = 1) -> Any:
+        return (t, 0, ligne, 5, 0, ())
+
+    def test_garde_les_plus_anciens_dans_l_ordre(self) -> None:
+        limiteur = Limiteur(3)
+        for t in (50, 10, 40, 20, 30, 60):
+            limiteur.ajouter(self.evenement(t))
+        self.assertEqual([e[0] for e in limiteur.gardes()], [10, 20, 30])
+
+    def test_moins_d_evenements_que_la_limite(self) -> None:
+        limiteur = Limiteur(5)
+        limiteur.ajouter(self.evenement(2))
+        limiteur.ajouter(self.evenement(1))
+        self.assertEqual([e[0] for e in limiteur.gardes()], [1, 2])
+        self.assertEqual(Limiteur(1).gardes(), [])
+
+    def test_meme_heure_departagee_par_la_ligne(self) -> None:
+        limiteur = Limiteur(2)
+        for ligne in (7, 3, 9, 5):
+            limiteur.ajouter(self.evenement(100, ligne))
+        self.assertEqual([e[2] for e in limiteur.gardes()], [3, 5])
+
+    def test_memoire_bornee(self) -> None:
+        limiteur = Limiteur(10)
+        for t in range(10000, 0, -1):
+            limiteur.ajouter(self.evenement(t))
+        self.assertEqual(len(limiteur._tas), 10)
+        self.assertEqual([e[0] for e in limiteur.gardes()], list(range(1, 11)))
+
+
 class TestRecherche(Base):
     def trois(self) -> List[str]:
         return [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
@@ -569,6 +600,47 @@ class TestRecherche(Base):
     def test_critere_invalide_leve_a_la_creation(self) -> None:
         with self.assertRaises(ErreurConfig):
             self.analyse(self.trois(), recherche=DemandeRecherche(match={"regex": "("}))
+
+    def test_limite_equivaut_a_tout_trier_puis_couper(self) -> None:
+        desordre = self.ecrire("d.log", lignes_de("simple.log")[5:] + lignes_de("simple.log")[:5])   # fichier dans le désordre
+        chemins = self.trois() + [desordre]
+        complet, _ = self.trouver(chemins, DemandeRecherche())
+        for n in (1, 2, 5, len(complet), len(complet) + 10):
+            limitees, _ = self.trouver(chemins, DemandeRecherche(limite=n))
+            self.assertEqual(limitees[:n], complet[:n], n)
+            self.assertGreaterEqual(len(limitees), min(n, len(complet)))
+
+    def test_limite_par_fichier_garde_au_plus_n(self) -> None:
+        chemins = self.trois()
+        limitees, bilan = self.trouver(chemins, DemandeRecherche(limite=2))
+        self.assertLessEqual(len(limitees), 2 * len(chemins))
+        self.assertGreater(bilan.evenements, len(limitees))   # le compteur compte tout ce qui a été trouvé
+
+    def test_limite_n_ecrit_rien_sur_disque(self) -> None:
+        # tampon de 40 événements (10 gardés en mémoire pour tous les fichiers) : sans limite, ça déborde
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        cree = []  # type: List[bool]
+        with mock.patch.object(ordre, "CAPACITE_MIN", 40):
+            for demande in (DemandeRecherche(), DemandeRecherche(limite=2)):
+                with self.analyse(self.trois(), Reglages(processus=1, memoire=1, dossier=dossier),
+                                  recherche=demande) as a:
+                    a.lire()
+                    list(a.trouvailles())
+                    cree.append(a.session.cree)
+        self.assertEqual(cree, [True, False])
+
+    def test_limite_trop_grande_pour_le_tampon_repasse_par_le_tri(self) -> None:
+        chemins = self.trois()
+        complet, _ = self.trouver(chemins, DemandeRecherche())
+        dossier = self.chemin("temp")
+        os.mkdir(dossier)
+        with mock.patch.object(ordre, "CAPACITE_MIN", 3):
+            with self.analyse(chemins, Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier),
+                              recherche=DemandeRecherche(limite=9)) as a:
+                a.lire()
+                self.assertTrue(a.session.cree)
+                self.assertEqual(list(a.trouvailles())[:9], complet[:9])
 
     def test_trouvailles_exige_une_recherche(self) -> None:
         with self.analyse(self.trois()) as a:
