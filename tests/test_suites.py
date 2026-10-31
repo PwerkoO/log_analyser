@@ -1,0 +1,563 @@
+"""Tests de analyseur_logs.suites : suites sur disque, tri externe, fusion."""
+import dataclasses
+import heapq
+import marshal
+import os
+import pickle
+import stat
+import tempfile
+import unittest
+from typing import Any, Callable, List, Optional, Tuple
+from unittest import mock
+
+from analyseur_logs import suites
+from analyseur_logs.suites import (DossierSession, EcrivainSuite, ErreurTri, Suite, TrieurFichier,
+                                   fusionner, lire_suite)
+
+Ev = Tuple[Any, ...]
+FD = "/proc/self/fd"
+
+
+def ev(t: int, n: int, fichier: int = 0, regle: int = 0, role: Any = 0, cle: Any = ()) -> Ev:
+    return (t, fichier, n, regle, role, cle)
+
+
+def cle_tri(e: Ev) -> Tuple[Any, ...]:
+    return e[:4]
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.session = DossierSession(self.tmp.name)
+        self.addCleanup(self.session.fermer)
+
+    def suite(self, evenements: List[Ev], prefixe: str = "t") -> Suite:
+        ecrivain = EcrivainSuite(self.session.nouveau(prefixe))
+        ecrivain.ecrire(evenements)
+        return ecrivain.fermer()
+
+
+def nb_fd() -> int:
+    return len(os.listdir(FD))
+
+
+class TestDossierSession(Base):
+    def test_rien_cree_sans_ecriture(self) -> None:
+        self.assertFalse(self.session.cree)
+        self.assertEqual(os.listdir(self.tmp.name), [])
+        self.session.fermer()
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
+    def test_nouveau_cree_dossier_prive(self) -> None:
+        chemin = self.session.nouveau("a")
+        dossier = os.path.dirname(chemin)
+        self.assertTrue(self.session.cree)
+        self.assertTrue(os.path.isdir(dossier))
+        self.assertEqual(os.path.dirname(dossier), self.tmp.name)
+        self.assertEqual(stat.S_IMODE(os.stat(dossier).st_mode), 0o700)
+
+    def test_noms_distincts(self) -> None:
+        noms = {self.session.nouveau("a") for _ in range(5)}
+        noms.add(self.session.nouveau("b"))
+        self.assertEqual(len(noms), 6)
+        self.assertEqual(len({os.path.dirname(n) for n in noms}), 1)
+
+    def test_fermer_supprime_tout_et_idempotent(self) -> None:
+        self.suite([ev(1, 1)])
+        dossier = os.path.dirname(self.session.nouveau("x"))
+        self.session.fermer()
+        self.assertFalse(os.path.exists(dossier))
+        self.assertFalse(self.session.cree)
+        self.session.fermer()
+
+    def test_parent_inexistant(self) -> None:
+        parent = os.path.join(self.tmp.name, "absent")
+        session = DossierSession(parent)
+        with self.assertRaises(ErreurTri) as ctx:
+            session.nouveau("a")
+        self.assertIn(parent, str(ctx.exception))
+        self.assertFalse(session.cree)
+
+
+class TestErreurTri(unittest.TestCase):
+    def test_picklable(self) -> None:
+        e = ErreurTri("fichier abîmé : /x/y é")
+        e2 = pickle.loads(pickle.dumps(e))
+        self.assertIsInstance(e2, ErreurTri)
+        self.assertEqual(str(e2), str(e))
+        self.assertEqual(e2.args, e.args)
+
+
+def signature(valeur: Any) -> Any:
+    """Valeur accompagnée de son type, récursivement (distingue 2 de 2.0)."""
+    if isinstance(valeur, tuple):
+        return ("tuple", tuple(signature(v) for v in valeur))
+    return (type(valeur).__name__, repr(valeur))
+
+
+class TestSuiteAllerRetour(Base):
+    def test_types_exacts(self) -> None:
+        evenements = [
+            ev(-5, 1, role=3, cle=("é€漢", 2, 2.0, None, (), 2 ** 70)),
+            ev(2, 2, cle=(2,)),
+            ev(2 ** 70, 3, cle=(2.0, -0.0, "")),
+            ev(2 ** 70 + 1, 4, cle=((None,), (1, (2.5,)))),
+        ]
+        s = self.suite(evenements)
+        relus = list(lire_suite(s))
+        self.assertEqual(relus, evenements)
+        self.assertEqual(signature(relus), signature(evenements))
+        self.assertIsInstance(relus[0], tuple)
+        self.assertEqual(relus[1][5][0].__class__, int)
+        self.assertEqual(relus[2][5][0].__class__, float)
+
+    def test_premier_dernier_n(self) -> None:
+        evenements = [ev(1, 1, fichier=2, regle=3), ev(4, 2), ev(9, 3, fichier=1, regle=7)]
+        s = self.suite(evenements)
+        self.assertEqual(s.n, 3)
+        self.assertEqual(s.premier, (1, 2, 1, 3))
+        self.assertEqual(s.dernier, (9, 1, 3, 7))
+
+    def test_suite_vide(self) -> None:
+        ecrivain = EcrivainSuite(self.session.nouveau("v"))
+        ecrivain.ecrire([])
+        s = ecrivain.fermer()
+        self.assertEqual(s.n, 0)
+        self.assertEqual(list(lire_suite(s)), [])
+
+    def test_fermer_deux_fois(self) -> None:
+        ecrivain = EcrivainSuite(self.session.nouveau("v"))
+        ecrivain.ecrire([ev(1, 1)])
+        self.assertEqual(ecrivain.fermer(), ecrivain.fermer())
+
+    def test_limites_de_bloc(self) -> None:
+        for n in (0, 1, 2, 3, 5):
+            with self.subTest(n=n):
+                evenements = [ev(i, i) for i in range(n)]
+                with mock.patch.object(suites, "BLOC", 2):
+                    s = self.suite(evenements)
+                    self.assertEqual(s.n, n)
+                    self.assertEqual(list(lire_suite(s)), evenements)
+
+    def test_ecriture_en_plusieurs_appels(self) -> None:
+        ecrivain = EcrivainSuite(self.session.nouveau("m"))
+        with mock.patch.object(suites, "BLOC", 2):
+            ecrivain.ecrire([ev(1, 1), ev(2, 2), ev(3, 3)])
+            ecrivain.ecrire([ev(4, 4)])
+        s = ecrivain.fermer()
+        self.assertEqual((s.n, s.premier, s.dernier), (4, (1, 0, 1, 0), (4, 0, 4, 0)))
+        self.assertEqual([e[0] for e in lire_suite(s)], [1, 2, 3, 4])
+
+    def test_lecture_paresseuse_un_bloc_a_la_fois(self) -> None:
+        with mock.patch.object(suites, "BLOC", 2):
+            s = self.suite([ev(i, i) for i in range(6)])
+        appels = []  # type: List[int]
+        reel = marshal.load
+
+        def espion(f: Any) -> Any:
+            appels.append(1)
+            return reel(f)
+
+        with mock.patch.object(suites.marshal, "load", espion):
+            flux = lire_suite(s)
+            self.assertEqual(appels, [])
+            next(flux)
+            self.assertEqual(len(appels), 1)
+            next(flux)
+            self.assertEqual(len(appels), 1)
+            next(flux)
+            self.assertEqual(len(appels), 2)
+            flux.close()
+
+    @unittest.skipUnless(os.path.isdir(FD), "nécessite /proc/self/fd")
+    def test_fichier_referme_apres_epuisement(self) -> None:
+        s = self.suite([ev(i, i) for i in range(3)])
+        avant = nb_fd()
+        flux = lire_suite(s)
+        next(flux)
+        self.assertEqual(nb_fd(), avant + 1)
+        list(flux)
+        self.assertEqual(nb_fd(), avant)
+
+    @unittest.skipUnless(os.path.isdir(FD), "nécessite /proc/self/fd")
+    def test_fichier_referme_apres_close(self) -> None:
+        s = self.suite([ev(i, i) for i in range(3)])
+        avant = nb_fd()
+        flux = lire_suite(s)
+        next(flux)
+        flux.close()
+        self.assertEqual(nb_fd(), avant)
+
+
+class TestFichierAbime(Base):
+    def assertAbime(self, s: Suite) -> None:
+        with self.assertRaises(ErreurTri) as ctx:
+            list(lire_suite(s))
+        self.assertIn(s.chemin, str(ctx.exception))
+
+    def test_entete_faux(self) -> None:
+        s = self.suite([ev(1, 1), ev(2, 2)])
+        with open(s.chemin, "r+b") as f:
+            f.write(b"XXXXXXXX")
+        self.assertAbime(s)
+
+    def test_fichier_vide(self) -> None:
+        s = self.suite([ev(1, 1)])
+        open(s.chemin, "wb").close()
+        self.assertAbime(s)
+
+    def test_tronque_au_milieu_d_un_bloc(self) -> None:
+        with mock.patch.object(suites, "BLOC", 2):
+            s = self.suite([ev(i, i) for i in range(4)])
+        taille = os.path.getsize(s.chemin)
+        with open(s.chemin, "r+b") as f:
+            f.truncate(taille - 5)
+        self.assertAbime(s)
+
+    def test_tronque_entre_deux_blocs(self) -> None:
+        with mock.patch.object(suites, "BLOC", 2):
+            s = self.suite([ev(i, i) for i in range(4)])
+        with open(s.chemin, "rb") as f:
+            contenu = f.read()
+        un_bloc = len(suites.ENTETE) + len(marshal.dumps([ev(0, 0), ev(1, 1)], 4))
+        with open(s.chemin, "wb") as f:
+            f.write(contenu[:un_bloc])
+        self.assertAbime(s)
+
+    def test_nombre_different(self) -> None:
+        s = self.suite([ev(1, 1), ev(2, 2)])
+        self.assertAbime(dataclasses.replace(s, n=3))
+        self.assertAbime(dataclasses.replace(s, n=1))
+
+    def test_contenu_corrompu(self) -> None:
+        s = self.suite([ev(1, 1), ev(2, 2)])
+        with open(s.chemin, "ab") as f:
+            f.write(b"\xff\xff\xff\xff")
+        self.assertAbime(s)
+
+    def test_fichier_supprime(self) -> None:
+        s = self.suite([ev(1, 1)])
+        os.remove(s.chemin)
+        self.assertAbime(s)
+
+    def test_ecriture_impossible(self) -> None:
+        with self.assertRaises(ErreurTri) as ctx:
+            EcrivainSuite(os.path.join(self.tmp.name, "absent", "x.suite"))
+        self.assertIn("absent", str(ctx.exception))
+
+
+class TestBlocInattenduEtES(Base):
+    """Régression : un bloc non-liste ou une erreur d'E/S donne une ErreurTri, fichier refermé."""
+
+    def suite_avec_bloc(self, bloc: Any) -> Suite:
+        s = self.suite([ev(1, 1)])
+        with open(s.chemin, "wb") as f:
+            f.write(suites.ENTETE + marshal.dumps(bloc, 4))
+        return s
+
+    def test_bloc_entier(self) -> None:
+        s = self.suite_avec_bloc(42)
+        with self.assertRaises(ErreurTri) as ctx:
+            list(lire_suite(s))
+        self.assertIn("bloc inattendu", str(ctx.exception))
+        self.assertIn(s.chemin, str(ctx.exception))
+
+    def test_bloc_tuple(self) -> None:
+        s = self.suite_avec_bloc((ev(1, 1),))
+        with self.assertRaises(ErreurTri) as ctx:
+            list(lire_suite(s))
+        self.assertIn("bloc inattendu", str(ctx.exception))
+
+    @unittest.skipUnless(os.path.isdir(FD), "nécessite /proc/self/fd")
+    def test_fichier_referme_apres_bloc_inattendu(self) -> None:
+        s = self.suite_avec_bloc(42)
+        avant = nb_fd()
+        with self.assertRaises(ErreurTri):
+            list(lire_suite(s))
+        self.assertEqual(nb_fd(), avant)
+
+    def test_oserror_pendant_load(self) -> None:
+        s = self.suite([ev(1, 1)])
+        with mock.patch.object(suites.marshal, "load", side_effect=OSError("E/S")):
+            with self.assertRaises(ErreurTri) as ctx:
+                list(lire_suite(s))
+        self.assertIn("E/S", str(ctx.exception))
+        self.assertIn(s.chemin, str(ctx.exception))
+
+    @unittest.skipUnless(os.path.isdir(FD), "nécessite /proc/self/fd")
+    def test_fichier_referme_apres_oserror(self) -> None:
+        s = self.suite([ev(1, 1)])
+        avant = nb_fd()
+        with mock.patch.object(suites.marshal, "load", side_effect=OSError("E/S")):
+            with self.assertRaises(ErreurTri):
+                list(lire_suite(s))
+        self.assertEqual(nb_fd(), avant)
+
+
+def motif(nom: str, n: int) -> List[Ev]:
+    """Événements dans l'ordre du fichier (lineno croissant)."""
+    if nom == "trie":
+        ts = [i for i in range(n)]
+    elif nom == "inverse":
+        ts = [n - i for i in range(n)]
+    elif nom == "permutation":
+        ts = [(i * 7919) % n for i in range(n)]
+    elif nom == "retard":
+        ts = [i + 100 for i in range(n)]
+        if n:
+            ts[n // 2] = 0
+    elif nom == "egalites":
+        ts = [5] * n
+    else:
+        raise ValueError(nom)
+    return [ev(t, i, cle=(i,)) for i, t in enumerate(ts)]
+
+
+MOTIFS = ("trie", "inverse", "permutation", "retard", "egalites")
+TAILLES = (0, 1, 3, 4, 5, 200)
+
+
+class TestTrieurFichier(Base):
+    def trieur(self, capacite: int = 4, fichier: int = 0) -> TrieurFichier:
+        return TrieurFichier(capacite, self.session, fichier)
+
+    def alimenter(self, trieur: TrieurFichier, evenements: List[Ev]) -> None:
+        for e in evenements:
+            trieur.ajouter(e)
+
+    def test_sortie_triee_pour_tous_les_motifs(self) -> None:
+        for nom in MOTIFS:
+            for n in TAILLES:
+                for garder in (0, 10 ** 6):
+                    with self.subTest(motif=nom, n=n, garder_max=garder):
+                        evenements = motif(nom, n)
+                        t = self.trieur()
+                        with mock.patch.object(suites, "BLOC", 3):
+                            self.alimenter(t, evenements)
+                            sur_disque, memoire = t.terminer(garder)
+                            sortie = list(fusionner(sur_disque, [memoire], self.session))
+                        self.assertEqual(sortie, sorted(evenements, key=cle_tri))
+                        self.assertEqual(t.recus, n)
+
+    def test_egalites_de_t_gardent_l_ordre_du_fichier(self) -> None:
+        evenements = motif("egalites", 50)
+        t = self.trieur()
+        self.alimenter(t, evenements)
+        sur_disque, memoire = t.terminer(0)
+        sortie = list(fusionner(sur_disque, [memoire], self.session))
+        self.assertEqual([e[2] for e in sortie], list(range(50)))
+
+    def test_un_retard_isole_donne_deux_suites(self) -> None:
+        evenements = motif("retard", 40)
+        t = self.trieur()
+        self.alimenter(t, evenements)
+        sur_disque, memoire = t.terminer(0)
+        self.assertEqual(memoire, [])
+        self.assertEqual(len(sur_disque), 2)
+        self.assertEqual(sum(s.n for s in sur_disque), 40)
+        self.assertEqual(sur_disque[1].n, 1)
+
+    def test_fichier_trie_une_seule_suite(self) -> None:
+        t = self.trieur()
+        self.alimenter(t, motif("trie", 100))
+        sur_disque, _ = t.terminer(0)
+        self.assertEqual(len(sur_disque), 1)
+        self.assertEqual(sur_disque[0].n, 100)
+
+    def test_rien_ecrit_si_tout_tient(self) -> None:
+        t = self.trieur()
+        self.alimenter(t, motif("inverse", 3))
+        sur_disque, memoire = t.terminer(3)
+        self.assertEqual(sur_disque, [])
+        self.assertEqual(len(memoire), 3)
+        self.assertFalse(self.session.cree)
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
+    def test_reste_plus_grand_que_garder_max_ecrit(self) -> None:
+        t = self.trieur()
+        self.alimenter(t, motif("inverse", 3))
+        sur_disque, memoire = t.terminer(2)
+        self.assertEqual(memoire, [])
+        self.assertEqual(sum(s.n for s in sur_disque), 3)
+        self.assertTrue(self.session.cree)
+
+    def test_debordement_ecrit_sur_disque_et_vide_la_memoire(self) -> None:
+        t = self.trieur()
+        self.alimenter(t, motif("permutation", 200))
+        sur_disque, memoire = t.terminer(10 ** 6)
+        self.assertEqual(memoire, [])
+        self.assertTrue(sur_disque)
+        self.assertEqual(sum(s.n for s in sur_disque), 200)
+        self.assertTrue(self.session.cree)
+
+    def test_tampon_borne(self) -> None:
+        t = self.trieur(4)
+        maxi = 0
+        for e in motif("permutation", 200):
+            t.ajouter(e)
+            maxi = max(maxi, len(t._tampon))
+        t.abandonner()
+        self.assertLessEqual(maxi, 4)
+
+    @unittest.skipUnless(os.path.isdir(FD), "nécessite /proc/self/fd")
+    def test_abandonner_referme_le_fichier(self) -> None:
+        avant = nb_fd()
+        t = self.trieur()
+        self.alimenter(t, motif("trie", 5))
+        self.assertEqual(nb_fd(), avant + 1)
+        t.abandonner()
+        self.assertEqual(nb_fd(), avant)
+        t.abandonner()
+        self.assertEqual(nb_fd(), avant)
+
+    def test_capacite_minimale(self) -> None:
+        t = self.trieur(0)
+        evenements = motif("inverse", 10)
+        self.alimenter(t, evenements)
+        sur_disque, memoire = t.terminer(0)
+        self.assertEqual(list(fusionner(sur_disque, [memoire], self.session)),
+                         sorted(evenements, key=cle_tri))
+
+
+class TestFusionner(Base):
+    def fusion(self, sources: List[Any], memoire: Optional[List[List[Ev]]] = None,
+               **kw: Any) -> List[Ev]:
+        return list(fusionner(sources, memoire or [], self.session, **kw))
+
+    def test_aucune_source(self) -> None:
+        self.assertEqual(self.fusion([]), [])
+        self.assertFalse(self.session.cree)
+
+    def test_sources_vides_ignorees(self) -> None:
+        vide = self.suite([])
+        self.assertEqual(self.fusion([vide], [[]]), [])
+
+    def test_une_seule_suite(self) -> None:
+        evenements = [ev(i, i) for i in range(5)]
+        self.assertEqual(self.fusion([self.suite(evenements)]), evenements)
+
+    def test_une_seule_liste(self) -> None:
+        evenements = [ev(i, i) for i in range(5)]
+        self.assertEqual(self.fusion([], [evenements]), evenements)
+
+    def test_disjointes_sans_tas(self) -> None:
+        a = [ev(i, i) for i in range(0, 3)]
+        b = [ev(i, i) for i in range(10, 13)]
+        c = [ev(i, i) for i in range(20, 23)]
+        d = [ev(i, i) for i in range(30, 33)]
+        with mock.patch.object(suites.heapq, "merge", wraps=heapq.merge) as espion:
+            sortie = self.fusion([self.suite(c), self.suite(a)], [d, b])
+        espion.assert_not_called()
+        self.assertEqual(sortie, a + b + c + d)
+
+    def test_chevauchement_utilise_le_tas(self) -> None:
+        a = [ev(1, 1), ev(5, 2), ev(9, 3)]
+        b = [ev(2, 4), ev(6, 5), ev(10, 6)]
+        m = [ev(3, 7), ev(7, 8)]
+        with mock.patch.object(suites.heapq, "merge", wraps=heapq.merge) as espion:
+            sortie = self.fusion([self.suite(a), self.suite(b)], [m])
+        self.assertTrue(espion.called)
+        self.assertEqual(sortie, sorted(a + b + m, key=cle_tri))
+
+    def test_fusion_par_passes(self) -> None:
+        tous = []  # type: List[Ev]
+        lots = []  # type: List[Suite]
+        for k in range(5):
+            evenements = [ev(i * 5 + k, k * 100 + i, fichier=k) for i in range(6)]
+            tous.extend(evenements)
+            lots.append(self.suite(evenements))
+        chemins = [s.chemin for s in lots]
+        with mock.patch.object(suites, "BLOC", 4):
+            sortie = self.fusion(lots, fusion_max=2)
+        self.assertEqual(sortie, sorted(tous, key=cle_tri))
+        for c in chemins:
+            self.assertFalse(os.path.exists(c), c)
+        dossier = os.path.dirname(chemins[0])
+        self.assertTrue(any(nom.startswith("fusion") for nom in os.listdir(dossier)))
+
+    def test_meme_resultat_avec_ou_sans_passes(self) -> None:
+        def construire() -> List[Suite]:
+            return [self.suite([ev(i * 3 + k, k * 100 + i, fichier=k) for i in range(5)])
+                    for k in range(4)]
+
+        direct = self.fusion(construire(), fusion_max=64)
+        par_passes = self.fusion(construire(), fusion_max=2)
+        self.assertEqual(direct, par_passes)
+        self.assertEqual(len(direct), 20)
+
+    @unittest.skipUnless(os.path.isdir(FD), "nécessite /proc/self/fd")
+    def test_abandon_ferme_les_lecteurs_avec_tas(self) -> None:
+        a = self.suite([ev(i * 2, i) for i in range(6)])
+        b = self.suite([ev(i * 2 + 1, 100 + i) for i in range(6)])
+        avant = nb_fd()
+        flux = fusionner([a, b], [], self.session)
+        next(flux)
+        self.assertEqual(nb_fd(), avant + 2)
+        flux.close()
+        self.assertEqual(nb_fd(), avant)
+
+    @unittest.skipUnless(os.path.isdir(FD), "nécessite /proc/self/fd")
+    def test_abandon_ferme_le_lecteur_en_concatenation(self) -> None:
+        a = self.suite([ev(i, i) for i in range(6)])
+        b = self.suite([ev(10 + i, 100 + i) for i in range(6)])
+        avant = nb_fd()
+        flux = fusionner([a, b], [], self.session)
+        next(flux)
+        self.assertEqual(nb_fd(), avant + 1)
+        flux.close()
+        self.assertEqual(nb_fd(), avant)
+
+    @unittest.skipUnless(os.path.isdir(FD), "nécessite /proc/self/fd")
+    def test_abandon_pendant_les_passes(self) -> None:
+        lots = [self.suite([ev(i * 4 + k, k * 100 + i, fichier=k) for i in range(5)])
+                for k in range(4)]
+        avant = nb_fd()
+        flux = fusionner(lots, [], self.session, fusion_max=2)
+        next(flux)
+        flux.close()
+        self.assertEqual(nb_fd(), avant)
+
+    def test_cles_de_types_meles_a_t_egal(self) -> None:
+        a = [ev(5, 1, cle=("x",)), ev(5, 3, cle=(1.5,))]
+        b = [ev(5, 2, cle=(7,)), ev(5, 4, cle=(None,), role=("r",))]
+        c = [ev(5, 5, cle=(), role=2.0), ev(5, 6, cle=(2,), role="s")]
+        sortie = self.fusion([self.suite(a), self.suite(b)], [c])
+        self.assertEqual([e[2] for e in sortie], [1, 2, 3, 4, 5, 6])
+
+    def test_trois_fichiers_qui_se_chevauchent(self) -> None:
+        tous = []  # type: List[Ev]
+        sur_disque = []  # type: List[Suite]
+        memoires = []  # type: List[List[Ev]]
+        plans = [(0, 100, 3, 30), (1, 105, 7, 3), (2, 50, 11, 30)]  # (fichier, départ, pas, n)
+        for fichier, depart, pas, nb in plans:
+            evenements = [ev(depart + (i * pas) % 40, i, fichier=fichier) for i in range(nb)]
+            tous.extend(evenements)
+            t = TrieurFichier(4, self.session, fichier)
+            for e in evenements:
+                t.ajouter(e)
+            s, m = t.terminer(0 if fichier != 1 else 10)
+            sur_disque.extend(s)
+            if m:
+                memoires.append(m)
+        self.assertTrue(memoires)
+        self.assertTrue(sur_disque)
+        self.assertEqual(self.fusion(sur_disque, memoires), sorted(tous, key=cle_tri))
+
+    def test_session_fermee_apres_exception(self) -> None:
+        a = self.suite([ev(i * 2, i) for i in range(6)])
+        b = self.suite([ev(i * 2 + 1, 100 + i) for i in range(6)])
+        dossier = os.path.dirname(a.chemin)
+        with open(b.chemin, "r+b") as f:
+            f.write(b"XXXXXXXX")
+        with self.assertRaises(ErreurTri):
+            try:
+                self.fusion([a, b])
+            finally:
+                self.session.fermer()
+        self.assertFalse(os.path.exists(dossier))
+
+
+if __name__ == "__main__":
+    unittest.main()
