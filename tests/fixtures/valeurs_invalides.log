@@ -1,0 +1,11 @@
+2026-10-28 17:00:00 [INFO] app-01 code=200 duree=120ms cpu=0,5
+2026-10-28 17:00:01 [INFO] app-01 code=abc
+2026-10-28 17:00:02 [INFO] app-01 code=-1
+2026-10-28 17:00:03 [INFO] app-01 code=
+2026-10-28 17:00:04 [INFO] app-01 duree=12x4ms
+2026-10-28 17:00:05 [INFO] app-01 duree=750
+2026-10-28 17:00:06 [INFO] app-01 cpu=1.5
+2026-10-28 17:00:07 [INFO] app-01 cpu=abc
+2026-10-28 17:00:08 [ERROR] app-01 duree=abcms
+2026-10-28 17:00:09 [INFO] app-01 code=99999999999999999999
+2026-10-28 17:00:10 [INFO] app-01 duree=1.5ms

@@ -1,0 +1,10 @@
+2026-10-28 15:00:00 [INFO] app-01 date valide
+2026-13-01 15:00:01 [ERROR] app-01 mois 13
+2026-02-29 15:00:02 [ERROR] app-01 29 février hors année bissextile
+2026-10-28 24:00:00 [ERROR] app-01 heure 24
+2026-10-28 15:60:00 [ERROR] app-01 minute 60
+0000-01-01 15:00:05 [ERROR] app-01 année zéro
+2026-10-28 15:00:59 [WARN] app-01 date valide
+2026-10-28 15:01:00 [ERROR] app-01 date valide
+2028-02-29 15:02:00 [INFO] app-01 29 février bissextile
+2026-1-05 15:00:00 [INFO] app-01 date mal formée (suite, pas une entrée)

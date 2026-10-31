@@ -1,0 +1,5 @@
+2026-10-28 13:00:00 [INFO] app-01 première ligne
+2026-10-28 13:00:01 [ERROR] app-01 lente duree=700ms
+  suite CRLF
+2026-10-28 13:00:02 [WARN] app-01 retourchariot isolé
+2026-10-28 13:00:03 [INFO] app-01 fin sans terminateur

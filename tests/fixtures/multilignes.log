@@ -1,0 +1,13 @@
+2026-10-28 11:00:00 [INFO] app-01 démarrage
+2026-10-28 11:00:01 [ERROR] app-01 exception non gérée
+Traceback (most recent call last):
+  File "app.py", line 10, in run
+    raise ValueError("duree=999ms")
+ValueError: échec
+2026-10-28 11:00:02 [WARN] app-02 entrée avec ligne vide
+
+    suite du détail
+  2026-10-28 11:00:03 [INFO] app-02 ligne datée mais indentée
+2026-10-28 11:00:04 [ERROR] app-01 échec final
+2026-10-28 pas une entrée
+2026-10-28 11:00:05 [INFO] app-01 fin

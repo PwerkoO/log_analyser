@@ -1,0 +1,10 @@
+2026-10-28 10:00:00 [INFO] web-01 démarrage du service
+2026-10-28 10:00:01 [DEBUG] web-01 cache chargé
+2026-10-28 10:00:02 [WARN] web-02 disque à 85 %
+2026-10-28 10:00:03 [ERROR] web-01 requête échouée duree=750ms code=500
+2026-10-28 10:00:04 [ERROR] web-02 Timeout amont duree=900ms
+2026-10-28 10:00:05 [ERROR] web-01 limite atteinte duree=500ms
+2026-10-28 10:00:06 [ERROR] web-02 connexion lente duree=499ms
+2026-10-28 10:00:07 [INFO] web-01 
+2026-10-28 10:00:08 [INFO] web-02 cpu=12,5
+2026-10-28 10:00:09 [INFO] web-01 arrêt du service
