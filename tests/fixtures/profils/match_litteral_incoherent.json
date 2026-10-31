@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "name": "minimal",
+  "start_line": "^(?P<date>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}) \\[(?P<level>\\w+)\\] (?P<code>\\d+) (?P<message>.*)$",
+  "fields": {
+    "date": {
+      "type": "date"
+    },
+    "code": {
+      "type": "int"
+    }
+  },
+  "date_format": "%Y-%m-%d %H:%M:%S",
+  "levels": [
+    "INFO",
+    "ERROR"
+  ],
+  "rules": [
+    {
+      "name": "extraire-duree",
+      "match": {
+        "field": "code",
+        "equals": "abc"
+      },
+      "action": "extract",
+      "fields": {
+        "duree": {
+          "source": "message",
+          "regex": "duree=(?P<v>\\d+)ms",
+          "type": "duration",
+          "unit": "ms"
+        }
+      }
+    },
+    {
+      "name": "rafale",
+      "kind": "window",
+      "match": {
+        "field": "level",
+        "equals": "ERROR"
+      },
+      "count": 3,
+      "within": "10s",
+      "group_by": [
+        "code"
+      ]
+    },
+    {
+      "name": "sans-reponse",
+      "kind": "sequence",
+      "mode": "missing",
+      "first": {
+        "field": "message",
+        "starts_with": "REQ"
+      },
+      "then": {
+        "field": "message",
+        "starts_with": "RESP"
+      },
+      "correlate": [
+        "code"
+      ],
+      "within": "5s"
+    }
+  ]
+}

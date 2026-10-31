@@ -1,0 +1,714 @@
+{
+  "profil": "profiles/exemple.json",
+  "logs": {
+    "vide.log": {
+      "lignes": 0,
+      "entrees": 0,
+      "debuts": [],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {},
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0
+    },
+    "simple.log": {
+      "lignes": 10,
+      "entrees": 10,
+      "debuts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {
+        "extraire-mesures": 5,
+        "erreur-lente": 2
+      },
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0
+    },
+    "multilignes.log": {
+      "lignes": 13,
+      "entrees": 5,
+      "debuts": [
+        1,
+        2,
+        7,
+        11,
+        13
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {},
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0,
+      "taille_entrees": [
+        1,
+        5,
+        4,
+        2,
+        1
+      ]
+    },
+    "sans_fin_ligne.log": {
+      "lignes": 3,
+      "entrees": 2,
+      "debuts": [
+        1,
+        2
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {
+        "extraire-mesures": 1,
+        "erreur-lente": 1
+      },
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0,
+      "taille_entrees": [
+        1,
+        2
+      ],
+      "derniere_ligne_sans_fin": true
+    },
+    "crlf.log": {
+      "lignes": 5,
+      "entrees": 4,
+      "debuts": [
+        1,
+        2,
+        4,
+        5
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {
+        "extraire-mesures": 1,
+        "erreur-lente": 1
+      },
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0,
+      "taille_entrees": [
+        1,
+        2,
+        1,
+        1
+      ],
+      "messages": {
+        "1": "première ligne",
+        "4": "retour\rchariot isolé"
+      }
+    },
+    "orphelines.log": {
+      "lignes": 6,
+      "entrees": 2,
+      "debuts": [
+        4,
+        6
+      ],
+      "non_reconnus": {
+        "orpheline": 3,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": {
+        "ligne": 1,
+        "code": 3
+      },
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {},
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0,
+      "taille_entrees": [
+        2,
+        1
+      ]
+    },
+    "dates_invalides.log": {
+      "lignes": 10,
+      "entrees": 9,
+      "debuts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 5,
+        "niveau": 0
+      },
+      "strict_arret": {
+        "ligne": 2,
+        "code": 3
+      },
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {},
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0,
+      "taille_entrees": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ]
+    },
+    "niveaux.log": {
+      "lignes": 7,
+      "entrees": 6,
+      "debuts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 3
+      },
+      "strict_arret": {
+        "ligne": 2,
+        "code": 3
+      },
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {},
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0,
+      "taille_entrees": [
+        1,
+        1,
+        1,
+        1,
+        2,
+        1
+      ]
+    },
+    "valeurs_invalides.log": {
+      "lignes": 11,
+      "entrees": 11,
+      "debuts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 0,
+      "invalides": {
+        "code": 1,
+        "duree": 2,
+        "cpu": 2
+      },
+      "selections": {
+        "extraire-mesures": 11
+      },
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0
+    },
+    "rafale.log": {
+      "lignes": 26,
+      "entrees": 26,
+      "debuts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {},
+      "detections": {
+        "rafale-erreurs": 3
+      },
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 1,
+      "detail_rafale": {
+        "a-01": 1,
+        "c-01": 2
+      }
+    },
+    "sequence.log": {
+      "lignes": 14,
+      "entrees": 14,
+      "debuts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {
+        "extraire-requete": 13
+      },
+      "detections": {
+        "requete-sans-reponse": 3,
+        "requete-repondue": 3
+      },
+      "incomplets": {
+        "requete-sans-reponse": 1
+      },
+      "sans_cle": {
+        "requete-sans-reponse": 1,
+        "requete-repondue": 1
+      },
+      "desordre": 0,
+      "detail_sequences": {
+        "requete-repondue": [
+          "R1",
+          "R4",
+          "R2"
+        ],
+        "requete-sans-reponse": [
+          "R3",
+          "R4",
+          "R6"
+        ],
+        "incomplet": [
+          "R7"
+        ]
+      }
+    },
+    "entree_geante.log": {
+      "lignes": 1403,
+      "entrees": 5,
+      "debuts": [
+        1,
+        201,
+        402,
+        1402,
+        1403
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 2,
+      "invalides": {},
+      "selections": {
+        "extraire-mesures": 1,
+        "erreur-lente": 1
+      },
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0,
+      "taille_entrees": [
+        200,
+        201,
+        1000,
+        1,
+        1
+      ],
+      "lignes_gardees": [
+        200,
+        200,
+        200,
+        1,
+        1
+      ]
+    },
+    "encodage.log": {
+      "lignes": 7,
+      "entrees": 6,
+      "debuts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {},
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0,
+      "taille_entrees": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "avec_remplacement": [
+        2,
+        3,
+        4,
+        6
+      ]
+    },
+    "encodage_bom.log": {
+      "lignes": 3,
+      "entrees": 3,
+      "debuts": [
+        1,
+        2,
+        3
+      ],
+      "non_reconnus": {
+        "orpheline": 0,
+        "date": 0,
+        "niveau": 0
+      },
+      "strict_arret": null,
+      "tronquees": 0,
+      "invalides": {},
+      "selections": {},
+      "detections": {},
+      "incomplets": {},
+      "sans_cle": {},
+      "desordre": 0,
+      "bom": true
+    }
+  },
+  "profils": {
+    "valide_minimal.json": {
+      "valide": true
+    },
+    "valide_sans_regle.json": {
+      "valide": true
+    },
+    "valide_bom.json": {
+      "valide": true
+    },
+    "json_mal_forme.json": {
+      "chemin": "(fichier)"
+    },
+    "vide.json": {
+      "chemin": "(fichier)"
+    },
+    "racine_non_objet.json": {
+      "chemin": "(fichier)"
+    },
+    "cle_double.json": {
+      "chemin": "(fichier)"
+    },
+    "cle_inconnue.json": {
+      "chemin": "levles"
+    },
+    "version_absente.json": {
+      "chemin": "version"
+    },
+    "version_2.json": {
+      "chemin": "version"
+    },
+    "version_texte.json": {
+      "chemin": "version"
+    },
+    "version_booleen.json": {
+      "chemin": "version"
+    },
+    "name_absent.json": {
+      "chemin": "name"
+    },
+    "name_vide.json": {
+      "chemin": "name"
+    },
+    "start_line_absente.json": {
+      "chemin": "start_line"
+    },
+    "start_line_regex_invalide.json": {
+      "chemin": "start_line"
+    },
+    "start_line_sans_groupe.json": {
+      "chemin": "start_line"
+    },
+    "start_line_groupe_underscore.json": {
+      "chemin": "start_line"
+    },
+    "rules_absentes.json": {
+      "chemin": "rules"
+    },
+    "rules_objet.json": {
+      "chemin": "rules"
+    },
+    "fields_type_inconnu.json": {
+      "chemin": "fields.code.type"
+    },
+    "fields_format_invalide.json": {
+      "chemin": "fields.date.format"
+    },
+    "fields_groupe_inconnu.json": {
+      "chemin": "fields.absent"
+    },
+    "date_format_z.json": {
+      "chemin": "date_format"
+    },
+    "timestamp_field_inexistant.json": {
+      "chemin": "timestamp_field"
+    },
+    "timestamp_field_non_date.json": {
+      "chemin": "timestamp_field"
+    },
+    "level_field_inexistant.json": {
+      "chemin": "level_field"
+    },
+    "levels_vide.json": {
+      "chemin": "levels"
+    },
+    "levels_doublons.json": {
+      "chemin": "levels"
+    },
+    "unmatched_inconnu.json": {
+      "chemin": "unmatched"
+    },
+    "encoding_inconnu.json": {
+      "chemin": "encoding"
+    },
+    "unmatched_limit_zero.json": {
+      "chemin": "unmatched_limit"
+    },
+    "max_entry_lines_zero.json": {
+      "chemin": "max_entry_lines"
+    },
+    "regle_nom_absent.json": {
+      "chemin": "rules[0].name"
+    },
+    "regle_nom_double.json": {
+      "chemin": "rules[1].name"
+    },
+    "regle_kind_inconnu.json": {
+      "chemin": "rules[1].kind"
+    },
+    "regle_action_inconnue.json": {
+      "chemin": "rules[0].action"
+    },
+    "regle_action_sur_fenetre.json": {
+      "chemin": "rules[1].action"
+    },
+    "match_vide.json": {
+      "chemin": "rules[0].match"
+    },
+    "match_deux_operateurs.json": {
+      "chemin": "rules[0].match"
+    },
+    "match_operateur_inconnu.json": {
+      "chemin": "rules[0].match.contain"
+    },
+    "match_liste_vide.json": {
+      "chemin": "rules[0].match.all"
+    },
+    "match_regex_invalide.json": {
+      "chemin": "rules[0].match.regex"
+    },
+    "match_litteral_incoherent.json": {
+      "chemin": "rules[0].match.equals"
+    },
+    "match_champ_inconnu.json": {
+      "chemin": "rules[0].match.field"
+    },
+    "match_not_liste.json": {
+      "chemin": "rules[0].match.not"
+    },
+    "match_ignore_case_numerique.json": {
+      "chemin": "rules[0].match.ignore_case"
+    },
+    "extract_regex_invalide.json": {
+      "chemin": "rules[0].fields.duree.regex"
+    },
+    "extract_groupes.json": {
+      "chemin": "rules[0].fields.duree.regex"
+    },
+    "extract_unite_inconnue.json": {
+      "chemin": "rules[0].fields.duree.unit"
+    },
+    "extract_conflit_champ.json": {
+      "chemin": "rules[0].fields.level"
+    },
+    "extract_conflit_type.json": {
+      "chemin": "rules[3].fields.duree.type"
+    },
+    "within_mal_forme.json": {
+      "chemin": "rules[1].within"
+    },
+    "within_sans_unite.json": {
+      "chemin": "rules[1].within"
+    },
+    "within_nul.json": {
+      "chemin": "rules[1].within"
+    },
+    "count_un.json": {
+      "chemin": "rules[1].count"
+    },
+    "count_flottant.json": {
+      "chemin": "rules[1].count"
+    },
+    "count_booleen.json": {
+      "chemin": "rules[1].count"
+    },
+    "group_by_inconnu.json": {
+      "chemin": "rules[1].group_by[0]"
+    },
+    "correlate_inconnu.json": {
+      "chemin": "rules[2].correlate[0]"
+    },
+    "first_absent.json": {
+      "chemin": "rules[2].first"
+    },
+    "then_invalide.json": {
+      "chemin": "rules[2].then"
+    },
+    "mode_inconnu.json": {
+      "chemin": "rules[2].mode"
+    },
+    "max_groups_zero.json": {
+      "chemin": "rules[1].max_groups"
+    },
+    "max_pending_zero.json": {
+      "chemin": "rules[2].max_pending"
+    },
+    "erreurs_multiples.json": {
+      "chemins": [
+        "version",
+        "levels",
+        "rules[1].count"
+      ],
+      "nombre": 3
+    },
+    "erreurs_plafond.json": {
+      "nombre": 50,
+      "plafond": true
+    }
+  }
+}
