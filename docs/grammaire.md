@@ -17,7 +17,7 @@ Référence de ce que le JSON a le droit de contenir. Le code n'en suppose rien 
 | `levels` | liste de textes, non vide, sans doublon | non | — | Niveaux admis (comparaison sensible à la casse : `error` n'est pas `ERROR`). |
 | `unmatched` | `"strict"` \| `"liste"` \| `"ignore"` | non | `"liste"` | Traitement des éléments non reconnus (§6). |
 | `unmatched_limit` | entier ≥ 1 | non | `1000` | Éléments gardés en mode `liste`. |
-| `max_entry_lines` | entier ≥ 1 | non | `1000` | Plafond de lignes d'une entrée multi-lignes ; au-delà, troncature (`_truncated`). Borne la mémoire. |
+| `max_entry_lines` | entier ≥ 1 | non | `1000` | Plafond de lignes d'une entrée multi-lignes ; au-delà, troncature (attribut `tronquee` de l'entrée) : les lignes suivantes sont lues mais non gardées. Borne la mémoire. |
 | `rules` | liste (peut être vide) | oui | — | Règles évaluées dans l'ordre. |
 
 Règles générales :
@@ -111,7 +111,7 @@ Une entrée qu'aucune règle ne sélectionne n'est **pas** non reconnue.
 | `liste` | Garde les `unmatched_limit` premiers (ligne, raison, extrait de 200 caractères max) et compte le total. |
 | `ignore` | Comptage seul. |
 
-Une entrée à date ou niveau invalide, gardée en `liste` ou `ignore`, passe par les règles d'entrée mais pas par les fenêtres ni les séquences.
+Une entrée à la fois à date et niveau invalides compte pour **un seul** élément, de raison « date ». Une entrée à date ou niveau invalide, gardée en `liste` ou `ignore`, passe par les règles d'entrée mais pas par les fenêtres ni les séquences.
 
 ## 7. Codes de sortie
 
@@ -121,6 +121,7 @@ Une entrée à date ou niveau invalide, gardée en `liste` ou `ignore`, passe pa
 | 1 | Détections trouvées (avec `--fail-on-detection`). |
 | 2 | Configuration invalide. |
 | 3 | Arrêt en mode `strict`. |
+| 4 | Log illisible (introuvable, dossier, droits, erreur d'entrée-sortie). |
 
 ## 8. Erreurs de validation
 
@@ -148,7 +149,7 @@ Format : `profil.json: <chemin> : <message>`. Toutes les erreurs sont collectée
 
 ## 9. Mémoire
 
-Lecture ligne par ligne (générateur), une seule entrée en cours (≤ `max_entry_lines`). Fenêtres bornées par `max_groups × count`, séquences par `max_pending`, mode `liste` par `unmatched_limit`. Toutes les regex sont compilées au chargement. `_raw` n'est construit que s'il est demandé. Limite connue : la stdlib ne protège pas des regex catastrophiques (ReDoS) ; à documenter sans bloquer.
+Lecture ligne par ligne (générateur), une seule entrée en cours (≤ `max_entry_lines`). Fenêtres bornées par `max_groups × count`, séquences par `max_pending`, mode `liste` par `unmatched_limit`. Toutes les regex sont compilées au chargement. `_raw` n'est construit que s'il est demandé. Limites connues : la stdlib ne protège pas des regex catastrophiques (ReDoS) ; une ligne géante sans `\n` (fichier d'une seule ligne de plusieurs Go) est lue en entier en mémoire, les numéros de ligne restant ceux de `grep -n`.
 
 ## 10. Exemple complet
 
@@ -178,3 +179,12 @@ Comportements du chargement qui complètent les §1 à §8.
 **Fenêtres et séquences.** `group_by` et `correlate` : champs connus, sans doublon, pseudo-champs (`_raw`, `_line`, `_lineno`) interdits (la clé garderait le texte de l'entrée).
 
 **Modèle et messages.** Le `Profil` chargé est immuable (`champs` et `types_debut` en lecture seule). Les valeurs fautives citées dans les messages sont tronquées à 60 caractères.
+
+**Lecture (module `parser`).**
+- Découpage : seul `\n` coupe une ligne ; un seul `\r` final est retiré ; le test `start_line` est un `re.match` en début de ligne. Les octets invalides deviennent U+FFFD (une ligne qui n'est plus reconnue par `start_line` à cause d'eux est une suite). Un BOM n'est retiré qu'en tête de fichier : un BOM au milieu (fichiers concaténés) laisse la ligne en suite.
+- Typage des groupes de `start_line` : `int` et `float` sont stricts (chiffres ASCII, 64 caractères au plus pour avoir le même résultat sur tous les Python, signe permis, ni `_`, ni espace, ni exposant, ni `nan` / `inf` ; un nombre trop grand pour un flottant est invalide) ; `duration` en secondes ; `date` par `strptime` (sans année dans le format, `strptime` retient 1900 : un 29 février ne se lit pas). Même conversion que l'action `extract`. Les directives de noms (`%a` `%b` `%p`…) dépendent de la locale du processus (C par défaut) : un log en français (`janv.`) est « date invalide » tant que la locale n'est pas celle du log.
+- Un groupe optionnel non capturé vaut `None` sans être compté invalide, sauf `timestamp_field` : une entrée sans horodatage est non reconnue (raison « date »).
+- Une ligne vide après la dernière ligne d'une entrée est une suite de cette entrée (elle compte dans `nb_lignes` et `max_entry_lines`) ; seule une ligne vide **avant** la première entrée est orpheline.
+- En mode `strict`, l'entrée fautive est comptée dans `entrees` (lue) mais n'est pas produite.
+- Désordre : le parser compte les entrées dont l'horodatage valide est plus ancien que le plus récent déjà vu (diagnostic ; le tri est fait par le module `ordre`).
+- Un fichier illisible lève une erreur de lecture (code de sortie 4) ; le profil seul est en cause pour le code 2.

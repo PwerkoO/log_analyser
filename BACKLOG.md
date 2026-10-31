@@ -8,7 +8,7 @@ Légende : 🔴 prioritaire · 🟡 utile · 🟢 plus tard · `[x]` fait.
 
 ## Cœur
 - [x] 🔴 `config` : chargement et validation stricte du JSON (erreurs avec chemin). Livré avec `valeurs` et la sous-commande `check`.
-- [ ] 🔴 `parser` : lecture en flux, découpage en entrées (`start_line`), multi-lignes.
+- [x] 🔴 `parser` : lecture en flux, découpage en entrées (`start_line`), multi-lignes. Typage des groupes, non reconnus (`strict` / `liste` / `ignore`), désordre, progression ; ~45 Mo/s mesurés sur un log fictif de 100 Mo.
 - [ ] 🔴 `matchers` : `all` / `any` / `not` et feuilles.
 - [ ] 🔴 `actions` : registre, action « extraire des champs » (v1).
 - [ ] 🔴 Benchmark de débit sur un log fictif de 500 Mo (lignes/s, mémoire) pour viser l'usage réel (22 fichiers ≈ 11 Go) ; si trop lent, étudier un traitement parallèle par fichier (`multiprocessing`, stdlib).
