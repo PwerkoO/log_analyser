@@ -11,9 +11,12 @@ from analyseur_logs.ordre import Bilan
 from analyseur_logs.parser import Statistiques
 from analyseur_logs.recherche import Trouvaille
 from analyseur_logs.moteur import microsecondes
-from analyseur_logs.report import (attenuer, couleur_active, date_a_millisecondes, ecrire_csv, formater_date,
-                                   formater_duree, formater_valeur, lignes_bilan, ligne_condensee,
-                                   noms_fichiers_courts)
+from analyseur_logs.config import RegleFenetre
+from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
+from analyseur_logs.report import (attenuer, cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
+                                   ecrire_csv_detections, formater_date, formater_duree, formater_valeur,
+                                   ligne_condensee, ligne_detection, lignes_bilan, lignes_bilan_anomalies,
+                                   lignes_diagnostic, noms_fichiers_courts)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
@@ -179,6 +182,117 @@ class TestBilan(unittest.TestCase):
             "1 élément(s) non reconnu(s) (1 orpheline)",
             "2 entrée(s) plus ancienne(s) que la précédente (fichier dans le désordre)",
             "analyse incomplète (annulée)", "fichier donné plusieurs fois"])
+
+
+def us(h: int, m: int, sec: int, jour: int = 28) -> int:
+    return microsecondes(datetime.datetime(2026, 10, jour, h, m, sec))
+
+
+def profil_exemple() -> Any:
+    with open(EXEMPLE, encoding="utf-8") as f:
+        return valider_profil(json.load(f), "exemple")
+
+
+FICHIERS = ["rafale.log", "sequence.log"]
+
+
+def rafale(details: bool = False) -> Detection:
+    entrees = tuple((us(18, 0, i), 0, 3 + i) for i in range(5))
+    return Detection("rafale-erreurs", 3, RAFALE, us(18, 0, 0), us(18, 0, 4), ("c-01",), entrees)
+
+
+class TestDetections(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cles = cles_des_regles(profil_exemple())
+
+    def test_cles_des_regles(self) -> None:
+        self.assertEqual(self.cles[3], (("host",), ("str",)))
+        self.assertEqual(self.cles[4], (("req_id",), ("str",)))
+        self.assertNotIn(0, self.cles)   # règle d'entrée
+
+    def test_rafale_premiere_et_derniere(self) -> None:
+        self.assertEqual(ligne_detection(rafale(), self.cles, FICHIERS),
+                         "2026-10-28 18:00:00 → 18:00:04  rafale-erreurs  host=c-01  5 entrées en 4s  "
+                         "rafale.log:3 … rafale.log:7")
+
+    def test_rafale_details(self) -> None:
+        ligne = ligne_detection(rafale(), self.cles, FICHIERS, details=True)
+        self.assertTrue(ligne.endswith("rafale.log:3 rafale.log:4 rafale.log:5 rafale.log:6 rafale.log:7"))
+
+    def test_suivi_manque_et_incomplet(self) -> None:
+        a, b = (us(19, 0, 1), 1, 2), (us(19, 0, 31), 1, 11)
+        suivi = Detection("requete-repondue", 5, SUIVI, a[0], b[0], ("R2",), (a, b))
+        self.assertEqual(ligne_detection(suivi, self.cles, FICHIERS),
+                         "2026-10-28 19:00:01 → 19:00:31  requete-repondue  req_id=R2  suivi en 30s  "
+                         "sequence.log:2 → sequence.log:11")
+        manque = Detection("requete-sans-reponse", 4, MANQUE, us(19, 0, 2), us(19, 0, 32), ("R3",), ((us(19, 0, 2), 1, 3),))
+        self.assertIn("req_id=R3  sans suite en 30s  sequence.log:3", ligne_detection(manque, self.cles, FICHIERS))
+        inc = Detection("requete-sans-reponse", 4, INCOMPLET, us(19, 0, 35), us(19, 1, 5), ("R7",), ((us(19, 0, 35), 1, 13),))
+        self.assertIn("sans suite à ce jour (délai de 30s en cours", ligne_detection(inc, self.cles, FICHIERS))
+
+    def test_fin_avec_date_complete_si_autre_jour(self) -> None:
+        d = Detection("rafale-erreurs", 3, RAFALE, us(23, 59, 58), us(0, 0, 2, 29), ("h",), ((us(23, 59, 58), 0, 1),) * 5)
+        self.assertIn("2026-10-28 23:59:58 → 2026-10-29 00:00:02  ", ligne_detection(d, self.cles, FICHIERS))
+
+    def test_couleur_seulement_sur_les_dates(self) -> None:
+        ligne = ligne_detection(rafale(), self.cles, FICHIERS, couleur=True)
+        self.assertTrue(ligne.startswith("\x1b[2m2026-10-28 18:00:00 → 18:00:04\x1b[0m  rafale-erreurs"))
+
+    def test_caracteres_de_controle_dans_la_cle(self) -> None:
+        d = Detection("rafale-erreurs", 3, RAFALE, us(18, 0, 0), us(18, 0, 1), ("a\x1b[31mb",), ((0, 0, 1),) * 5)
+        self.assertNotIn("\x1b", ligne_detection(d, self.cles, FICHIERS))
+
+    def test_csv(self) -> None:
+        sortie = io.StringIO()
+        n = ecrire_csv_detections([rafale()], sortie, self.cles, FICHIERS)
+        self.assertEqual(n, 1)
+        self.assertEqual(sortie.getvalue().splitlines(), [
+            "type,regle,debut,fin,duree_s,cle,nb_entrees,fichier_debut,ligne_debut,fichier_fin,ligne_fin",
+            "rafale,rafale-erreurs,2026-10-28 18:00:00,2026-10-28 18:00:04,4.000,host=c-01,5,rafale.log,3,rafale.log,7"])
+
+    def test_csv_details_et_protection_des_formules(self) -> None:
+        d = Detection("=cmd", 3, RAFALE, us(18, 0, 0), us(18, 0, 4), ("c-01",), tuple((us(18, 0, i), 0, 3 + i) for i in range(2)))
+        sortie = io.StringIO()
+        ecrire_csv_detections([d], sortie, self.cles, FICHIERS, details=True)
+        lignes = sortie.getvalue().splitlines()
+        self.assertTrue(lignes[0].endswith(",entrees"))
+        self.assertIn(",'=cmd,", lignes[1])
+        self.assertTrue(lignes[1].endswith(",rafale.log:3 rafale.log:4"))
+
+    def test_csv_vide(self) -> None:
+        sortie = io.StringIO()
+        self.assertEqual(ecrire_csv_detections([], sortie, self.cles, FICHIERS), 0)
+        self.assertEqual(len(sortie.getvalue().splitlines()), 1)
+
+
+class TestBilanAnomalies(unittest.TestCase):
+    def bilan(self) -> Bilan:
+        total = Statistiques("(2 fichiers)", entrees=40)
+        total.sans_cle["requete-sans-reponse"] = 2
+        return Bilan(("a", "b"), [], total, [], 0, [], True, [])
+
+    def test_simple(self) -> None:
+        lignes = lignes_bilan_anomalies(self.bilan(), {"rafale-erreurs": 0, "autre": 0}, {})
+        self.assertEqual(lignes[0], "0 détection(s) dans 2 fichier(s) — 40 entrée(s) lue(s)")
+        self.assertEqual(lignes[1], "2 entrée(s) sans clé, ignorée(s) par la règle : requete-sans-reponse : 2")
+
+    def test_complet(self) -> None:
+        lignes = lignes_bilan_anomalies(self.bilan(), {"rafale-erreurs": 3, "x": 1}, {"x": 1}, 4, 5, 6)
+        self.assertEqual(lignes[0], "4 détection(s) (rafale-erreurs : 3, x : 1) dans 2 fichier(s) — 40 entrée(s) lue(s)")
+        self.assertIn("1 incomplet(s)", lignes[1])
+        self.assertIn("non comptés comme détections", lignes[1])
+        self.assertTrue(any("4 groupe(s) de fenêtre évincé(s)" in l and "max_groups" in l for l in lignes))
+        self.assertTrue(any("5 séquence(s) en attente abandonnée(s)" in l and "max_pending" in l for l in lignes))
+        self.assertIn("6 B sans A en attente", lignes)
+
+    def test_diagnostic_partage_avec_search(self) -> None:
+        b = self.bilan()
+        b.total.desordre = 2
+        b.complet = False
+        b.avertissements.append("avertissement")
+        diagnostic = lignes_diagnostic(b)
+        self.assertEqual(diagnostic[-1], "avertissement")
+        self.assertEqual(lignes_bilan(b, 0)[-len(diagnostic):], diagnostic)
 
 
 if __name__ == "__main__":

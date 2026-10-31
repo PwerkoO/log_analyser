@@ -6,9 +6,11 @@ viennent du profil, les couleurs ne dépendent d'aucune valeur du log.
 """
 import csv
 import datetime
-from typing import Any, List, Mapping, Optional, Sequence, TextIO
+from typing import Any, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple
 
-from analyseur_logs.config import Profil
+from analyseur_logs.config import Profil, RegleFenetre, RegleSequence
+from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
+from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.ordre import Bilan
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 
@@ -171,6 +173,14 @@ def lignes_bilan(bilan: Bilan, trouvees: int, limite_atteinte: bool = False) -> 
               % (trouvees, " (limite atteinte)" if limite_atteinte else "", len(bilan.fichiers), total.entrees)]
     if total.sans_date:
         lignes.append("%d résultat(s) sans date valide, non affiché(s)" % total.sans_date)
+    return lignes + lignes_diagnostic(bilan)
+
+
+def lignes_diagnostic(bilan: Bilan) -> List[str]:
+    """Ce qui concerne la qualité de la lecture, commun à toutes les commandes : non reconnus, désordre,
+    analyse annulée, avertissements."""
+    total = bilan.total
+    lignes = []  # type: List[str]
     non_reconnus = sum(total.non_reconnus.values())
     if non_reconnus:
         detail = ", ".join(["%d %s" % (n, raison) for raison, n in total.non_reconnus.items() if n])
@@ -182,3 +192,125 @@ def lignes_bilan(bilan: Bilan, trouvees: int, limite_atteinte: bool = False) -> 
     lignes.extend(bilan.avertissements)
     return lignes
 
+
+# ------------------------------------------------------------------ détections (anomalies)
+
+ClesRegles = Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...]]]   # index de règle -> (noms, types) de la clé
+
+
+def cles_des_regles(profil: Profil) -> ClesRegles:
+    """Noms et types des champs de clé (`group_by` / `correlate`) de chaque règle multi-entrées."""
+    cles = {}  # type: ClesRegles
+    for regle in profil.rules:
+        if isinstance(regle, RegleFenetre):
+            noms = regle.group_by
+        elif isinstance(regle, RegleSequence):
+            noms = regle.correlate
+        else:
+            continue
+        cles[regle.index] = (noms, tuple(profil.champs[n].type.nom for n in noms))
+    return cles
+
+
+def _cle_texte(d: Detection, cles: ClesRegles, avec_ms: bool) -> str:
+    noms, types = cles.get(d.index, ((), ()))
+    return " ".join(["%s=%s" % (nom, _nettoyer(formater_valeur(type_, horodatage_de(v) if type_ == "date" else v,
+                                                               avec_ms)))
+                     for nom, type_, v in zip(noms, types, d.cle)])
+
+
+def _entree_texte(e: Tuple[int, int, int], fichiers_courts: Sequence[str]) -> str:
+    return "%s:%d" % (fichiers_courts[e[1]], e[2])
+
+
+def _fin_texte(d: Detection, avec_ms: bool) -> str:
+    """Date de fin : l'heure seule si c'est le même jour que le début."""
+    debut, fin = formater_date(horodatage_de(d.debut), avec_ms), formater_date(horodatage_de(d.fin), avec_ms)
+    return fin[len("AAAA-MM-JJ "):] if fin[:10] == debut[:10] else fin
+
+
+def _description(d: Detection) -> str:
+    duree = formater_duree((d.fin - d.debut) / 1e6)
+    if d.genre == RAFALE:
+        return "%d entrées en %s" % (len(d.entrees), duree)
+    if d.genre == SUIVI:
+        return "suivi en %s" % duree
+    if d.genre == MANQUE:
+        return "sans suite en %s" % duree
+    return "sans suite à ce jour (délai de %s en cours à la fin des fichiers)" % duree
+
+
+def ligne_detection(d: Detection, cles: ClesRegles, fichiers_courts: Sequence[str], avec_ms: bool = False,
+                    couleur: bool = False, details: bool = False) -> str:
+    """`début → fin  règle  clé  description  fichier:ligne …` (première et dernière entrée, ou toutes
+    avec `details`)."""
+    debut = "%s → %s" % (formater_date(horodatage_de(d.debut), avec_ms), _fin_texte(d, avec_ms))
+    if details or len(d.entrees) == 1:
+        localisation = " ".join([_entree_texte(e, fichiers_courts) for e in d.entrees])
+    elif d.genre == RAFALE:
+        localisation = "%s … %s" % (_entree_texte(d.entrees[0], fichiers_courts),
+                                    _entree_texte(d.entrees[-1], fichiers_courts))
+    else:
+        localisation = " → ".join([_entree_texte(e, fichiers_courts) for e in d.entrees])
+    morceaux = [attenuer(debut, couleur), d.regle]
+    cle = _cle_texte(d, cles, avec_ms)
+    if cle:
+        morceaux.append(cle)
+    morceaux.extend([_description(d), localisation])
+    return "  ".join(morceaux)
+
+
+def _texte_csv(texte: str) -> str:
+    return "'" + texte if texte.startswith(_DEBUTS_FORMULE) else texte
+
+
+def ecrire_csv_detections(detections: Sequence[Detection], sortie: TextIO, cles: ClesRegles,
+                          fichiers_courts: Sequence[str], avec_ms: bool = False, details: bool = False,
+                          entete: bool = True) -> int:
+    """CSV `type,regle,debut,fin,duree_s,cle,nb_entrees,fichier_debut,ligne_debut,fichier_fin,ligne_fin`
+    (plus `entrees` avec `details`) ; rend le nombre de lignes. Les textes sont protégés comme dans
+    `ecrire_csv`."""
+    ecrivain = csv.writer(sortie, lineterminator="\n")
+    if entete:
+        colonnes = ["type", "regle", "debut", "fin", "duree_s", "cle", "nb_entrees", "fichier_debut",
+                    "ligne_debut", "fichier_fin", "ligne_fin"]
+        ecrivain.writerow(colonnes + (["entrees"] if details else []))
+    n = 0
+    for d in detections:
+        premiere, derniere = d.entrees[0], d.entrees[-1]
+        ligne = [d.genre, _texte_csv(d.regle), formater_date(horodatage_de(d.debut), avec_ms),
+                 formater_date(horodatage_de(d.fin), avec_ms), "%.3f" % ((d.fin - d.debut) / 1e6),
+                 _texte_csv(_cle_texte(d, cles, avec_ms)), len(d.entrees),
+                 _texte_csv(fichiers_courts[premiere[1]]), premiere[2],
+                 _texte_csv(fichiers_courts[derniere[1]]), derniere[2]]
+        if details:
+            ligne.append(_texte_csv(" ".join([_entree_texte(e, fichiers_courts) for e in d.entrees])))
+        ecrivain.writerow(ligne)
+        n += 1
+    return n
+
+
+def lignes_bilan_anomalies(bilan: Bilan, detections: Mapping[str, int], incomplets: Mapping[str, int],
+                           evictions: int = 0, debordements: int = 0, then_seuls: int = 0) -> List[str]:
+    """Bilan de `anomalies` : détections par règle, incomplets, entrées sans clé, limites d'état atteintes."""
+    total = bilan.total
+    n = sum(detections.values())
+    detail = ", ".join(["%s : %d" % (nom, c) for nom, c in detections.items() if c])
+    lignes = ["%d détection(s)%s dans %d fichier(s) — %d entrée(s) lue(s)"
+              % (n, " (%s)" % detail if detail else "", len(bilan.fichiers), total.entrees)]
+    if incomplets:
+        lignes.append("%d incomplet(s) (délai encore ouvert à la fin des fichiers), non comptés comme détections : %s"
+                      % (sum(incomplets.values()), ", ".join(["%s : %d" % kv for kv in incomplets.items()])))
+    sans_cle = {nom: c for nom, c in total.sans_cle.items() if c}
+    if sans_cle:
+        lignes.append("%d entrée(s) sans clé, ignorée(s) par la règle : %s"
+                      % (sum(sans_cle.values()), ", ".join(["%s : %d" % kv for kv in sans_cle.items()])))
+    if evictions:
+        lignes.append("%d groupe(s) de fenêtre évincé(s) : un comptage partiel a été perdu (augmenter max_groups)"
+                      % evictions)
+    if debordements:
+        lignes.append("%d séquence(s) en attente abandonnée(s) : trop de A sans B (augmenter max_pending)"
+                      % debordements)
+    if then_seuls:
+        lignes.append("%d B sans A en attente" % then_seuls)
+    return lignes + lignes_diagnostic(bilan)
