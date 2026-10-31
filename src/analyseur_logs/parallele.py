@@ -22,9 +22,9 @@ from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any, Dict, List, Optional, Tuple
 
+from analyseur_logs.config import charger_profil_texte
 from analyseur_logs.matchers import compiler_profil
 from analyseur_logs.moteur import FiltreMulti
-from analyseur_logs.config import charger_profil_texte
 from analyseur_logs.ordre import (GARDER_MAX_PARALLELE, Analyse, Progression, ResultatFichier,
                                   capacite_tampon, traiter_fichier)
 from analyseur_logs.parser import Statistiques

@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 from analyseur_logs.anomalies import Detecteur, regles_multi
 from analyseur_logs.config import (ErreurConfig, ErreurValidation, Profil, charger_profil, charger_profil_texte,
                                    lire_texte_profil)
-from analyseur_logs.detection import INCOMPLET, Detection
+from analyseur_logs.detection import INCOMPLET
 from analyseur_logs.moteur import FiltreMulti, microsecondes
 from analyseur_logs.ordre import Analyse, Progression, Reglages
 from analyseur_logs.parser import ArretStrict, ErreurLecture
@@ -39,7 +39,7 @@ _TAILLE = re.compile(r"([0-9]+)([KMG]?)", re.IGNORECASE)
 _MULTIPLES = {"": 1, "K": 2 ** 10, "M": 2 ** 20, "G": 2 ** 30}
 
 
-def _erreur_recherche(option: str, message: str, source: str = SOURCE_RECHERCHE) -> ErreurConfig:
+def _erreur_option(option: str, message: str, source: str = SOURCE_RECHERCHE) -> ErreurConfig:
     return ErreurConfig(source, [ErreurValidation(option, message)])
 
 
@@ -51,7 +51,7 @@ def lire_date(texte: str, option: str, source: str = SOURCE_RECHERCHE) -> int:
             return microsecondes(datetime.datetime.fromisoformat(entier + point + fraction.ljust(6, "0") if point else texte))
         except ValueError:
             pass   # jour ou heure impossible : même message que pour une forme incorrecte
-    raise _erreur_recherche(option, "date invalide « %s » (attendu AAAA-MM-JJ[ HH:MM[:SS]])" % texte, source)
+    raise _erreur_option(option, "date invalide « %s » (attendu AAAA-MM-JJ[ HH:MM[:SS]])" % texte, source)
 
 
 def lire_taille(texte: str) -> int:
@@ -85,19 +85,19 @@ def construire_demande(args: argparse.Namespace) -> DemandeRecherche:
             noeud["ignore_case"] = True
         noeuds.append(noeud)
     elif args.dans is not None or args.ignorer_casse:
-        raise _erreur_recherche("--in" if args.dans is not None else "-i", "exige --regex")
+        raise _erreur_option("--in" if args.dans is not None else "-i", "exige --regex")
     if args.match is not None:
         try:
             noeud_json = json.loads(args.match)
         except json.JSONDecodeError as erreur:
-            raise _erreur_recherche("--match", "JSON mal formé (ligne %d, colonne %d)" % (erreur.lineno, erreur.colno))
+            raise _erreur_option("--match", "JSON mal formé (ligne %d, colonne %d)" % (erreur.lineno, erreur.colno))
         if not isinstance(noeud_json, dict):
-            raise _erreur_recherche("--match", "objet JSON attendu (nœud de matcher)")
+            raise _erreur_option("--match", "objet JSON attendu (nœud de matcher)")
         noeuds.append(noeud_json)
     depuis = lire_date(args.depuis, "--from") if args.depuis is not None else None
     jusqua = lire_date(args.jusqua, "--to") if args.jusqua is not None else None
     if depuis is not None and jusqua is not None and depuis >= jusqua:
-        raise _erreur_recherche("--from", "doit être antérieure à --to")
+        raise _erreur_option("--from", "doit être antérieure à --to")
     champs = tuple([c.strip() for c in args.fields.split(",") if c.strip()]) if args.fields else ()
     return DemandeRecherche(
         match=noeuds[0] if len(noeuds) == 1 else {"all": noeuds} if noeuds else None,
@@ -275,7 +275,7 @@ def _regles_anomalies(profil: Profil, noms: Optional[List[str]]) -> List[str]:
     """Règles à appliquer : celles demandées par `--rule` (fenêtres et séquences seulement), sinon toutes."""
     multi = regles_multi(profil)
     if not multi:
-        raise _erreur_recherche("(profil)", "aucune règle de fenêtre ni de séquence dans ce profil", SOURCE_ANOMALIES)
+        raise _erreur_option("(profil)", "aucune règle de fenêtre ni de séquence dans ce profil", SOURCE_ANOMALIES)
     if not noms:
         return list(multi)
     par_nom = {r.name: r for r in profil.rules}
@@ -302,7 +302,7 @@ def _anomalies(args: argparse.Namespace) -> int:
     depuis = lire_date(args.depuis, "--from", SOURCE_ANOMALIES) if args.depuis is not None else None
     jusqua = lire_date(args.jusqua, "--to", SOURCE_ANOMALIES) if args.jusqua is not None else None
     if depuis is not None and jusqua is not None and depuis >= jusqua:
-        raise _erreur_recherche("--from", "doit être antérieure à --to", SOURCE_ANOMALIES)
+        raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_ANOMALIES)
     filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in choisies), depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     reconfigurer = getattr(sys.stdout, "reconfigure", None)
@@ -317,7 +317,7 @@ def _anomalies(args: argparse.Namespace) -> int:
         cles = cles_des_regles(a.profil)
         noms = noms_fichiers_courts(a.fichiers)
         avec_ms = date_a_millisecondes(a.profil)
-        flux = _detections(a, detecteur, bilan.total.horodatage_max, jusqua, args.sans_incomplets)
+        flux = detecteur.flux(a, jusqua, args.sans_incomplets)
         if args.count:
             for _ in flux:
                 pass
@@ -338,29 +338,10 @@ def _anomalies(args: argparse.Namespace) -> int:
         complet = a.complet
     if not args.quiet:
         for ligne in lignes_bilan_anomalies(bilan, detecteur.detections, detecteur.incomplets,
-                                            detecteur.evictions, detecteur.debordements, detecteur.then_seuls):
+                                            detecteur.evictions, detecteur.debordements, detecteur.then_seuls,
+                                            not args.sans_incomplets):
             print(ligne, file=sys.stderr)
     return CODE_DETECTION if args.fail_on_detection and total and complet else CODE_OK
-
-
-def _detections(analyse: Analyse, detecteur: Detecteur, derniere_date: Optional[Any], jusqua: Optional[int],
-                sans_incomplets: bool) -> Iterator[Detection]:
-    """Détections au fil du flux trié, puis manques et incomplets de fin de flux (si l'analyse est complète).
-
-    Fin de flux = dernière date lue, ramenée à la veille de `--to` : une requête dont le délai dépasse la
-    période est incomplète, pas un manque.
-    """
-    for evenement in analyse.evenements():
-        yield from detecteur.traiter(evenement)
-    if not analyse.complet:
-        return
-    t_fin = microsecondes(derniere_date) if derniere_date is not None else None
-    if t_fin is not None and jusqua is not None:
-        t_fin = min(t_fin, jusqua - 1)
-    manques, incomplets = detecteur.terminer(t_fin)
-    yield from manques
-    if not sans_incomplets:
-        yield from incomplets
 
 
 def executer_analyse(travail: Callable[[], int]) -> int:

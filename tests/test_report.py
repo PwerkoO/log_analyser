@@ -285,6 +285,15 @@ class TestBilanAnomalies(unittest.TestCase):
         self.assertTrue(any("5 séquence(s) en attente abandonnée(s)" in l and "max_pending" in l for l in lignes))
         self.assertIn("6 B sans A en attente", lignes)
 
+    def test_incomplets_non_affiches_signales(self) -> None:
+        lignes = lignes_bilan_anomalies(self.bilan(), {"x": 0}, {"x": 2}, afficher_incomplets=False)
+        self.assertTrue(lignes[1].endswith("(non affichés)"))
+        self.assertFalse(lignes_bilan_anomalies(self.bilan(), {"x": 0}, {"x": 2})[1].endswith("(non affichés)"))
+
+    def test_nom_de_fichier_nettoye(self) -> None:
+        d = Detection("r", 3, RAFALE, us(18, 0, 0), us(18, 0, 1), ("h",), ((0, 0, 1),) * 5)
+        self.assertNotIn("\x1b", ligne_detection(d, cles_des_regles(profil_exemple()), ["a\x1b[31m.log"]))
+
     def test_diagnostic_partage_avec_search(self) -> None:
         b = self.bilan()
         b.total.desordre = 2

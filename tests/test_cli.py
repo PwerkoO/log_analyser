@@ -355,6 +355,12 @@ class TestAnomalies(unittest.TestCase):
         self.assertNotIn("R7", out)
         self.assertNotIn("incomplets", out)
 
+    def test_no_incomplete_signale_dans_le_bilan(self) -> None:
+        _, out, err = anomalies("--no-incomplete")
+        self.assertNotIn("R7", out)
+        self.assertIn("1 incomplet(s)", err)
+        self.assertIn("(non affichés)", err)
+
     def test_details(self) -> None:
         _, out, _ = anomalies("--rule", "rafale-erreurs", "--details")
         self.assertIn("rafale.log:3 rafale.log:4 rafale.log:5 rafale.log:6 rafale.log:8", out)

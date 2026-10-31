@@ -1,10 +1,12 @@
 """Tests de analyseur_logs.anomalies : Detecteur sur les fixtures, ordre de constat, fin de flux."""
+import datetime
 import json
 import os
 import shutil
 import tempfile
 import unittest
 from typing import Any, Dict, List, Optional, Tuple
+from unittest import mock
 
 from analyseur_logs.anomalies import Detecteur, regles_multi
 from analyseur_logs.config import charger_profil_texte, lire_texte_profil
@@ -21,18 +23,15 @@ with open(os.path.join(FIXTURES, "attentes.json"), encoding="utf-8") as _f:
 
 def detecter(chemins: List[str], regles: Optional[List[str]] = None, texte: Optional[str] = None,
              reglages: Reglages = Reglages(processus=1),
-             filtre: Optional[FiltreMulti] = None) -> Tuple[List[Detection], List[Detection], Detecteur]:
+             filtre: Optional[FiltreMulti] = None, jusqua: Optional[int] = None
+             ) -> Tuple[List[Detection], List[Detection], Detecteur]:
     """(détections dans l'ordre de constat y compris les manques de fin de flux, incomplets, détecteur)."""
     texte = texte if texte is not None else lire_texte_profil(EXEMPLE)
     with Analyse(chemins, texte, "exemple", reglages, filtre=filtre) as a:
-        bilan = a.lire()
+        a.lire()
         detecteur = Detecteur(a.profil, regles)
-        sorties = []  # type: List[Detection]
-        for evenement in a.evenements():
-            sorties.extend(detecteur.traiter(evenement))
-        t_fin = microsecondes(bilan.total.horodatage_max) if bilan.total.horodatage_max is not None else None
-        manques, incomplets = detecteur.terminer(t_fin)
-    return sorties + manques, incomplets, detecteur
+        tout = list(detecteur.flux(a, jusqua))
+    return [d for d in tout if d.genre != INCOMPLET], [d for d in tout if d.genre == INCOMPLET], detecteur
 
 
 def fixture(nom: str) -> str:
@@ -80,6 +79,42 @@ class TestFixtures(unittest.TestCase):
     def test_fichier_vide(self) -> None:
         sorties, incomplets, detecteur = detecter([fixture("vide.log")])
         self.assertEqual((sorties, incomplets, sum(detecteur.detections.values())), ([], [], 0))
+
+
+class TestFlux(unittest.TestCase):
+    def test_to_ramene_la_fin_de_flux(self) -> None:
+        # fin des fichiers = 19:00:40 ; avec --to 19:00:20 la période exclut R7 et la réponse de R2 (19:00:31),
+        # et les délais encore ouverts à 19:00:19 sont des incomplets, pas des manques
+        jusqua = microsecondes(datetime.datetime(2026, 10, 28, 19, 0, 20))
+        manques, incomplets, _ = detecter([fixture("sequence.log")], ["requete-sans-reponse"], jusqua=jusqua,
+                                          filtre=FiltreMulti(regles=frozenset({4}), jusqua=jusqua))
+        self.assertEqual(manques, [])
+        self.assertEqual(sorted(d.cle[0] for d in incomplets), ["R2", "R3", "R4", "R6"])
+
+    def test_sans_incomplets(self) -> None:
+        with Analyse([fixture("sequence.log")], lire_texte_profil(EXEMPLE), "exemple", Reglages(processus=1)) as a:
+            a.lire()
+            tout = list(Detecteur(a.profil).flux(a, sans_incomplets=True))
+        self.assertNotIn(INCOMPLET, {d.genre for d in tout})
+
+    def test_analyse_annulee_ni_manques_ni_incomplets_de_fin_de_flux(self) -> None:
+        # sur le fichier complet, R6 est un manque et R7 un incomplet constatés seulement en fin de flux
+        with Analyse([fixture("sequence.log")], lire_texte_profil(EXEMPLE), "exemple", Reglages(processus=1)) as a:
+            a.lire()
+            detecteur = Detecteur(a.profil)
+            flux = detecteur.flux(a)
+            sorties = [next(flux)]
+            a.complet = False   # annulation demandée pendant le flux
+            sorties.extend(flux)
+        self.assertNotIn("R6", [d.cle[0] for d in sorties])
+        self.assertNotIn(INCOMPLET, {d.genre for d in sorties})
+
+    def test_terminer_une_seule_fois(self) -> None:
+        profil = charger_profil_texte(lire_texte_profil(EXEMPLE), "exemple")
+        detecteur = Detecteur(profil)
+        detecteur.terminer(None)
+        with self.assertRaises(RuntimeError):
+            detecteur.terminer(None)
 
 
 class TestFiltreMulti(unittest.TestCase):

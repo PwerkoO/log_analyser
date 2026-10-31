@@ -10,11 +10,12 @@ Fin de flux : un A en attente dont l'échéance est antérieure à la dernière 
 **manque** ; sinon c'est un **incomplet** (on ne sait pas si B serait venu), compté à part. Une
 analyse annulée ne doit pas appeler `terminer`.
 """
-from typing import Collection, Dict, List, Optional, Tuple
+from typing import Collection, Dict, Iterator, List, Optional, Tuple
 
 from analyseur_logs.config import Profil, RegleFenetre, RegleSequence
 from analyseur_logs.detection import Detection
-from analyseur_logs.moteur import CLE, FICHIER, LIGNE, REGLE, ROLE, T, Evenement
+from analyseur_logs.moteur import CLE, FICHIER, LIGNE, REGLE, ROLE, T, Evenement, microsecondes
+from analyseur_logs.ordre import Analyse
 from analyseur_logs.sequences import Sequence
 from analyseur_logs.windows import Fenetre
 
@@ -40,6 +41,7 @@ class Detecteur:
         self._liste = [self._sequences[i] for i in sorted(self._sequences)]   # type: List[Sequence]
         self.detections = {}  # type: Dict[str, int]    # par règle : rafales, suivis et manques
         self.incomplets = {}  # type: Dict[str, int]    # par règle, rempli par `terminer`
+        self._termine = False
         for regle in profil.rules:
             if (regle.index in self._fenetres) or (regle.index in self._sequences):
                 self.detections[regle.name] = 0
@@ -78,8 +80,34 @@ class Detecteur:
             self.detections[d.regle] += 1
         return sorties
 
+    def flux(self, analyse: Analyse, jusqua: Optional[int] = None,
+             sans_incomplets: bool = False) -> Iterator[Detection]:
+        """Toutes les détections d'une analyse lue (`Analyse.lire()` fait) : celles du flux trié dans l'ordre
+        de constat, puis les manques et (sauf `sans_incomplets`) les incomplets de fin de flux si l'analyse est
+        complète.
+
+        Fin de flux = dernière date lue sur l'ensemble des fichiers, ramenée à la veille de `jusqua`
+        (`--to`, µs) : une requête dont le délai dépasse la période est incomplète, pas un manque.
+        """
+        for evenement in analyse.evenements():
+            yield from self.traiter(evenement)
+        if not analyse.complet:   # annulée : ni manques ni incomplets
+            return
+        dates = [r.stats.horodatage_max for r in analyse.resultats if r.stats.horodatage_max is not None]
+        t_fin = microsecondes(max(dates)) if dates else None
+        if t_fin is not None and jusqua is not None:
+            t_fin = min(t_fin, jusqua - 1)
+        manques, incomplets = self.terminer(t_fin)
+        yield from manques
+        if not sans_incomplets:
+            yield from incomplets
+
     def terminer(self, t_fin: Optional[int]) -> Tuple[List[Detection], List[Detection]]:
-        """(manques, incomplets) de fin de flux ; `t_fin` = dernière date lue (µs), None si aucune."""
+        """(manques, incomplets) de fin de flux ; `t_fin` = dernière date lue (µs), None si aucune.
+        À appeler une seule fois."""
+        if self._termine:
+            raise RuntimeError("terminer() ne peut être appelé qu'une fois")
+        self._termine = True
         manques = self._expirer(t_fin) if t_fin is not None else []
         incomplets = [d for s in self._liste for d in s.incomplets()]
         for d in incomplets:

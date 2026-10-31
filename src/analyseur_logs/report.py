@@ -220,7 +220,7 @@ def _cle_texte(d: Detection, cles: ClesRegles, avec_ms: bool) -> str:
 
 
 def _entree_texte(e: Tuple[int, int, int], fichiers_courts: Sequence[str]) -> str:
-    return "%s:%d" % (fichiers_courts[e[1]], e[2])
+    return "%s:%d" % (_nettoyer(fichiers_courts[e[1]]), e[2])
 
 
 def _fin_texte(d: Detection, avec_ms: bool) -> str:
@@ -291,7 +291,8 @@ def ecrire_csv_detections(detections: Iterable[Detection], sortie: TextIO, cles:
 
 
 def lignes_bilan_anomalies(bilan: Bilan, detections: Mapping[str, int], incomplets: Mapping[str, int],
-                           evictions: int = 0, debordements: int = 0, then_seuls: int = 0) -> List[str]:
+                           evictions: int = 0, debordements: int = 0, then_seuls: int = 0,
+                           afficher_incomplets: bool = True) -> List[str]:
     """Bilan de `anomalies` : détections par règle, incomplets, entrées sans clé, limites d'état atteintes."""
     total = bilan.total
     n = sum(detections.values())
@@ -301,6 +302,8 @@ def lignes_bilan_anomalies(bilan: Bilan, detections: Mapping[str, int], incomple
     if incomplets:
         lignes.append("%d incomplet(s) (délai encore ouvert à la fin des fichiers), non comptés comme détections : %s"
                       % (sum(incomplets.values()), ", ".join(["%s : %d" % kv for kv in incomplets.items()])))
+        if not afficher_incomplets:
+            lignes[-1] += " (non affichés)"
     sans_cle = {nom: c for nom, c in total.sans_cle.items() if c}
     if sans_cle:
         lignes.append("%d entrée(s) sans clé, ignorée(s) par la règle : %s"
