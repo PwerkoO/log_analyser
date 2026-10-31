@@ -24,5 +24,6 @@ Logs et profils **fictifs**. Ne pas les éditer à la main : ils sont produits o
 
 ## Profils (`profils/*.json`)
 - `valide_*` : profils valides (minimal, sans règle, avec BOM).
-- Les autres : un profil de base valide avec **une seule** mutation ; `attentes.json` donne le chemin d'erreur attendu (`chemin`). Les tests vérifient que ce chemin figure parmi les erreurs, sans imposer leur nombre exact (cascades possibles), sauf `erreurs_multiples` (3) et `erreurs_plafond` (50).
+- Les autres : un profil de base valide avec **une seule** mutation ; `attentes.json` donne le chemin d'erreur attendu (`chemin`). Les tests vérifient que ce chemin figure parmi les erreurs, sans imposer leur nombre exact (cascades possibles), sauf `erreurs_multiples` (3) et `erreurs_plafond` (50). Cascades connues : `start_line_sans_groupe` supprime les groupes que `fields`, `match`, `group_by` et `correlate` utilisent ; `regle_kind_inconnu` et `regle_action_inconnue` gardent les clés propres au `kind` ou à l'action d'origine.
+- Unités dans `attentes.json` : `debuts`, `taille_entrees` et `messages` (par ligne de début) sont en numéros de **ligne** ; `avec_remplacement` est en numéros d'**entrée** (1 = première entrée).
 - Le cas « fichier introuvable » se teste avec un chemin inexistant.

@@ -399,10 +399,10 @@ def profils() -> Dict[str, Tuple[bytes, Dict[str, Any]]]:
     inv("name_absent", "name", (("name",), SUPPR))
     inv("name_vide", "name", (("name",), ""))
     inv("start_line_absente", "start_line", (("start_line",), SUPPR))
-    inv("start_line_regex_invalide", "start_line", (("start_line",), "^(?P<date>"))
+    inv("start_line_regex_invalide", "start_line", (("start_line",), BASE["start_line"] + "("))
     inv("start_line_sans_groupe", "start_line", (("start_line",), "^\\d+ .*$"))
     inv("start_line_groupe_underscore", "start_line",
-        (("start_line",), "^(?P<_x>\\d+) (?P<date>.*)$"))
+        (("start_line",), "^(?P<_x>)" + BASE["start_line"][1:]))
     inv("rules_absentes", "rules", (("rules",), SUPPR))
     inv("rules_objet", "rules", (("rules",), {}))
 

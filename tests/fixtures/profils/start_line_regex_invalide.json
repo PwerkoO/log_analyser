@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "minimal",
-  "start_line": "^(?P<date>",
+  "start_line": "^(?P<date>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}) \\[(?P<level>\\w+)\\] (?P<code>\\d+) (?P<message>.*)$(",
   "fields": {
     "date": {
       "type": "date"
