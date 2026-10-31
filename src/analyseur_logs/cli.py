@@ -81,9 +81,12 @@ def construire_demande(args: argparse.Namespace) -> DemandeRecherche:
         raise _erreur_recherche("--in" if args.dans is not None else "-i", "exige --regex")
     if args.match is not None:
         try:
-            noeuds.append(json.loads(args.match))
+            noeud_json = json.loads(args.match)
         except json.JSONDecodeError as erreur:
             raise _erreur_recherche("--match", "JSON mal formé (ligne %d, colonne %d)" % (erreur.lineno, erreur.colno))
+        if not isinstance(noeud_json, dict):
+            raise _erreur_recherche("--match", "objet JSON attendu (nœud de matcher)")
+        noeuds.append(noeud_json)
     depuis = lire_date(args.depuis, "--from") if args.depuis is not None else None
     jusqua = lire_date(args.jusqua, "--to") if args.jusqua is not None else None
     if depuis is not None and jusqua is not None and depuis >= jusqua:
@@ -103,7 +106,11 @@ def _traduire_chemins(erreur: ErreurConfig, args: argparse.Namespace) -> ErreurC
             return "--rule" + chemin[len("rules"):]
         if chemin.startswith("fields"):
             return "--fields" + chemin[len("fields"):]
-        if args.match is not None:
+        if args.match is not None and args.regex is not None:   # critère = {"all": [regex, match]}
+            if chemin.startswith("match.all[1]"):
+                return "--match" + chemin[len("match.all[1]"):]
+            chemin = "match"   # all[0] : le nœud construit à partir de --regex
+        elif args.match is not None:
             return "--match" + chemin[len("match"):]
         return "--in" if chemin.endswith(".field") else "-i" if chemin.endswith(".ignore_case") else "--regex"
     return ErreurConfig(erreur.source, [ErreurValidation(option(e.chemin), e.message) for e in erreur.erreurs],
@@ -149,7 +156,7 @@ def construire_parseur() -> argparse.ArgumentParser:
                         help="règle d'entrée du profil (répétable : l'une OU l'autre)")
     search.add_argument("--match", metavar="JSON", help="nœud de matcher complet, même grammaire que rules[].match")
     search.add_argument("--fields", metavar="A,B,C", help="champs affichés (défaut : préréglage du profil, sinon première ligne)")
-    search.add_argument("--limit", type=_entier_min(1), metavar="N", help="s'arrêter après N résultats")
+    search.add_argument("--limit", type=_entier_min(1), metavar="N", help="n'afficher que les N premiers résultats (plus anciens), sans trier tout le reste sur disque")
     search.add_argument("--format", choices=("texte", "csv"), default="texte", help="format de sortie")
     search.add_argument("--count", action="store_true", help="afficher seulement le nombre de résultats")
     search.set_defaults(fonction=commande_search)
@@ -173,11 +180,10 @@ def _progression(quiet: bool) -> Optional[Callable[[Progression], None]]:
         return None
 
     def afficher(p: Progression) -> None:
-        if p.phase == "lecture":
-            texte = "lecture : %d/%d fichier(s), %d Mo" % (p.fichiers_finis, p.fichiers_total, p.octets_lus >> 20)
-        else:
-            texte = "tri : %d/%d résultat(s)" % (p.fusionnes, p.evenements)
-        sys.stderr.write("\r\x1b[K" + texte)
+        if p.phase != "lecture":   # la fusion se déroule pendant l'affichage des résultats : pas de mélange
+            return
+        sys.stderr.write("\r\x1b[K" + "lecture : %d/%d fichier(s), %d Mo"
+                         % (p.fichiers_finis, p.fichiers_total, p.octets_lus >> 20))
         sys.stderr.flush()
     return afficher
 
@@ -213,7 +219,8 @@ def _search(args: argparse.Namespace) -> int:
     with analyse as a:
         bilan = a.lire()
         recherche = a.recherche
-        assert recherche is not None
+        if recherche is None:
+            raise RuntimeError("analyse créée sans recherche")
         if sys.stderr.isatty() and not args.quiet:
             sys.stderr.write("\r\x1b[K")
         limite_atteinte = [False]

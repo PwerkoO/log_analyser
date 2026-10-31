@@ -79,6 +79,17 @@ class TestCritere(unittest.TestCase):
         with self.assertRaises(ErreurConfig):
             Recherche(profil(), DemandeRecherche(match={"regex": "("}))
 
+    def test_profil_sans_horodatage_refuse(self) -> None:
+        with open(EXEMPLE, encoding="utf-8") as f:
+            d = json.load(f)
+        for cle in ("timestamp_field", "date_format"):
+            del d[cle]
+        d["fields"] = {}
+        d["rules"] = d["rules"][:1]
+        with self.assertRaises(ErreurConfig) as ctx:
+            Recherche(valider_profil(d, "sans-date"), DemandeRecherche())
+        self.assertIn("timestamp_field", ctx.exception.lignes()[0])
+
     def test_max_entry_lines_limite_la_recherche(self) -> None:
         p = profil(max_entry_lines=2)
         trouvees, _ = chercher("multilignes.log", DemandeRecherche(match={"regex": "ValueError: échec"}), p)

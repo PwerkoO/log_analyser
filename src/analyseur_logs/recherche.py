@@ -21,7 +21,7 @@ import heapq
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from analyseur_logs.config import Profil, Selection, valider_selection
+from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, Selection, valider_selection
 from analyseur_logs.matchers import compiler
 from analyseur_logs.moteur import Evenement, Sortie, horodatage_de, microsecondes
 from analyseur_logs.parser import LONGUEUR_EXTRAIT, Entree, Statistiques
@@ -69,6 +69,10 @@ class Recherche:
 
     def __init__(self, profil: Profil, demande: DemandeRecherche) -> None:
         self.demande = demande
+        if profil.timestamp_field is None:
+            raise ErreurConfig("recherche", [ErreurValidation(
+                "(profil)", "la recherche classe les résultats par date : le profil doit avoir un "
+                "timestamp_field (groupe « date » typé date, ou clé timestamp_field)")])
         self.selection = valider_selection(profil, demande.donnees(), "recherche")   # ErreurConfig
         self.index_regle = len(profil.rules)
         self.champs = self.selection.champs or (CHAMP_PAR_DEFAUT,)

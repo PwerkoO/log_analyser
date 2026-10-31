@@ -13,8 +13,9 @@ from typing import List, Tuple
 from unittest import mock
 
 from analyseur_logs.cli import (CODE_CONFIG_INVALIDE, CODE_OK, construire_demande, construire_parseur,
-                                executer_analyse, lire_date, lire_taille, main)
+                                _progression, executer_analyse, lire_date, lire_taille, main)
 from analyseur_logs.config import ErreurConfig, ErreurValidation
+from analyseur_logs.ordre import Progression
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.suites import ErreurTri
 
@@ -261,6 +262,20 @@ class TestSearch(unittest.TestCase):
             self.assertIn(attendu, err)
             self.assertNotIn("Traceback", err)
 
+    def test_match_doit_etre_un_objet(self) -> None:
+        for json_texte in ("null", "[1]", '"x"', "3"):
+            code, out, err = chercher("--match", json_texte)
+            self.assertEqual((code, out), (2, ""), json_texte)
+            self.assertIn("--match : objet JSON attendu", err)
+
+    def test_chemins_corrects_avec_regex_et_match_ensemble(self) -> None:
+        code, _, err = chercher("--regex", "(", "--match", '{"contains": "x"}')
+        self.assertEqual(code, 2)
+        self.assertIn("--regex : regex invalide", err)
+        code, _, err = chercher("--regex", "x", "--match", '{"all": [{"contains": "x"}, {"contains": 3}]}')
+        self.assertEqual(code, 2)
+        self.assertIn("--match.all[1].contains", err)
+
     def test_fichier_introuvable_code_4(self) -> None:
         code, out, err = chercher(fichiers=(os.path.join(FIX, "absent.log"),))
         self.assertEqual((code, out), (4, ""))
@@ -308,6 +323,29 @@ class TestSearch(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 0)
         for option in ("--regex", "--rule", "--match", "--fields", "--from", "--limit", "--format", "--tmp-dir"):
             self.assertIn(option, out.getvalue())
+
+
+class FauxTerminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+class TestProgression(unittest.TestCase):
+    def test_seule_la_lecture_s_affiche(self) -> None:
+        erreur = FauxTerminal()
+        with mock.patch.object(sys, "stderr", erreur):
+            afficher = _progression(False)
+            self.assertIsNotNone(afficher)
+            afficher(Progression("fusion", 1, 1, evenements=10, fusionnes=5))   # type: ignore[misc]
+            self.assertEqual(erreur.getvalue(), "")
+            afficher(Progression("lecture", 1, 2, octets_lus=3 << 20, octets_total=9 << 20))   # type: ignore[misc]
+        self.assertIn("lecture : 1/2 fichier(s), 3 Mo", erreur.getvalue())
+
+    def test_aucune_progression_si_quiet_ou_pas_de_terminal(self) -> None:
+        with mock.patch.object(sys, "stderr", FauxTerminal()):
+            self.assertIsNone(_progression(True))
+        with mock.patch.object(sys, "stderr", io.StringIO()):
+            self.assertIsNone(_progression(False))
 
 
 class TestOptions(unittest.TestCase):
