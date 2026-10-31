@@ -21,7 +21,7 @@ entrée et par règle, donc `role` et `cle` ne sont jamais comparés au tri.
 """
 import datetime
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Optional, Tuple
 
 from analyseur_logs.actions import compiler_action
 from analyseur_logs.config import Profil, RegleEntree, RegleFenetre, RegleSequence
@@ -37,6 +37,17 @@ CADENCE_ARRET = 0x1000  # `arret` et `progression` sont consultés toutes les 40
 _EPOCH = datetime.datetime(1970, 1, 1)
 _UNE_MICROSECONDE = datetime.timedelta(microseconds=1)
 _VIDE = ()  # type: Tuple[Any, ...]
+
+
+@dataclass(frozen=True)
+class FiltreMulti:
+    """Limite les événements de fenêtres et séquences produits (et donc triés sur disque) :
+    règles choisies (index dans `profil.rules`) et période `[depuis, jusqua[` en microsecondes."""
+    regles: Optional[FrozenSet[int]] = None   # None : toutes les règles multi-entrées
+    depuis: Optional[int] = None
+    jusqua: Optional[int] = None
+
+
 Collecte = Callable[[Statistiques, Sortie, int, Callable[[Entree], int]], Callable[[Entree], bool]]
 RegleCompilee = Tuple[str, Callable[[Entree], bool], Optional[Callable[[Entree], None]]]  # (nom, prédicat, action)
 
@@ -55,12 +66,13 @@ class Moteur:
 
     def __init__(self, profil: Profil, stats: Statistiques, sortie: Optional[Sortie] = None, *,
                  fichier: int = 0, predicats: Optional[Predicats] = None,
-                 collecte: Optional[Collecte] = None, multi: bool = True) -> None:
+                 collecte: Optional[Collecte] = None, multi: bool = True,
+                 filtre: Optional[FiltreMulti] = None) -> None:
         self.profil = profil
         self.stats = stats
         self.traiter = _construire(profil, stats, sortie, fichier,
                                    predicats if predicats is not None else compiler_profil(profil),
-                                   collecte, multi)
+                                   collecte, multi, filtre)
 
     def consommer(self, entrees: Iterable[Entree], arret: Optional[Callable[[], bool]] = None,
                   progression: Optional[Callable[[Statistiques], None]] = None) -> bool:
@@ -87,14 +99,17 @@ class Moteur:
 
 def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], fichier: int,
                 predicats: Predicats, collecte: Optional[Collecte] = None,
-                multi: bool = True) -> Callable[[Entree], bool]:
+                multi: bool = True, filtre: Optional[FiltreMulti] = None) -> Callable[[Entree], bool]:
     """Fonction `traiter(entree) -> bool` (vrai si une règle d'entrée a sélectionné l'entrée).
 
     `collecte` (recherche) ajoute une dernière étape, après toutes les règles : elle émet ses
-    événements dans `sortie`. `multi=False` n'évalue ni fenêtres ni séquences (recherche seule).
+    événements dans `sortie`. `multi=False` n'évalue ni fenêtres ni séquences (recherche seule) ;
+    `filtre` limite les règles multi-entrées évaluées et la période de leurs événements.
     """
+    choisies = filtre.regles if filtre is not None else None
     selections, sans_cle = stats.selections, stats.sans_cle
     temps = _temps()  # un cache pour toutes les étapes : un Moteur sert un fichier, un thread
+    hors = _hors_periode(filtre, temps) if filtre is not None else None
     etapes = []  # type: List[Callable[[Entree], bool]]
     bloc = []  # type: List[RegleCompilee]
     i_entree = i_fenetre = i_sequence = 0
@@ -107,13 +122,13 @@ def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], f
         if isinstance(regle, RegleFenetre):
             predicat_fenetre = predicats.fenetres[i_fenetre]
             i_fenetre += 1
-            etape = (_etape_fenetre(profil, regle, predicat_fenetre, stats, sortie, fichier, temps)
-                     if sortie is not None and multi else None)
+            etape = (_etape_fenetre(profil, regle, predicat_fenetre, stats, sortie, fichier, temps, hors)
+                     if sortie is not None and multi and (choisies is None or regle.index in choisies) else None)
         else:
             predicat_first, predicat_then = predicats.sequences[i_sequence]
             i_sequence += 1
-            etape = (_etape_sequence(profil, regle, predicat_first, predicat_then, stats, sortie, fichier, temps)
-                     if sortie is not None and multi else None)
+            etape = (_etape_sequence(profil, regle, predicat_first, predicat_then, stats, sortie, fichier, temps, hors)
+                     if sortie is not None and multi and (choisies is None or regle.index in choisies) else None)
         sans_cle[regle.name] = 0
         if etape is not None:
             if bloc:  # les règles d'entrée qui précèdent s'exécutent avant cette règle
@@ -193,15 +208,28 @@ def _temps() -> Callable[[Entree], int]:
     return t
 
 
+def _hors_periode(filtre: FiltreMulti, temps: Callable[[Entree], int]) -> Optional[Callable[[Entree], bool]]:
+    """Fonction « l'entrée (à date valide) est hors de la période du filtre », ou None sans période."""
+    depuis, jusqua = filtre.depuis, filtre.jusqua
+    if depuis is None and jusqua is None:
+        return None
+
+    def hors(e: Entree) -> bool:
+        t = temps(e)
+        return (depuis is not None and t < depuis) or (jusqua is not None and t >= jusqua)
+    return hors
+
+
 def _etape_fenetre(profil: Profil, regle: RegleFenetre, predicat: Callable[[Entree], bool],
                    stats: Statistiques, sortie: Sortie, fichier: int,
-                   temps: Callable[[Entree], int]) -> Callable[[Entree], bool]:
+                   temps: Callable[[Entree], int],
+                   hors: Optional[Callable[[Entree], bool]] = None) -> Callable[[Entree], bool]:
     nom, index = regle.name, regle.index
     cle = _lecteur_cle(profil.champs, regle.group_by)
     sans_cle = stats.sans_cle
 
     def fenetre(e: Entree) -> bool:
-        if e.pour_multi and predicat(e):
+        if e.pour_multi and (hors is None or not hors(e)) and predicat(e):
             k = cle(e)
             if k is None:
                 sans_cle[nom] += 1
@@ -214,13 +242,14 @@ def _etape_fenetre(profil: Profil, regle: RegleFenetre, predicat: Callable[[Entr
 
 def _etape_sequence(profil: Profil, regle: RegleSequence, premier: Callable[[Entree], bool],
                     second: Callable[[Entree], bool], stats: Statistiques, sortie: Sortie,
-                    fichier: int, temps: Callable[[Entree], int]) -> Callable[[Entree], bool]:
+                    fichier: int, temps: Callable[[Entree], int],
+                    hors: Optional[Callable[[Entree], bool]] = None) -> Callable[[Entree], bool]:
     nom, index = regle.name, regle.index
     cle = _lecteur_cle(profil.champs, regle.correlate)
     sans_cle = stats.sans_cle
 
     def sequence(e: Entree) -> bool:
-        if e.pour_multi:
+        if e.pour_multi and (hors is None or not hors(e)):
             role = (ROLE_FIRST if premier(e) else 0) | (ROLE_THEN if second(e) else 0)
             if role:
                 k = cle(e)
@@ -243,7 +272,7 @@ def analyser_fichier(chemin: str, profil: Profil, *, fichier: int = 0, sortie: O
                      predicats: Optional[Predicats] = None, arret: Optional[Callable[[], bool]] = None,
                      progression: Optional[Callable[[Statistiques], None]] = None,
                      stats: Optional[Statistiques] = None, collecte: Optional[Collecte] = None,
-                     multi: bool = True) -> Resultat:
+                     multi: bool = True, filtre: Optional[FiltreMulti] = None) -> Resultat:
     """Lit un fichier de log et lui applique les règles du profil.
 
     `sortie` reçoit les événements des fenêtres et séquences (et de la recherche `collecte`, étape
@@ -256,7 +285,7 @@ def analyser_fichier(chemin: str, profil: Profil, *, fichier: int = 0, sortie: O
     """
     if stats is None:
         stats = Statistiques(chemin)
-    moteur = Moteur(profil, stats, sortie, fichier=fichier, predicats=predicats, collecte=collecte, multi=multi)
+    moteur = Moteur(profil, stats, sortie, fichier=fichier, predicats=predicats, collecte=collecte, multi=multi, filtre=filtre)
     entrees = lire_fichier(chemin, profil, stats)
     try:
         complet = moteur.consommer(entrees, arret, progression)

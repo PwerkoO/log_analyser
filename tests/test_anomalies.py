@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from analyseur_logs.anomalies import Detecteur, regles_multi
 from analyseur_logs.config import charger_profil_texte, lire_texte_profil
 from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
-from analyseur_logs.moteur import microsecondes
+from analyseur_logs.moteur import FiltreMulti, analyser_fichier, microsecondes
 from analyseur_logs.ordre import Analyse, Reglages
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,10 +20,11 @@ with open(os.path.join(FIXTURES, "attentes.json"), encoding="utf-8") as _f:
 
 
 def detecter(chemins: List[str], regles: Optional[List[str]] = None, texte: Optional[str] = None,
-             reglages: Reglages = Reglages(processus=1)) -> Tuple[List[Detection], List[Detection], Detecteur]:
+             reglages: Reglages = Reglages(processus=1),
+             filtre: Optional[FiltreMulti] = None) -> Tuple[List[Detection], List[Detection], Detecteur]:
     """(détections dans l'ordre de constat y compris les manques de fin de flux, incomplets, détecteur)."""
     texte = texte if texte is not None else lire_texte_profil(EXEMPLE)
-    with Analyse(chemins, texte, "exemple", reglages) as a:
+    with Analyse(chemins, texte, "exemple", reglages, filtre=filtre) as a:
         bilan = a.lire()
         detecteur = Detecteur(a.profil, regles)
         sorties = []  # type: List[Detection]
@@ -79,6 +80,51 @@ class TestFixtures(unittest.TestCase):
     def test_fichier_vide(self) -> None:
         sorties, incomplets, detecteur = detecter([fixture("vide.log")])
         self.assertEqual((sorties, incomplets, sum(detecteur.detections.values())), ([], [], 0))
+
+
+class TestFiltreMulti(unittest.TestCase):
+    def evenements(self, chemin: str, filtre: Optional[FiltreMulti]) -> Tuple[List[Any], Any]:
+        profil = charger_profil_texte(lire_texte_profil(EXEMPLE), "exemple")
+        sorties = []  # type: List[Any]
+        resultat = analyser_fichier(chemin, profil, sortie=sorties.append, filtre=filtre)
+        return sorties, resultat.stats
+
+    def test_regles_choisies_seulement(self) -> None:
+        toutes, _ = self.evenements(fixture("sequence.log"), None)
+        une, stats = self.evenements(fixture("sequence.log"), FiltreMulti(regles=frozenset({5})))   # requete-repondue
+        self.assertEqual({e[3] for e in toutes}, {4, 5})
+        self.assertEqual({e[3] for e in une}, {5})
+        self.assertEqual(stats.evenements, len(une))
+
+    def test_aucune_regle_aucun_evenement(self) -> None:
+        sorties, stats = self.evenements(fixture("sequence.log"), FiltreMulti(regles=frozenset()))
+        self.assertEqual((sorties, stats.evenements), ([], 0))
+
+    def test_periode_depuis_inclus_jusqua_exclu(self) -> None:
+        def t(h: int, m: int, s: int) -> int:
+            return microsecondes(__import__("datetime").datetime(2026, 10, 28, h, m, s))
+        sorties, _ = self.evenements(fixture("sequence.log"), FiltreMulti(depuis=t(19, 0, 1), jusqua=t(19, 0, 3)))
+        self.assertEqual(sorted({e[2] for e in sorties}), [2, 3])   # lignes 2 (19:00:01) et 3 (19:00:02) ; la 4 (19:00:03) est exclue
+
+    def test_filtre_picklable(self) -> None:
+        import pickle
+        f = FiltreMulti(frozenset({1, 2}), 5, 9)
+        self.assertEqual(pickle.loads(pickle.dumps(f)), f)
+
+    def test_choix_equivaut_a_filtrer_apres(self) -> None:
+        tout, _, _ = detecter([fixture("sequence.log")])
+        choisies, _, _ = detecter([fixture("sequence.log")], ["requete-repondue"],
+                                  filtre=FiltreMulti(regles=frozenset({5})))
+        self.assertEqual(choisies, [d for d in tout if d.regle == "requete-repondue"])
+
+    def test_sequentiel_et_parallele_avec_filtre(self) -> None:
+        chemins = [fixture("rafale.log"), fixture("sequence.log")]
+        filtre = FiltreMulti(regles=frozenset({3}))   # rafale-erreurs
+        with tempfile.TemporaryDirectory() as tmp:
+            un, _, _ = detecter(chemins, ["rafale-erreurs"], reglages=Reglages(processus=1, dossier=tmp), filtre=filtre)
+            deux, _, _ = detecter(chemins, ["rafale-erreurs"], reglages=Reglages(processus=2, dossier=tmp), filtre=filtre)
+        self.assertEqual(deux, un)
+        self.assertTrue(all(d.regle == "rafale-erreurs" for d in un))
 
 
 class TestPlusieursFichiers(unittest.TestCase):

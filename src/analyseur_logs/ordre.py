@@ -25,7 +25,7 @@ from typing import Callable, Iterator, List, Optional, Sequence, Tuple
 from analyseur_logs import moteur
 from analyseur_logs.config import Profil, charger_profil_texte
 from analyseur_logs.matchers import Predicats, compiler_profil
-from analyseur_logs.moteur import Evenement, analyser_fichier
+from analyseur_logs.moteur import Evenement, FiltreMulti, analyser_fichier
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche, Trouvaille
 from analyseur_logs.suites import DossierSession, ErreurTri, Suite, TrieurFichier, fusionner
@@ -152,7 +152,7 @@ def _intervalle(suites: Sequence[Suite], memoire: Sequence[Evenement]) -> Option
 def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicats, capacite: int,
                     garder_max: int, session: DossierSession, arret: Optional[Callable[[], bool]],
                     rapport: Optional[Callable[[Statistiques], None]],
-                    recherche: Optional[Recherche] = None) -> ResultatFichier:
+                    recherche: Optional[Recherche] = None, filtre: Optional[FiltreMulti] = None) -> ResultatFichier:
     """Lit un fichier, trie ses événements ; utilisé tel quel par le mode séquentiel et par les processus.
 
     Avec `recherche`, seuls les événements de la recherche sont produits (ni fenêtres ni séquences) ;
@@ -169,7 +169,7 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
                                     sortie=limiteur.ajouter if limiteur is not None else trieur.ajouter,
                                     predicats=predicats, arret=arret, progression=rapport, stats=stats,
                                     collecte=recherche.etape if recherche is not None else None,
-                                    multi=recherche is None)
+                                    multi=recherche is None, filtre=filtre)
         if limiteur is not None:
             for evenement in limiteur.gardes():
                 trieur.ajouter(evenement)
@@ -217,7 +217,7 @@ class Analyse:
     def __init__(self, chemins: Sequence[str], texte_profil: str, source_profil: str,
                  reglages: Reglages = Reglages(), *, arret: Optional[Callable[[], bool]] = None,
                  progression: Optional[Callable[[Progression], None]] = None,
-                 recherche: Optional[DemandeRecherche] = None) -> None:
+                 recherche: Optional[DemandeRecherche] = None, filtre: Optional[FiltreMulti] = None) -> None:
         self.reglages = reglages
         self._texte_profil, self._source_profil = texte_profil, source_profil
         self.profil = charger_profil_texte(texte_profil, source_profil)   # ErreurConfig si invalide
@@ -227,6 +227,7 @@ class Analyse:
         self.session = DossierSession(reglages.dossier)
         self.predicats = compiler_profil(self.profil)
         self.demande = recherche
+        self.filtre = filtre
         self.recherche = Recherche(self.profil, recherche) if recherche is not None else None   # ErreurConfig
         self.octets_evenement = OCTETS_PAR_EVENEMENT + (
             OCTETS_PAR_CHAMP * len(self.recherche.champs) if self.recherche is not None else 0)
@@ -279,7 +280,7 @@ class Analyse:
                 break
             rapport = self._rapport_sequentiel(index, resultats, octets_total) if self._progression else None
             resultat = traiter_fichier(index, chemin, self.profil, self.predicats, capacite, restant,
-                                       self.session, self._arret, rapport, self.recherche)
+                                       self.session, self._arret, rapport, self.recherche, self.filtre)
             resultats.append(resultat)
             restant -= len(resultat.memoire)
             if resultat.erreur is not None or not resultat.complet:
