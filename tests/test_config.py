@@ -1238,6 +1238,7 @@ class TestStatsProfil(unittest.TestCase):
                ({"by": "1w"}, ["stats.by"], "durée mal formée"),
                ({"by": 3600}, ["stats.by"], "durée mal formée"),
                ({"by": "0s"}, ["stats.by"], "strictement positive"),
+               ({"by": "400d"}, ["stats.by"], "pas trop grand"),
                ({"top": 0}, ["stats.top"], "supérieur ou égal à 1"),
                ({"max_keys": 3.5}, ["stats.max_keys"], "entier"),
                ({"max_buckets": 0}, ["stats.max_buckets"], "supérieur ou égal à 1"),

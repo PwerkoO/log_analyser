@@ -127,7 +127,7 @@ Une entrée à la fois à date et niveau invalides compte pour **un seul** élé
 | 1 | `anomalies --fail-on-detection` : au moins une détection (rafale, suivi ou manque ; les incomplets ne comptent pas). Les codes d'erreur (2, 3, 4, 130) restent prioritaires. |
 | 2 | Configuration invalide. |
 | 3 | Arrêt en mode `strict`. |
-| 4 | Log illisible (introuvable, dossier, droits, erreur d'entrée-sortie) ; fichier temporaire du tri illisible ou abîmé, dossier temporaire inutilisable, disque plein (`ErreurTri`, avec une suggestion `--tmp-dir`). |
+| 4 | Log illisible (introuvable, dossier, droits, erreur d'entrée-sortie) ; écriture impossible du rapport (`report -o` : dossier introuvable, droits, disque plein) ; fichier temporaire du tri illisible ou abîmé, dossier temporaire inutilisable, disque plein (`ErreurTri`, avec une suggestion `--tmp-dir`). |
 | 130 | Interruption (Ctrl+C) : analyse annulée, dossier temporaire nettoyé. |
 
 Sortie fermée par le lecteur (`analyseur_logs search … | head`) : code 0, sans trace.
@@ -157,7 +157,7 @@ Format : `profil.json: <chemin> : <message>`. Toutes les erreurs sont collectée
 | `rules[i].max_groups` / `.max_pending` | Entier < 1. |
 | `search`, `search.<clé>`, `search.fields[j]` | Objet attendu ; clé inconnue ; champ inconnu ; `_raw` refusé (non affichable, utiliser `_line`) ; doublon. |
 | `stats`, `stats.<clé>`, `stats.count_by[j]`, `stats.summary[j]` | Objet attendu ; clé inconnue ; champ inconnu ; pseudo-champ ; doublon ; type refusé (`count_by` : str, int ; `summary` : int, float, duration ; une date se règle avec `by`). |
-| `stats.by` | Durée mal formée ou nulle ; profil sans horodatage. `null` supprime la série. |
+| `stats.by` | Durée mal formée, nulle ou de plus de 366 jours ; profil sans horodatage. `null` supprime la série. |
 | `stats.top`, `.max_keys`, `.max_buckets` | Entier < 1 ; `max_keys` < `top`. |
 
 ## 9. Mémoire
@@ -250,7 +250,7 @@ Comportements du chargement qui complètent les §1 à §8.
 
 **Rapport (modules `synthese`, `rendu_html`, `report`, sous-commande `report`).**
 - Une seule lecture : `Analyse(stats=..., filtre=FiltreMulti(règles d'anomalies))` remplit l'agrégat de statistiques et produit les événements des seules règles choisies ; `Detecteur.flux` lit ensuite le flux trié. `Synthese` réunit bilan, statistiques et détections (au plus `--max-detections` par règle, total exact, renvoi vers `anomalies --format csv`).
-- Options : celles de `stats` pour les statistiques (`--count-by`, `--summary`, `--by`, `--top`, `--max-keys`, `--max-buckets`), `--rule` pour les règles d'anomalies (jamais une règle d'entrée), `--from` / `--to` pour les deux, `--no-incomplete`, `--details`, `--format texte|csv|html`, `-o`. Pas de critère de recherche (`--regex`, `--match`) : `--rule` y désigne les anomalies.
+- Options : celles de `stats` pour les statistiques (`--by none` supprime la série ; `stats --format csv` donne le CSV long, sans les sections d'anomalies) (`--count-by`, `--summary`, `--by`, `--top`, `--max-keys`, `--max-buckets`), `--rule` pour les règles d'anomalies (jamais une règle d'entrée), `--from` / `--to` pour les deux, `--no-incomplete`, `--details`, `--format texte|csv|html`, `-o`. Pas de critère de recherche (`--regex`, `--match`) : `--rule` y désigne les anomalies.
 - CSV : celui de `stats` (`section,champ,cle,valeur,erreur_max`) plus les sections `anomalie_total` (champ = règle, cle = `detections` ou `incomplets`) et `anomalie` (cle = `début;fin;clé;fichier:ligne…`, valeur = genre).
 - HTML : un seul fichier, CSS en ligne, SVG en ligne, aucun JavaScript, aucun attribut construit à partir du log, politique de sécurité de contenu `default-src 'none'`. Tout texte du log passe par une seule fonction (caractères de contrôle et marques bidirectionnelles remplacés, puis `html.escape`). Les tableaux de plus de 200 lignes sont repliés (`<details>`).
-- `-o` : écriture dans un temporaire du même dossier (droits d'un fichier ordinaire), puis `os.replace` : le fichier n'est jamais à moitié écrit, le temporaire est supprimé en cas d'erreur ; une erreur d'écriture donne le code 4. Le rapport ne contient pas la date de génération.
+- `-o` : écriture dans un temporaire du même dossier (droits d'un fichier ordinaire, `chmod` refusé toléré), puis `os.replace` (sans `fsync` ; les droits d'un fichier existant sont remplacés, un lien symbolique est remplacé et non suivi) : le fichier n'est jamais à moitié écrit, le temporaire est supprimé en cas d'erreur ; une erreur d'écriture donne le code 4. Le rapport ne contient pas la date de génération.

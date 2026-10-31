@@ -333,7 +333,10 @@ def _compte_texte(f: Frequences, n: int) -> str:
 
 def _format_case(debut: int, pas: int) -> str:
     """Début de case de série : l'heure s'arrête à la précision du pas."""
-    texte = formater_date(horodatage_de(debut))
+    try:
+        texte = formater_date(horodatage_de(debut), avec_ms=pas % 10 ** 6 != 0)   # pas sous la seconde : millisecondes
+    except OverflowError:   # case de la première année, arrondie avant la date minimale
+        return "(date hors plage)"
     if pas % (86400 * 10 ** 6) == 0:
         return texte[:10]
     if pas % (3600 * 10 ** 6) == 0 or pas % (60 * 10 ** 6) == 0:

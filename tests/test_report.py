@@ -418,6 +418,28 @@ class TestStatsRendu(unittest.TestCase):
         approches = [l for l in lignes if l.startswith("frequence")]
         self.assertTrue(all(int(l.split(",")[4]) > 0 for l in approches))
 
+    def test_cases_sous_la_seconde_distinctes(self) -> None:
+        params = ParamStats((), (), datetime.timedelta(milliseconds=500), 5, 10, 100)
+        a = Agregat((), (), 500 * 1000, 10, 100)
+        assert a.serie is not None
+        base = microsecondes(datetime.datetime(2023, 11, 14, 22, 13, 20))
+        a.serie.ajouter(base)
+        a.serie.ajouter(base + 500000)
+        texte = "\n".join(lignes_stats(a, params, {}))
+        self.assertIn("2023-11-14 22:13:20.000", texte)
+        self.assertIn("2023-11-14 22:13:20.500", texte)
+        sortie = io.StringIO()
+        ecrire_csv_stats(a, params, {}, sortie)
+        cles = [l.split(",")[2] for l in sortie.getvalue().splitlines() if l.startswith("serie")]
+        self.assertEqual(len(cles), len(set(cles)))
+
+    def test_case_avant_la_date_minimale(self) -> None:
+        params = ParamStats((), (), datetime.timedelta(days=366), 5, 10, 100)
+        a = Agregat((), (), 366 * 86400 * 10 ** 6, 10, 100)
+        assert a.serie is not None
+        a.serie.ajouter(microsecondes(datetime.datetime(1, 1, 2)))
+        self.assertIn("(date hors plage)", "\n".join(lignes_stats(a, params, {})))
+
     def test_bilan_stats(self) -> None:
         a, _, _ = agregat_exemple()
         total = Statistiques("(2 fichiers)", entrees=40)

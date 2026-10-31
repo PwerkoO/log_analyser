@@ -835,7 +835,9 @@ class _Validateur:
                 self.err(cb, "le profil n'a pas d'horodatage (timestamp_field)")
             else:
                 pas = self.duree(v, "by", chemin)
-                if pas is not None:
+                if pas is not None and pas > datetime.timedelta(days=366):
+                    self.err(cb, "pas trop grand (366 jours au plus)")
+                elif pas is not None:
                     valeurs["by"] = pas
         top = self.entier(v, "top", chemin, None, 1)
         if top is not None:

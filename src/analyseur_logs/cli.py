@@ -1,12 +1,13 @@
 """Ligne de commande : analyse des arguments et appel des modules (aucune logique ici).
 
-Sous-commandes disponibles : `check` (valide un profil), `search` (recherche condensée sur
-plusieurs fichiers), `anomalies` (rafales et séquences) et `stats` (comptages, résumés, série). La
-dernière (`report`) viendra avec son module.
+Sous-commandes : `check` (valide un profil), `search` (recherche condensée sur plusieurs fichiers),
+`anomalies` (rafales et séquences), `stats` (comptages, résumés, série) et `report` (bilan, statistiques
+et anomalies en texte, CSV ou HTML autonome).
 """
 import argparse
 import contextlib
 import datetime
+import errno
 import itertools
 import json
 import os
@@ -416,13 +417,21 @@ def _flux_sortie(chemin: Optional[str]) -> Iterator[TextIO]:
         yield sys.stdout
         return
     dossier = os.path.dirname(os.path.abspath(chemin))
-    descripteur, temporaire = tempfile.mkstemp(prefix=".rapport-", suffix=".tmp", dir=dossier)
+    if not os.path.isdir(dossier):
+        raise OSError(errno.ENOENT, "dossier de sortie introuvable", dossier)
+    try:
+        descripteur, temporaire = tempfile.mkstemp(prefix=".rapport-", suffix=".tmp", dir=dossier)
+    except OSError as erreur:   # le message doit citer la cible, pas le nom du temporaire
+        raise OSError(erreur.errno, erreur.strerror or "écriture impossible", chemin)
     try:
         with os.fdopen(descripteur, "w", encoding="utf-8", newline="\n") as f:
             yield f
         masque = os.umask(0)
         os.umask(masque)
-        os.chmod(temporaire, 0o666 & ~masque)   # mkstemp crée en 0600 : droits d'un fichier ordinaire
+        try:
+            os.chmod(temporaire, 0o666 & ~masque)   # mkstemp crée en 0600 : droits d'un fichier ordinaire
+        except OSError:
+            pass   # certains partages refusent chmod : le rapport reste valable
         os.replace(temporaire, chemin)
     except BaseException:
         try:
@@ -446,6 +455,9 @@ def _report(args: argparse.Namespace) -> int:
         raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_REPORT)
     filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in regles), depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
+    reconfigurer = getattr(sys.stdout, "reconfigure", None)
+    if reconfigurer is not None:
+        reconfigurer(errors="replace")   # « — », « ≈ » : un encodage étroit ne doit pas donner de trace
     try:
         analyse = Analyse(args.fichiers, texte, args.profil, reglages, progression=_progression(args.quiet),
                           filtre=filtre, stats=DemandeStats(DemandeRecherche(depuis=depuis, jusqua=jusqua),

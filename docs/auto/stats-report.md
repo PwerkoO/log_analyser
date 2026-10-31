@@ -37,6 +37,14 @@ Aucun point bloquant.
 
 ## Points laissés de côté
 - `--split` (série découpée par un champ), moyennes par heure (ticket « Traces »).
+- Affichage d'une série creuse (intervalle de plus de 2000 cases) : jusqu'à `max_buckets` lignes (100 000 par défaut) en texte, CSV et HTML ; à plafonner si cela gêne en pratique.
+- `Resume` avec des entiers colossaux (somme au-delà de 1e308) : `OverflowError` possible ; le parser ne plafonne que la longueur des nombres (64 caractères).
+- `report -o` : pas de `fsync` avant `os.replace` (durabilité après un arrêt brutal sur partage) ; documenté.
+
+## Résultats
+- Lot A (`stats`) et lot B (`report` texte, CSV, HTML) livrés ; 968 tests sous 3.9.24.
+- Mesures sous 3.9.24 (2 logs fictifs de 100 Mo, 2,2 M d'entrées) : `stats` 25 s en séquentiel, 14 s à 2 processus, 16-18 Mo ; ~2 M de valeurs distinctes : 12 s, 21 Mo ; `report` HTML complet : 43 s, 29 Mo, page de 180 Ko.
+- Relecture du `gardien` : aucun bloquant ; corrigés : sortie standard à encodage étroit (trace `UnicodeEncodeError`), libellés de cases sous la seconde, message d'erreur de `-o` (cite la cible), `chmod` refusé toléré, pas de série limité à 366 jours, case avant la date minimale, documentation.
 
 ## Risques
 - Fusion de Misra-Gries entre fichiers et processus : la borne d'erreur doit rester vraie après fusion.

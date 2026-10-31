@@ -699,7 +699,37 @@ class TestReport(unittest.TestCase):
             code, _, err = rapport("-o", os.path.join(tmp, "nope", "r.txt"), "--quiet")
         self.assertEqual(code, 4)
         self.assertIn("erreur de fichier", err)
+        self.assertIn("dossier de sortie introuvable", err)
+        self.assertIn("nope", err)
+        self.assertNotIn(".rapport-", err)
         self.assertNotIn("Traceback", err)
+
+    def test_message_cite_la_cible_pas_le_temporaire(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cible = os.path.join(tmp, "r.txt")
+            with mock.patch("tempfile.mkstemp", side_effect=PermissionError(13, "Permission denied")):
+                code, _, err = rapport("-o", cible, "--quiet")
+        self.assertEqual(code, 4)
+        self.assertIn(cible, err)
+        self.assertNotIn(".rapport-", err)
+
+    def test_chmod_refuse_n_empeche_pas_le_rapport(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cible = os.path.join(tmp, "r.txt")
+            with mock.patch("os.chmod", side_effect=PermissionError(1, "Operation not permitted")):
+                code, _, _ = rapport("-o", cible, "--quiet")
+            self.assertEqual(code, 0)
+            self.assertTrue(os.path.getsize(cible) > 0)
+
+    def test_stdout_a_encodage_etroit_sans_trace(self) -> None:
+        brut = io.BytesIO()
+        etroit = io.TextIOWrapper(brut, encoding="ascii", errors="strict")
+        erreur = io.StringIO()
+        with contextlib.redirect_stdout(etroit), contextlib.redirect_stderr(erreur):
+            code = main(["report", EXEMPLE, SIMPLE, "--processes", "1", "--quiet"])
+        etroit.flush()
+        self.assertEqual(code, 0)
+        self.assertIn(b"Rapport ? profil", brut.getvalue())   # « — » remplacé, pas d'UnicodeEncodeError
 
     def test_erreurs_code_2(self) -> None:
         cas = ((("--rule", "zzz"), "report: --rule[0] : règle inconnue"),
