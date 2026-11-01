@@ -6,30 +6,26 @@ et anomalies en texte, CSV ou HTML autonome).
 """
 import argparse
 import contextlib
-import datetime
-import errno
-import itertools
 import json
 import logging
 import os
 import re
 import sys
-import tempfile
 import time
 import traceback
 from typing import Any, Callable, Dict, Iterator, List, Optional, TextIO
 
 from analyseur_logs import __version__
-from analyseur_logs.anomalies import Detecteur, regles_multi
+from analyseur_logs.anomalies import Detecteur
 from analyseur_logs.aide import (AIDE_COMMANDES, DESCRIPTION_GENERALE, DESCRIPTIONS, EPILOGUE_GENERAL, PROG,
                                  ParseurFr, suggestion)
-from analyseur_logs.config import (VERSION_GRAMMAIRE, ErreurConfig, ErreurValidation, Profil,
+from analyseur_logs.config import (VERSION_GRAMMAIRE, ErreurConfig, ErreurValidation,
                                    charger_profil_texte, lire_profil, lire_texte_profil)
 from analyseur_logs.detection import INCOMPLET, Detection
-from analyseur_logs.moteur import FiltreMulti, microsecondes
+from analyseur_logs.moteur import FiltreMulti
 from analyseur_logs import interaction
 from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossiers
-from analyseur_logs.parser import ArretStrict, ErreurLecture
+from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
 from analyseur_logs.relecture import Relecteur
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
@@ -43,41 +39,16 @@ from analyseur_logs.rendu_html import page_html
 from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import construire_synthese
 from analyseur_logs.signaux import ArretSignal, arret_sur_signal
-from analyseur_logs.suites import ErreurProcessus, ErreurTri
+from analyseur_logs.taches import (CODE_CONFIG_INVALIDE, CODE_DETECTION, CODE_ECRITURE, CODE_INTERNE,
+                                   CODE_OK, SOURCE_ANOMALIES, SOURCE_RECHERCHE,
+                                   SOURCE_REPORT, SOURCE_STATS, bornes_periode, classer_erreur, ecrire_atomique,
+                                   erreur_option, lire_date, meme_fichier, regles_anomalies)
 from analyseur_logs.windows import GARDER_EXTREMITES, GARDER_TOUT
 
 journal = _journal()
-CODE_OK = 0
-CODE_CONFIG_INVALIDE = 2  # profil refusé ; argparse utilise aussi 2 pour un mauvais usage
-CODE_ARRET_STRICT = 3     # mode `strict` : premier élément non reconnu
-CODE_LECTURE = 4          # log illisible (introuvable, droits, erreur d'entrée-sortie)
-CODE_ECRITURE = 5         # écriture et ressources : tri temporaire, `report -o`, processus de lecture
-CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection
-CODE_INTERROMPU = 130     # Ctrl+C
-CODE_INTERNE = 70         # erreur interne inattendue (EX_SOFTWARE) : bug ou mémoire épuisée
 GARDER_DETAILS_RAPPORT = 100   # `report --details` : lignes gardées par rafale (le rapport est tenu en mémoire)
-SOURCE_RECHERCHE = "recherche"
-SOURCE_ANOMALIES = "anomalies"
-SOURCE_STATS = "stats"
-SOURCE_REPORT = "report"
-_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]{1,6})?)?)?")
 _TAILLE = re.compile(r"([0-9]+)([KMG]?)", re.IGNORECASE)
 _MULTIPLES = {"": 1, "K": 2 ** 10, "M": 2 ** 20, "G": 2 ** 30}
-
-
-def _erreur_option(option: str, message: str, source: str = SOURCE_RECHERCHE) -> ErreurConfig:
-    return ErreurConfig(source, [ErreurValidation(option, message)])
-
-
-def lire_date(texte: str, option: str, source: str = SOURCE_RECHERCHE) -> int:
-    """`AAAA-MM-JJ[ HH:MM[:SS]]` -> microsecondes depuis 1970 (même forme sur tous les Python 3.x)."""
-    if _DATE.fullmatch(texte):
-        entier, point, fraction = texte.partition(".")
-        try:   # Python 3.9 n'accepte que 3 ou 6 chiffres de fraction : on complète à 6
-            return microsecondes(datetime.datetime.fromisoformat(entier + point + fraction.ljust(6, "0") if point else texte))
-        except ValueError:
-            pass   # jour ou heure impossible : même message que pour une forme incorrecte
-    raise _erreur_option(option, "date invalide « %s » (attendu AAAA-MM-JJ[ HH:MM[:SS]])" % texte, source)
 
 
 def lire_taille(texte: str) -> int:
@@ -111,19 +82,16 @@ def construire_demande(args: argparse.Namespace) -> DemandeRecherche:
             noeud["ignore_case"] = True
         noeuds.append(noeud)
     elif args.dans is not None or args.ignorer_casse:
-        raise _erreur_option("--in" if args.dans is not None else "-i", "exige --regex")
+        raise erreur_option("--in" if args.dans is not None else "-i", "exige --regex")
     if args.match is not None:
         try:
             noeud_json = json.loads(args.match)
         except json.JSONDecodeError as erreur:
-            raise _erreur_option("--match", "JSON mal formé (ligne %d, colonne %d)" % (erreur.lineno, erreur.colno))
+            raise erreur_option("--match", "JSON mal formé (ligne %d, colonne %d)" % (erreur.lineno, erreur.colno))
         if not isinstance(noeud_json, dict):
-            raise _erreur_option("--match", "objet JSON attendu (nœud de matcher)")
+            raise erreur_option("--match", "objet JSON attendu (nœud de matcher)")
         noeuds.append(noeud_json)
-    depuis = lire_date(args.depuis, "--from") if args.depuis is not None else None
-    jusqua = lire_date(args.jusqua, "--to") if args.jusqua is not None else None
-    if depuis is not None and jusqua is not None and depuis >= jusqua:
-        raise _erreur_option("--from", "doit être antérieure à --to")
+    depuis, jusqua = bornes_periode(args.depuis, args.jusqua)
     fields, limit = getattr(args, "fields", None), getattr(args, "limit", None)   # absents de `stats`
     champs = tuple([c.strip() for c in fields.split(",") if c.strip()]) if fields else ()
     return DemandeRecherche(
@@ -395,7 +363,7 @@ def commande_search(args: argparse.Namespace) -> int:
 def _search(args: argparse.Namespace) -> int:
     texte = lire_texte_profil(args.profil)
     if args.full and args.count:
-        raise _erreur_option("--full", "incompatible avec --count (rien n'est affiché)")
+        raise erreur_option("--full", "incompatible avec --count (rien n'est affiché)")
     demande = construire_demande(args)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     try:
@@ -511,60 +479,14 @@ def _stats(args: argparse.Namespace) -> int:
     return CODE_OK
 
 
-def _regles_anomalies(profil: Profil, noms: Optional[List[str]], exiger: bool = True,
-                      source: str = SOURCE_ANOMALIES) -> List[str]:
-    """Règles à appliquer : celles demandées par `--rule` (fenêtres et séquences seulement), sinon toutes.
-    Sans aucune règle de ce genre dans le profil : erreur, ou liste vide si `exiger` est faux (`report`)."""
-    multi = regles_multi(profil)
-    if not multi and (exiger or noms):
-        raise _erreur_option("(profil)", "aucune règle de fenêtre ni de séquence dans ce profil", source)
-    if not multi:
-        return []
-    if not noms:
-        return list(multi)
-    par_nom = {r.name: r for r in profil.rules}
-    erreurs = []  # type: List[ErreurValidation]
-    for j, nom in enumerate(noms):
-        if nom not in par_nom:
-            erreurs.append(ErreurValidation("--rule[%d]" % j, "règle inconnue « %s »" % nom))
-        elif nom not in multi:
-            erreurs.append(ErreurValidation("--rule[%d]" % j, "« %s » est une règle d'entrée : seules les règles "
-                                            "de fenêtre et de séquence détectent des anomalies" % nom))
-    if erreurs:
-        raise ErreurConfig(source, erreurs)
-    return list(dict.fromkeys(noms))
-
-
 @contextlib.contextmanager
 def _flux_sortie(chemin: Optional[str]) -> Iterator[TextIO]:
-    """Sortie standard, ou un fichier remplacé d'un bloc : écrit dans un temporaire du même dossier puis
-    `os.replace` (un rapport n'est jamais à moitié écrit ; le temporaire est supprimé en cas d'erreur)."""
+    """Sortie standard, ou un fichier remplacé d'un bloc (`ecrire_atomique`)."""
     if chemin is None:
         yield sys.stdout
         return
-    dossier = os.path.dirname(os.path.abspath(chemin))
-    if not os.path.isdir(dossier):
-        raise OSError(errno.ENOENT, "dossier de sortie introuvable", dossier)
-    try:
-        descripteur, temporaire = tempfile.mkstemp(prefix=".rapport-", suffix=".tmp", dir=dossier)
-    except OSError as erreur:   # le message doit citer la cible, pas le nom du temporaire
-        raise OSError(erreur.errno, erreur.strerror or "écriture impossible", chemin)
-    try:
-        with os.fdopen(descripteur, "w", encoding="utf-8", newline="\n") as f:
-            yield f
-        masque = os.umask(0)
-        os.umask(masque)
-        try:
-            os.chmod(temporaire, 0o666 & ~masque)   # mkstemp crée en 0600 : droits d'un fichier ordinaire
-        except OSError:
-            pass   # certains partages refusent chmod : le rapport reste valable
-        os.replace(temporaire, chemin)
-    except BaseException:
-        try:
-            os.unlink(temporaire)
-        except OSError:
-            pass
-        raise
+    with ecrire_atomique(chemin) as f:
+        yield f
 
 
 def commande_report(args: argparse.Namespace) -> int:
@@ -579,18 +501,15 @@ def _report(args: argparse.Namespace) -> int:
     lu = lire_profil(args.profil)
     texte = lu.texte
     profil = charger_profil_texte(texte, args.profil)
-    regles = _regles_anomalies(profil, args.rule, exiger=False, source=SOURCE_REPORT)
-    depuis = lire_date(args.depuis, "--from", SOURCE_REPORT) if args.depuis is not None else None
-    jusqua = lire_date(args.jusqua, "--to", SOURCE_REPORT) if args.jusqua is not None else None
-    if depuis is not None and jusqua is not None and depuis >= jusqua:
-        raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_REPORT)
+    regles = regles_anomalies(profil, args.rule, exiger=False, source=SOURCE_REPORT)
+    depuis, jusqua = bornes_periode(args.depuis, args.jusqua, SOURCE_REPORT)
     filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in regles), depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     fichiers = _fichiers(args)
     if args.output is not None:
         for chemin in fichiers:
-            if _meme_fichier(chemin, args.output):
-                raise _erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin,
+            if meme_fichier(chemin, args.output):
+                raise erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin,
                                      SOURCE_REPORT)
     _sortie_tolerante()
     try:
@@ -661,11 +580,8 @@ def _surveiller(flux: Iterator[Detection], arrete: List[bool]) -> Iterator[Detec
 def _anomalies(args: argparse.Namespace) -> int:
     texte = lire_texte_profil(args.profil)
     profil = charger_profil_texte(texte, args.profil)
-    choisies = _regles_anomalies(profil, args.rule)
-    depuis = lire_date(args.depuis, "--from", SOURCE_ANOMALIES) if args.depuis is not None else None
-    jusqua = lire_date(args.jusqua, "--to", SOURCE_ANOMALIES) if args.jusqua is not None else None
-    if depuis is not None and jusqua is not None and depuis >= jusqua:
-        raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_ANOMALIES)
+    choisies = regles_anomalies(profil, args.rule)
+    depuis, jusqua = bornes_periode(args.depuis, args.jusqua, SOURCE_ANOMALIES)
     filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in choisies), depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     _sortie_tolerante()
@@ -719,42 +635,21 @@ def executer_analyse(travail: Callable[[], int]) -> int:
     """
     try:
         return travail()
-    except ErreurConfig as erreur:
-        for ligne in erreur.lignes():
-            print(ligne, file=sys.stderr)
-            journal.error("%s", ligne)
-        return CODE_CONFIG_INVALIDE
-    except ArretStrict as erreur:
-        journal.error("arrêt (mode strict) : %s", erreur)
-        print("arrêt (mode strict) : %s" % erreur, file=sys.stderr)
-        return CODE_ARRET_STRICT
-    except ErreurLecture as erreur:
-        journal.error("lecture impossible : %s", erreur)
-        print("lecture impossible : %s" % erreur, file=sys.stderr)
-        return CODE_LECTURE
-    except ErreurProcessus as erreur:
-        journal.error("processus de lecture : %s", erreur)
-        print("erreur de processus de lecture : %s (essayez --processes 1)" % erreur, file=sys.stderr)
-        return CODE_ECRITURE
-    except ErreurTri as erreur:
-        journal.error("fichier temporaire : %s", erreur)
-        print("erreur de fichier temporaire : %s (essayez --tmp-dir sur un disque avec plus de place)"
-              % erreur, file=sys.stderr)
-        return CODE_ECRITURE
-    except KeyboardInterrupt:
-        journal.error("interrompu (Ctrl+C)")
-        print("analyse annulée", file=sys.stderr)
-        return CODE_INTERROMPU
     except BrokenPipeError:   # sortie fermée (`| head`) : fin normale, sans trace à la fermeture
         try:
             os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         except (OSError, ValueError):
             pass
         return CODE_OK
-    except OSError as erreur:   # écriture du rapport impossible (dossier, droits, disque plein)
-        journal.error("fichier : %s", erreur)
-        print("erreur de fichier : %s" % erreur, file=sys.stderr)
-        return CODE_ECRITURE
+    except BaseException as erreur:
+        classement = classer_erreur(erreur)
+        if classement is None:
+            raise
+        for ligne in classement.journal:
+            journal.error("%s", ligne)
+        for ligne in classement.lignes:
+            print(ligne, file=sys.stderr)
+        return classement.code
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -805,19 +700,9 @@ def _log_confondu(args: argparse.Namespace) -> Optional[str]:
     candidats.append(("le fichier de sortie du rapport (-o)", getattr(args, "output", None)))
     candidats.append(("le profil", getattr(args, "profil", None)))
     for nature, chemin in candidats:
-        if chemin and _meme_fichier(chemin, journal_cible):
+        if chemin and meme_fichier(chemin, journal_cible):
             return "--log désigne %s (%s) : choisissez un autre fichier de journal" % (nature, chemin)
     return None
-
-
-def _meme_fichier(a: str, b: str) -> bool:
-    """Même fichier, existant (`samefile`) ou pas encore créé (même chemin absolu normalisé)."""
-    try:
-        if os.path.exists(a) and os.path.exists(b):
-            return os.path.samefile(a, b)
-    except OSError:
-        pass
-    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
 def _executer(args: argparse.Namespace, debug: bool) -> int:
