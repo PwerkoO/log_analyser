@@ -84,7 +84,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
   - [x] Étape 1 : `taches.py` extrait de `cli.py` (codes, bornes de période, écriture atomique, classement des erreurs, `demande_recherche`, `traduire_chemins`). Reste, au besoin de l'étape 4 : les ouvreurs par commande et `commande_equivalente`.
   - [x] Étape 2 : `signaux.drapeau_sur_signal` et `arret` dans l'index de `Relecteur`.
   - [x] Étape 3 : `pagination.py` (`Cahier`) et ses tests ; mesuré : 2 millions d'enregistrements, 11 s d'écriture, 121 Mo, index 0,2 Mo, page en 20 ms.
-  - [ ] Étape 4 : `controleur.py` et ses tests.
+  - [x] Étape 4 : `controleur.py` (`Travail`, messages, `tache_recherche`, `ResultatRecherche`, `pour_tk`, `texte_progression`, `etat_pagination`) et ses tests, dont 2 processus lancés depuis un thread. Les tâches Anomalies / Stats / Rapport viennent avec leurs onglets.
   - [ ] Étape 5 : squelette de `gui.py` (sous-commande, messages tkinter absent / sans affichage, formulaire commun, Vérifier, progression, Annuler, fermeture propre).
   - [ ] Étape 6 : onglet Recherche (pagination, détail, export CSV, Compter).
   - [ ] Étape 7 : onglet Anomalies. Étape 8 : Statistiques et Rapport.
