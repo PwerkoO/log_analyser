@@ -222,6 +222,13 @@ class TestElargirDossiers(Base):
         self.assertEqual(self.noms(elargir_dossiers([racine], ["*.log*"]), racine), ["C.LOG", "a.log", "app.log.1", "b.log"])
         self.assertEqual(self.noms(elargir_dossiers([racine], ["A.LOG", "*.txt"]), racine), ["a.log", "notes.txt"])
 
+    def test_joker_non_developpe_par_le_shell(self) -> None:
+        racine = self.arbre()
+        motif = os.path.join(racine, "[ab].log")
+        self.assertEqual(self.noms(elargir_dossiers([motif]), racine), ["a.log", "b.log"])
+        introuvable = os.path.join(racine, "zz*.log")
+        self.assertEqual(elargir_dossiers([introuvable]), [introuvable])   # l'erreur de lecture suivra
+
     def test_recursif_sans_dossiers_caches(self) -> None:
         racine = self.arbre()
         self.assertEqual(self.noms(elargir_dossiers([racine], recursif=True), racine),

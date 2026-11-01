@@ -19,6 +19,7 @@ Les fichiers sont numérotés par **chemin absolu trié** (le numéro départage
 même heure) : le même ensemble de fichiers donne toujours la même analyse.
 """
 import fnmatch
+import glob
 import logging
 import os
 import time
@@ -111,7 +112,11 @@ def elargir_dossiers(chemins: Sequence[str], motifs: Optional[Sequence[str]] = N
     resultat = []  # type: List[str]
     for chemin in chemins:
         if not os.path.isdir(chemin):
-            resultat.append(chemin)
+            # joker non développé par le shell (guillemets, Windows) : développé ici, sinon le chemin tel quel
+            if not os.path.exists(chemin) and any(c in chemin for c in "*?["):
+                resultat.extend(sorted(p for p in glob.glob(chemin) if os.path.isfile(p)) or [chemin])
+            else:
+                resultat.append(chemin)
             continue
         trouves = []  # type: List[str]
         erreurs = []  # type: List[str]
