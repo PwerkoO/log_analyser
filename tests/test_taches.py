@@ -10,7 +10,7 @@ from analyseur_logs.suites import ErreurProcessus, ErreurTri
 from analyseur_logs.taches import (CODE_ARRET_STRICT, CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERROMPU, CODE_LECTURE,
                                    NOMS_CLI, SOURCE_ANOMALIES, NomsOptions, bornes_periode, classer_erreur,
                                    demande_recherche, ecrire_atomique, verifier_profil, erreur_option, lire_date, meme_fichier,
-                                   regles_anomalies, traduire_chemins)
+                                   regles_anomalies, traduire_chemins, traduire_options_cli)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
@@ -181,6 +181,18 @@ class TestTraduireChemins(unittest.TestCase):
         e = self.erreur("match.regex", "match.field", "rules[2]", "top")
         self.assertEqual(self.noms(e, self.FORMULAIRE, False, True), ["Expression", "Champ", "Règles[2]", "Stats.top"])
         self.assertEqual(self.noms(self.erreur("match.x"), self.FORMULAIRE, True, False), ["Condition JSON.x"])
+
+
+class TestTraduireOptionsCli(unittest.TestCase):
+    def test_noms_du_formulaire(self) -> None:
+        noms = NomsOptions("Expression", "Sans casse", "Champ", "Condition JSON", "Règles", "Colonnes",
+                           lambda c: c, "Du", "Au")
+        for cli, attendu in (("--in", "Champ"), ("-i", "Sans casse"), ("--match", "Condition JSON"),
+                             ("--from", "Du"), ("--to", "Au"), ("--match.all[0]", "Condition JSON.all[0]"),
+                             ("(profil)", "(profil)")):
+            e = traduire_options_cli(ErreurConfig("recherche", [ErreurValidation(cli, "exige --regex")]), noms)
+            self.assertEqual(e.erreurs[0].chemin, attendu)
+        self.assertEqual(e.erreurs[0].message, "exige Expression")
 
 
 if __name__ == "__main__":

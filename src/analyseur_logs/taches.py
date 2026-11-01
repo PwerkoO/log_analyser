@@ -106,6 +106,8 @@ class NomsOptions:
     regle: str
     champs: str
     stats: Callable[[str], str]   # clé de `stats` (`count_by`, `top`…) -> nom affiché
+    depuis: str = "--from"
+    jusqua: str = "--to"
 
 
 NOMS_CLI = NomsOptions("--regex", "-i", "--in", "--match", "--rule", "--fields",
@@ -157,6 +159,21 @@ def verifier_profil(chemin: str) -> ResultatVerification:
     return ResultatVerification(
         chemin, _nettoyer(profil.name), len(profil.rules), lu.sha256,
         tuple("%s: %s : avertissement : %s" % (chemin, a.chemin, a.message) for a in profil.avertissements))
+
+
+def traduire_options_cli(erreur: ErreurConfig, noms: NomsOptions) -> ErreurConfig:
+    """Les erreurs de `demande_recherche` / `bornes_periode` nomment les options de la CLI (`--in`, `--from`…) :
+    les remplace par les noms de l'appelant (champs d'un formulaire)."""
+    table = {"--regex": noms.regex, "-i": noms.ignorer_casse, "--in": noms.dans, "--match": noms.match,
+             "--from": noms.depuis, "--to": noms.jusqua}
+
+    def nom(chemin: str) -> str:
+        for cli, autre in table.items():
+            if chemin == cli or chemin.startswith((cli + ".", cli + "[")):
+                return autre + chemin[len(cli):]
+        return chemin
+    return ErreurConfig(erreur.source, [ErreurValidation(nom(e.chemin), e.message.replace("--regex", noms.regex))
+                                        for e in erreur.erreurs], erreur.tronque)
 
 
 def meme_fichier(a: str, b: str) -> bool:

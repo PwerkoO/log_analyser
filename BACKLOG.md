@@ -86,7 +86,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
   - [x] Étape 3 : `pagination.py` (`Cahier`) et ses tests ; mesuré : 2 millions d'enregistrements, 11 s d'écriture, 121 Mo, index 0,2 Mo, page en 20 ms.
   - [x] Étape 4 : `controleur.py` (`Travail`, messages, `tache_recherche`, `ResultatRecherche`, `pour_tk`, `texte_progression`, `etat_pagination`) et ses tests, dont 2 processus lancés depuis un thread. Les tâches Anomalies / Stats / Rapport viennent avec leurs onglets.
   - [x] Étape 5 : squelette de `gui.py` (sous-commande `gui`, messages tkinter absent / sans affichage, formulaire commun, Vérifier, progression, Annuler, fermeture propre, signaux). Validée sur WSL (Python 3.14, `python3-tk`) : fenêtre, profil valide et refusé, fichiers, croix, Ctrl+C. Reste à valider sur la VM cible et sous 3.9.
-  - [ ] Étape 6 : onglet Recherche (pagination, détail, export CSV, Compter).
+  - [x] Étape 6 : onglet Recherche (`gui_recherche.py`) : formulaire avec filtres avancés repliés, tableau paginé de 200 lignes (première page visible pendant le rangement), saut à une date, détail dans un volet sous le tableau, Compter, export CSV atomique et annulable. À valider dans la fenêtre réelle (WSL, puis VM).
   - [ ] Étape 7 : onglet Anomalies. Étape 8 : Statistiques et Rapport.
   - [ ] Étape 9 : qualification sur la VM (`tkinter._test()`, MobaXterm, latence) et documentation.
 - [ ] 🟡 `gui` : choix du profil et des fichiers, recherche par regex à affichage condensé, anomalies, séquences, export CSV / HTML ; analyse dans un thread, résultats paginés (jamais 11 Go dans un tableau).

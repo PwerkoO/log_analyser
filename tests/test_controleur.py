@@ -7,8 +7,9 @@ import unittest
 from typing import Any, List
 
 from analyseur_logs.config import ErreurConfig
-from analyseur_logs.controleur import (Avertissement, BilanLu, Contexte, Fin, GestionnaireMessages, LigneJournal,
-                                       ParametresRecherche, Travail, etat_pagination, pour_tk, tache_recherche,
+from analyseur_logs.controleur import (Avertissement, BilanLu, Contexte, ErreurFormulaire, Fin, GestionnaireMessages,
+                                       LigneJournal, ParametresRecherche, ResultatOuvert, Travail, etat_pagination,
+                                       parametres_recherche, pour_tk, tache_detail, tache_export_csv, tache_recherche,
                                        texte_progression)
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ErreurLecture
@@ -215,6 +216,131 @@ class TestRechercheTache(unittest.TestCase):
         p = ParametresRecherche(os.path.join(self.tmp.name, "absent.json"), [RAFALE], reglages=self.reglages)
         fin = executer(lambda ctx: tache_recherche(p, ctx))[-1]
         self.assertEqual(fin.code, 2)
+
+
+class TestFormulaire(unittest.TestCase):
+    def test_valeurs_vides_deviennent_none(self) -> None:
+        p = parametres_recherche("p.json", ["a.log"])
+        self.assertEqual((p.regex, p.dans, p.match_json, p.depuis, p.jusqua, p.limite, p.regles, p.champs),
+                         (None, None, None, None, None, None, (), ()))
+
+    def test_valeurs_donnees(self) -> None:
+        p = parametres_recherche(" p.json ", ["a.log"], "2026-10-28", "2026-10-29", "timeout", True, "message",
+                                 "r1, r2,,", "{}", "host, level", " 50 ", True)
+        self.assertEqual((p.profil, p.depuis, p.jusqua, p.regex, p.ignorer_casse, p.dans, p.regles, p.champs,
+                          p.limite, p.compter), ("p.json", "2026-10-28", "2026-10-29", "timeout", True, "message",
+                                                 ("r1", "r2"), ("host", "level"), 50, True))
+        self.assertEqual(p.noms.regex, "Expression régulière")
+
+    def test_erreurs(self) -> None:
+        for kwargs, champ in (({"profil": " "}, "Profil"), ({"fichiers": []}, "Fichiers"), ({"limite": "abc"}, "Limite"),
+                              ({"limite": "0"}, "Limite"), ({"limite": "-3"}, "Limite")):
+            valeurs = dict(profil="p.json", fichiers=["a.log"])
+            valeurs.update(kwargs)
+            with self.assertRaises(ErreurFormulaire) as c:
+                parametres_recherche(**valeurs)   # type: ignore[arg-type]
+            self.assertEqual(c.exception.champ, champ)
+
+
+class TestOngletRecherche(unittest.TestCase):
+    """Ce que la fenêtre utilise : résultat publié tôt, cellules, détail, export."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.reglages = Reglages(processus=1, dossier=self.tmp.name)
+
+    def chercher(self, **kw: Any) -> List[Any]:
+        p = parametres_recherche(EXEMPLE, [RAFALE], regex="erreur", reglages=self.reglages, **kw)
+        return executer(lambda ctx: tache_recherche(p, ctx))
+
+    def test_resultat_publie_avant_la_fin_puis_complete(self) -> None:
+        messages = self.chercher()
+        ouverts = [m for m in messages if isinstance(m, ResultatOuvert)]
+        self.assertEqual(len(ouverts), 1)
+        fin = messages[-1]
+        self.assertIs(ouverts[0].resultat, fin.resultat)
+        self.assertLess(messages.index(ouverts[0]), messages.index(fin))
+        self.assertTrue(fin.resultat.termine)
+        fin.resultat.fermer()
+
+    def test_cellules_colonnes_et_bilan(self) -> None:
+        r = self.chercher(champs="level, host")[-1].resultat
+        self.assertEqual(r.colonnes(), ("date", "fichier:ligne", "level", "host"))
+        premiere = r.cellules(r.page(0, 1)[0])
+        self.assertEqual(premiere, ("2026-10-28 18:00:00", "rafale.log:1", "ERROR", "a-01"))
+        self.assertEqual(r.bilan_texte(), "26 résultat(s) dans 1 fichier(s) — 26 entrée(s) lue(s)")
+        r.fermer()
+
+    def test_detail_et_index_partage(self) -> None:
+        r = self.chercher()[-1].resultat
+        t = r.page(2, 1)[0]
+        texte = executer(lambda ctx: tache_detail(r, t, ctx))[-1].resultat
+        self.assertIn("rafale.log:3", texte)
+        self.assertIn("erreur 3", texte)
+        self.assertEqual(list(r._indexes), [os.path.abspath(RAFALE)])   # gardé pour le clic suivant
+        r.fermer()
+
+    def test_detail_annule_ne_donne_pas_d_erreur(self) -> None:
+        r = self.chercher()[-1].resultat
+        t = r.page(0, 1)[0]
+        travail = Travail(lambda ctx: tache_detail(r, t, ctx))
+        travail.annuler()
+        travail.start()
+        travail.join(30)
+        fin = travail.messages()[-1]
+        self.assertEqual((fin.code, fin.resultat), (CODE_OK, ""))
+        r.fermer()
+
+    def test_export_csv(self) -> None:
+        r = self.chercher(champs="level")[-1].resultat
+        sortie = os.path.join(self.tmp.name, "r.csv")
+        fin = executer(lambda ctx: tache_export_csv(r, sortie, False, ctx))[-1]
+        self.assertEqual((fin.code, fin.resultat.lignes, fin.resultat.annule), (CODE_OK, 26, False))
+        with open(sortie, encoding="utf-8") as f:
+            lignes = f.read().splitlines()
+        self.assertEqual(lignes[0], "date,fichier,ligne,level")
+        self.assertEqual(lignes[1], "2026-10-28 18:00:00,rafale.log,1,ERROR")
+        self.assertEqual(len(lignes), 27)
+        entree = os.path.join(self.tmp.name, "e.csv")
+        executer(lambda ctx: tache_export_csv(r, entree, True, ctx))
+        with open(entree, encoding="utf-8") as f:
+            contenu = f.read()
+        self.assertTrue(contenu.startswith("date,fichier,ligne,level,entree"))
+        self.assertIn("erreur 1", contenu)
+        r.fermer()
+
+    def test_export_annule_laisse_le_fichier_intact(self) -> None:
+        r = self.chercher()[-1].resultat
+        sortie = os.path.join(self.tmp.name, "r.csv")
+        with open(sortie, "w", encoding="utf-8") as f:
+            f.write("ancien")
+        t = Travail(lambda ctx: tache_export_csv(r, sortie, False, ctx))
+        t.annuler()
+        t.start()
+        t.join(30)
+        self.assertTrue(t.messages()[-1].resultat.annule)
+        with open(sortie, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "ancien")
+        self.assertFalse([n for n in os.listdir(self.tmp.name) if n.startswith(".rapport-")])
+        r.fermer()
+
+    def test_export_vers_dossier_inexistant(self) -> None:
+        r = self.chercher()[-1].resultat
+        fin = executer(lambda ctx: tache_export_csv(r, os.path.join(self.tmp.name, "x", "r.csv"), False, ctx))[-1]
+        self.assertEqual(fin.code, 5)
+        r.fermer()
+
+    def test_options_du_formulaire_dans_les_erreurs(self) -> None:
+        p = parametres_recherche(EXEMPLE, [RAFALE], dans="message", reglages=self.reglages)   # champ sans expression
+        fin = executer(lambda ctx: tache_recherche(p, ctx))[-1]
+        self.assertEqual(fin.code, 2)
+        texte = "\n".join(fin.lignes)
+        self.assertIn("Champ", texte)
+        self.assertIn("Expression régulière", texte)
+        self.assertNotIn("--", texte)
+        p = parametres_recherche(EXEMPLE, [RAFALE], depuis="hier", reglages=self.reglages)
+        self.assertIn("Du", "\n".join(executer(lambda ctx: tache_recherche(p, ctx))[-1].lignes))
 
 
 class TestAidesAffichage(unittest.TestCase):

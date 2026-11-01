@@ -10,8 +10,9 @@ import unittest
 from typing import Any, List
 from unittest import mock
 
-from analyseur_logs import gui
+from analyseur_logs import gui, gui_recherche
 from analyseur_logs.controleur import Fin, Travail
+from analyseur_logs.ordre import Reglages
 from analyseur_logs.signaux import SignalRecu
 from analyseur_logs.taches import CODE_CONFIG_INVALIDE, CODE_OK
 
@@ -105,9 +106,39 @@ class FauxTexte(mock.MagicMock):
         return "%d.0" % (len(self.lignes) + 1)
 
 
+class FauxTableau(mock.MagicMock):
+    """Treeview : garde les lignes insérées (identifiant -> valeurs) et une sélection programmable."""
+
+    def __init__(self, *a: Any, **k: Any) -> None:
+        super().__init__()
+        self.lignes = {}  # type: Any
+        self.choix = ()  # type: Any
+
+    def insert(self, _parent: str, _fin: str, iid: str = "", values: Any = (), tags: Any = ()) -> str:
+        self.lignes[iid] = tuple(values)
+        return iid
+
+    def get_children(self) -> List[str]:
+        return list(self.lignes)
+
+    def delete(self, *ids: str) -> None:
+        for i in ids:
+            self.lignes.pop(i, None)
+
+    def selection(self) -> Any:
+        return self.choix
+
+
+def faux_ttk() -> Any:
+    ttk = mock.MagicMock()
+    ttk.Treeview = FauxTableau
+    return ttk
+
+
 def faux_tk() -> Any:
     tk = mock.MagicMock()
     tk.StringVar = FauxVar
+    tk.BooleanVar = FauxVar
     tk.Listbox = FauxListbox
     tk.Text = FauxTexte
     tk.TclError = type("TclError", (Exception,), {})
@@ -120,7 +151,8 @@ class TestFenetre(unittest.TestCase):
         self.messagebox = mock.MagicMock()
         self.evenement = threading.Event()
         self.recu = SignalRecu()
-        app = gui.Application(self.racine, faux_tk(), mock.MagicMock(), mock.MagicMock(), self.messagebox, profil,
+        self.filedialog = mock.MagicMock()
+        app = gui.Application(self.racine, faux_tk(), faux_ttk(), self.filedialog, self.messagebox, profil,
                               list(fichiers), self.evenement, self.recu)
         self.addCleanup(app.attendre_fin_travail)
         return app
@@ -246,6 +278,150 @@ class TestFenetre(unittest.TestCase):
         for i in range(5):
             app.ecrire_journal("ligne %d\x00" % i)
         self.assertEqual(app.journal.lignes[0], "ligne 0 ")   # caractère de contrôle remplacé
+
+
+RAFALE = os.path.join(RACINE, "tests", "fixtures", "rafale.log")
+
+
+class TestOngletRecherche(unittest.TestCase):
+    """L'onglet Recherche piloté comme par un utilisateur, avec des doublures de widgets."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.racine = mock.MagicMock()
+        self.messagebox = mock.MagicMock()
+        self.filedialog = mock.MagicMock()
+        self.app = gui.Application(self.racine, faux_tk(), faux_ttk(), self.filedialog, self.messagebox, EXEMPLE,
+                                   [RAFALE], threading.Event(), SignalRecu())
+        self.app.reglages = Reglages(processus=1, dossier=self.tmp.name)
+        self.addCleanup(self.app.attendre_fin_travail)
+        self.onglet = self.app.recherche
+
+    def tourner(self, jusqu_a: Any, limite: float = 20.0) -> None:
+        fin = time.monotonic() + limite
+        while not jusqu_a():
+            self.app.tic()
+            self.assertLess(time.monotonic(), fin, "délai dépassé")
+            time.sleep(0.01)
+
+    def chercher(self, regex: str = "erreur") -> None:
+        self.onglet.var_regex.set(regex)
+        self.onglet.rechercher()
+        self.tourner(lambda: not self.app.occupe)
+        self.app.tic()
+
+    def test_recherche_remplit_le_tableau_et_les_pages(self) -> None:
+        self.chercher()
+        self.assertEqual(len(self.onglet.tableau.lignes), 26)
+        premiere = self.onglet.tableau.lignes["0"]
+        self.assertEqual(premiere[:2], ("2026-10-28 18:00:00", "rafale.log:1"))
+        self.assertEqual(self.onglet.var_bilan.get(), "26 résultat(s) dans 1 fichier(s) — 26 entrée(s) lue(s)")
+        self.assertEqual(self.onglet.var_pages.get(), "page 1 / 1 — résultats 1 à 26 sur 26")
+        self.onglet.bouton_suivante.configure.assert_called_with(state="disabled")
+
+    def test_pages_precedente_suivante(self) -> None:
+        with mock.patch.object(gui_recherche, "TAILLE_PAGE", 10):
+            self.chercher()
+            self.assertEqual(len(self.onglet.tableau.lignes), 10)
+            self.assertIn("page 1 / 3", self.onglet.var_pages.get())
+            self.onglet.page_suivante()
+            self.assertEqual(self.onglet.tableau.lignes["0"][1], "rafale.log:11")
+            self.onglet.page_suivante()
+            self.assertEqual(len(self.onglet.tableau.lignes), 6)
+            self.assertIn("résultats 21 à 26 sur 26", self.onglet.var_pages.get())
+            self.onglet.page_precedente()
+            self.assertEqual(self.onglet.tableau.lignes["0"][1], "rafale.log:11")
+
+    def test_aller_a_la_date(self) -> None:
+        self.chercher()
+        self.onglet.var_date.set("2026-10-28 18:00:01")
+        self.onglet.aller_a_date()
+        self.assertEqual(self.onglet.tableau.lignes["0"][1], "rafale.log:4")   # les 3 premières lignes sont à 18:00:00
+        self.onglet.var_date.set("hier")
+        self.onglet.aller_a_date()
+        self.messagebox.showinfo.assert_called_once()
+        self.assertEqual(self.onglet.tableau.lignes["0"][1], "rafale.log:4")   # inchangé
+
+    def test_clic_sur_un_resultat_montre_l_entree_complete(self) -> None:
+        self.chercher()
+        self.onglet.tableau.choix = ("2",)
+        self.onglet.selection()
+        self.tourner(lambda: any("erreur 3" in ligne for ligne in self.onglet.detail.lignes))
+        self.assertIn("rafale.log:3", self.onglet.detail.lignes[-1])
+
+    def test_formulaire_incomplet(self) -> None:
+        self.app.var_profil.set("")
+        self.onglet.rechercher()
+        self.messagebox.showinfo.assert_called_once()
+        self.assertIn("Profil", self.messagebox.showinfo.call_args[0][1])
+        self.assertFalse(self.app.occupe)
+
+    def test_limite_invalide(self) -> None:
+        self.onglet.var_limite.set("beaucoup")
+        self.onglet.rechercher()
+        self.assertIn("Limite", self.messagebox.showinfo.call_args[0][1])
+
+    def test_compter(self) -> None:
+        self.onglet.var_regex.set("erreur")
+        self.onglet.compter()
+        self.tourner(lambda: not self.app.occupe)
+        self.app.tic()   # traite le message de fin
+        self.assertEqual(self.onglet.var_bilan.get(), "26 résultat(s) dans 1 fichier(s) — 26 entrée(s) lue(s)")
+        self.assertEqual(self.onglet.tableau.lignes, {})
+
+    def test_recherche_en_erreur(self) -> None:
+        self.app.var_profil.set(INVALIDE)
+        self.onglet.rechercher()
+        self.tourner(lambda: not self.app.occupe)
+        self.app.tic()
+        self.messagebox.showerror.assert_called_once()
+        self.assertEqual(self.onglet.tableau.lignes, {})
+        self.assertIsNone(self.onglet.resultat)
+
+    def test_export_csv(self) -> None:
+        sortie = os.path.join(self.tmp.name, "r.csv")
+        self.filedialog.asksaveasfilename.return_value = sortie
+        self.chercher()
+        self.onglet.exporter()
+        self.tourner(lambda: not self.app.occupe)
+        self.app.tic()
+        with open(sortie, encoding="utf-8") as f:
+            self.assertEqual(len(f.read().splitlines()), 27)
+        self.assertIn("26 ligne(s) écrite(s)", self.messagebox.showinfo.call_args[0][1])
+
+    def test_export_sans_resultat_ou_annule(self) -> None:
+        self.onglet.exporter()
+        self.assertIn("Aucun résultat", self.messagebox.showinfo.call_args[0][1])
+        self.chercher()
+        self.filedialog.asksaveasfilename.return_value = ""   # boîte fermée sans choisir de fichier
+        self.messagebox.showinfo.reset_mock()
+        self.onglet.exporter()
+        self.messagebox.showinfo.assert_not_called()
+        self.assertFalse(self.app.occupe)
+
+    def test_nouvelle_recherche_et_fermeture_suppriment_le_cahier(self) -> None:
+        self.chercher()
+        premier = self.onglet.resultat.cahier.chemin
+        self.assertTrue(os.path.exists(premier))
+        self.chercher("erreur 1")
+        self.assertFalse(os.path.exists(premier))   # l'ancien cahier a été supprimé
+        self.app.attendre_fin_travail()
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
+    def test_fermeture_pendant_la_recherche_ne_laisse_rien(self) -> None:
+        self.onglet.var_regex.set("erreur")
+        self.onglet.rechercher()
+        self.app.demander_fermeture()
+        self.tourner(lambda: self.racine.destroy.called)
+        self.app.attendre_fin_travail()
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
+    def test_filtres_avances(self) -> None:
+        self.onglet.basculer_avance()
+        self.onglet.bouton_avance.configure.assert_called_with(text="Filtres avancés ▾")
+        self.onglet.basculer_avance()
+        self.onglet.bouton_avance.configure.assert_called_with(text="Filtres avancés ▸")
 
 
 if __name__ == "__main__":

@@ -14,8 +14,10 @@ import time
 from typing import Any, Callable, List, Optional, Sequence, Tuple
 
 from analyseur_logs import __version__
-from analyseur_logs.controleur import (Avertissement, BilanLu, Fin, LigneJournal, Travail, pour_tk,
-                                       texte_progression)
+from analyseur_logs.controleur import (Avertissement, BilanLu, Fin, LigneJournal, ResultatOuvert, ResultatRecherche,
+                                       Travail, pour_tk, texte_progression)
+from analyseur_logs.gui_recherche import OngletRecherche
+from analyseur_logs.ordre import Reglages
 from analyseur_logs.signaux import SignalRecu, drapeau_sur_signal
 from analyseur_logs.taches import CODE_CONFIG_INVALIDE, CODE_OK, verifier_profil
 
@@ -76,6 +78,7 @@ class Application:
         self._fermeture_demandee = None  # type: Optional[float]
         self._barre_indeterminee = False
         self._detruite = False
+        self.reglages = Reglages()   # processus, mémoire et dossier temporaire : valeurs par défaut de la CLI
         racine.title("analyseur-logs %s" % __version__)
         racine.geometry("%dx%d" % (LARGEUR, HAUTEUR))
         racine.minsize(760, 520)
@@ -97,7 +100,11 @@ class Application:
 
     def _style(self) -> None:
         try:
-            self.ttk.Style(self.racine).theme_use("clam")   # plus plat que le thème par défaut de Tk sous Linux
+            style = self.ttk.Style(self.racine)
+            style.theme_use("clam")   # plus plat que le thème par défaut de Tk sous Linux
+            style.configure("Principal.TButton", background="#3d5a73", foreground="#ffffff", padding=(12, 3))
+            style.map("Principal.TButton", background=[("active", "#4d7090"), ("disabled", "#9aa7b3")],
+                      foreground=[("disabled", "#e8e8e8")])
         except self.tk.TclError:
             pass   # thème absent : l'aspect par défaut reste utilisable
 
@@ -144,9 +151,9 @@ class Application:
 
         self.onglets = ttk.Notebook(cadre)
         self.onglets.pack(fill="both", expand=True, pady=(10, 0))
-        self.onglet_recherche = ttk.Frame(self.onglets, padding=10)
+        self.onglet_recherche = ttk.Frame(self.onglets, padding=8)
         self.onglets.add(self.onglet_recherche, text="Recherche")
-        ttk.Label(self.onglet_recherche, text="L'onglet Recherche arrive à l'étape suivante.").pack(anchor="w")
+        self.recherche = OngletRecherche(self, self.onglet_recherche)
         onglet_journal = ttk.Frame(self.onglets, padding=4)
         self.onglets.add(onglet_journal, text="Journal")
         self.journal = tk.Text(onglet_journal, height=8, wrap="word", state="disabled")
@@ -235,9 +242,9 @@ class Application:
                 self.ecrire_journal(ligne)
         else:
             self.var_verification.set("✗ profil refusé, voir le journal")
-            self._montrer_erreur(fin)
+            self.montrer_erreur(fin)
 
-    def _montrer_erreur(self, fin: Fin) -> None:
+    def montrer_erreur(self, fin: Fin) -> None:
         texte = "\n".join(fin.lignes) or "erreur (code %d)" % fin.code
         self.ecrire_journal(texte)
         self.messagebox.showerror("analyseur-logs", pour_tk(texte))
@@ -249,10 +256,14 @@ class Application:
         if self._signal_pose.is_set() and self._fermeture_demandee is None:
             self.ecrire_journal("signal reçu (%s) : fermeture" % self._signal_recu.nom)
             self.demander_fermeture()
+        if self._detruite:
+            return
         travail = self.travail
         if travail is not None:
             for message in travail.messages():
                 self._traiter(message)
+        self.recherche.tic()
+        if travail is not None:
             if not travail.fini.is_set():
                 self.var_statut.set(pour_tk(texte_progression(travail.progression(), time.monotonic() - travail.debut)))
                 self._barre(travail.progression())
@@ -270,7 +281,9 @@ class Application:
         elif isinstance(message, LigneJournal):
             self.ecrire_journal("%s %s" % (message.niveau, message.texte))
         elif isinstance(message, BilanLu):
-            pass   # l'onglet Recherche s'en servira
+            pass
+        elif isinstance(message, ResultatOuvert):
+            self.recherche.resultat_ouvert(message)
         elif isinstance(message, Fin):
             self.bouton_annuler.configure(state="disabled")
             self.bouton_verifier.configure(state="normal")
@@ -317,10 +330,17 @@ class Application:
             self.racine.destroy()
 
     def attendre_fin_travail(self) -> None:
-        """Après la fermeture : le thread (non démon) termine son nettoyage ; on l'attend un peu."""
+        """Après la fermeture : le thread (non démon) termine son nettoyage ; on l'attend un peu, puis on
+        supprime les cahiers de résultats (celui affiché, et ceux que la fenêtre n'a pas eu le temps de voir)."""
         if self.travail is not None and self.travail.is_alive():
             self.travail.annuler()
             self.travail.join(DELAI_FERMETURE_S * 2)
+        self.recherche.fermer_resultat()
+        if self.travail is not None:
+            for message in self.travail.messages():
+                objet = message.resultat if isinstance(message, (Fin, ResultatOuvert)) else None
+                if isinstance(objet, ResultatRecherche):
+                    objet.fermer()
 
     # ---------------------------------------------------------------- journal
 

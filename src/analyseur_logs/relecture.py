@@ -32,12 +32,15 @@ class RelectureAnnulee(Exception):
 class Relecteur:
     """`arret` (facultatif) : fonction sans argument qui rend vrai quand l'utilisateur annule ; l'index d'un
     fichier de plusieurs Go (ou la relecture depuis le début en UTF-16) lève alors `RelectureAnnulee`.
-    Un index interrompu n'est pas gardé."""
+    Un index interrompu n'est pas gardé. `indexes` (facultatif) est un dictionnaire d'index partagé entre
+    plusieurs relecteurs : l'interface en crée un par clic (avec son propre `arret`) sans reconstruire l'index."""
 
-    def __init__(self, profil: Profil, arret: Optional[Callable[[], bool]] = None) -> None:
+    def __init__(self, profil: Profil, arret: Optional[Callable[[], bool]] = None,
+                 indexes: Optional[Dict[str, Tuple[List[int], List[int]]]] = None) -> None:
         self.profil = profil
         self._arret = arret
-        self._indexes = {}  # type: Dict[str, Tuple[List[int], List[int]]]   # chemin -> (lignes, octets) des points
+        # chemin -> (lignes, octets) des points de reprise
+        self._indexes = indexes if indexes is not None else {}  # type: Dict[str, Tuple[List[int], List[int]]]
         self._indexable = "\n".encode(profil.encoding) == b"\n"
 
     def entree(self, chemin: str, lineno: int) -> Tuple[List[str], bool]:
