@@ -7,16 +7,18 @@ français et code de sortie. La CLI imprime ces messages ; l'interface les montr
 import contextlib
 import datetime
 import errno
+import json
 import os
 import re
 import tempfile
 from dataclasses import dataclass
-from typing import Iterator, List, Optional, TextIO, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, TextIO, Tuple
 
 from analyseur_logs.anomalies import regles_multi
 from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil
 from analyseur_logs.moteur import microsecondes
 from analyseur_logs.parser import ArretStrict, ErreurLecture
+from analyseur_logs.recherche import DemandeRecherche
 from analyseur_logs.suites import ErreurProcessus, ErreurTri
 
 CODE_OK = 0
@@ -58,6 +60,78 @@ def bornes_periode(depuis: Optional[str], jusqua: Optional[str],
     if d is not None and j is not None and d >= j:
         raise erreur_option("--from", "doit être antérieure à --to", source)
     return d, j
+
+
+def demande_recherche(regex: Optional[str] = None, ignorer_casse: bool = False, dans: Optional[str] = None,
+                      match_json: Optional[str] = None, regles: Sequence[str] = (), champs: Sequence[str] = (),
+                      depuis: Optional[str] = None, jusqua: Optional[str] = None, limite: Optional[int] = None,
+                      compter: bool = False) -> DemandeRecherche:
+    """Critère de `search` à partir de valeurs brutes (ligne de commande ou formulaire) ;
+    `ErreurConfig` (source « recherche ») si incorrect. Les chemins d'erreur sont ceux de la CLI
+    (`--regex`, `--match`…) : `traduire_chemins` les remplace par d'autres noms."""
+    noeuds = []  # type: List[Dict[str, Any]]
+    if regex is not None:
+        noeud = {"regex": regex}   # type: Dict[str, Any]
+        if dans is not None:
+            noeud["field"] = dans
+        if ignorer_casse:
+            noeud["ignore_case"] = True
+        noeuds.append(noeud)
+    elif dans is not None or ignorer_casse:
+        raise erreur_option("--in" if dans is not None else "-i", "exige --regex")
+    if match_json is not None:
+        try:
+            noeud_json = json.loads(match_json)
+        except json.JSONDecodeError as erreur:
+            raise erreur_option("--match", "JSON mal formé (ligne %d, colonne %d)" % (erreur.lineno, erreur.colno))
+        if not isinstance(noeud_json, dict):
+            raise erreur_option("--match", "objet JSON attendu (nœud de matcher)")
+        noeuds.append(noeud_json)
+    d, j = bornes_periode(depuis, jusqua)
+    return DemandeRecherche(
+        match=noeuds[0] if len(noeuds) == 1 else {"all": noeuds} if noeuds else None,
+        regles=tuple(regles), champs=tuple(champs), depuis=d, jusqua=j,
+        # un résultat de plus que demandé par fichier : savoir s'il en restait (« limite atteinte »)
+        limite=limite + 1 if limite is not None else None, compter=compter)
+
+
+@dataclass(frozen=True)
+class NomsOptions:
+    """Comment appeler chaque option dans un message d'erreur (options de la CLI ou champs d'un formulaire)."""
+    regex: str
+    ignorer_casse: str
+    dans: str
+    match: str
+    regle: str
+    champs: str
+    stats: Callable[[str], str]   # clé de `stats` (`count_by`, `top`…) -> nom affiché
+
+
+NOMS_CLI = NomsOptions("--regex", "-i", "--in", "--match", "--rule", "--fields",
+                       lambda cle: "--" + cle.replace("_", "-"))
+_CLES_STATS = ("count_by", "summary", "by", "top", "max_keys", "max_buckets")
+
+
+def traduire_chemins(erreur: ErreurConfig, noms: NomsOptions, match_donne: bool, regex_donne: bool) -> ErreurConfig:
+    """Chemins de `valider_selection` (`match.regex`, `rules[0]`) -> noms des options de l'appelant.
+    `match_donne` et `regex_donne` disent quelles options ont été remplies (le critère est alors `{"all": [regex, match]}`)."""
+    def option(chemin: str) -> str:
+        for cle in _CLES_STATS:   # paramètres de `stats`
+            if chemin.startswith(cle):
+                return noms.stats(cle) + chemin[len(cle):]
+        if chemin.startswith("rules"):
+            return noms.regle + chemin[len("rules"):]
+        if chemin.startswith("fields"):
+            return noms.champs + chemin[len("fields"):]
+        if match_donne and regex_donne:   # critère = {"all": [regex, match]}
+            if chemin.startswith("match.all[1]"):
+                return noms.match + chemin[len("match.all[1]"):]
+            chemin = "match"   # all[0] : le nœud construit à partir de la regex
+        elif match_donne:
+            return noms.match + chemin[len("match"):]
+        return noms.dans if chemin.endswith(".field") else noms.ignorer_casse if chemin.endswith(".ignore_case") else noms.regex
+    return ErreurConfig(erreur.source, [ErreurValidation(option(e.chemin), e.message) for e in erreur.erreurs],
+                        erreur.tronque)
 
 
 def meme_fichier(a: str, b: str) -> bool:

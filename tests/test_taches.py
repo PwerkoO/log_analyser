@@ -8,8 +8,9 @@ from analyseur_logs.config import ErreurConfig, ErreurValidation, charger_profil
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.suites import ErreurProcessus, ErreurTri
 from analyseur_logs.taches import (CODE_ARRET_STRICT, CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERROMPU, CODE_LECTURE,
-                                   SOURCE_ANOMALIES, bornes_periode, classer_erreur, ecrire_atomique, erreur_option,
-                                   lire_date, meme_fichier, regles_anomalies)
+                                   NOMS_CLI, SOURCE_ANOMALIES, NomsOptions, bornes_periode, classer_erreur,
+                                   demande_recherche, ecrire_atomique, erreur_option, lire_date, meme_fichier,
+                                   regles_anomalies, traduire_chemins)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
@@ -115,6 +116,56 @@ class TestClassement(unittest.TestCase):
     def test_erreur_option(self) -> None:
         e = erreur_option("--in", "exige --regex")
         self.assertEqual((e.source, e.erreurs[0].chemin), ("recherche", "--in"))
+
+
+class TestDemandeRecherche(unittest.TestCase):
+    def test_vide(self) -> None:
+        d = demande_recherche()
+        self.assertEqual((d.match, d.regles, d.champs, d.limite, d.compter), (None, (), (), None, False))
+
+    def test_regex_champ_casse_et_limite(self) -> None:
+        d = demande_recherche("timeout", True, "message", None, ["r1"], ["host"], "2026-10-28", None, 10, True)
+        self.assertEqual(d.match, {"regex": "timeout", "field": "message", "ignore_case": True})
+        self.assertEqual((d.regles, d.champs, d.limite, d.compter), (("r1",), ("host",), 11, True))
+        self.assertIsNotNone(d.depuis)
+
+    def test_regex_et_match_combines_en_et(self) -> None:
+        d = demande_recherche("a", match_json='{"field": "code", "gte": 500}')
+        self.assertEqual(d.match, {"all": [{"regex": "a"}, {"field": "code", "gte": 500}]})
+
+    def test_erreurs(self) -> None:
+        for kwargs, chemin in (({"dans": "message"}, "--in"), ({"ignorer_casse": True}, "-i"),
+                               ({"match_json": "{"}, "--match"), ({"match_json": "[1]"}, "--match"),
+                               ({"depuis": "2026-10-28", "jusqua": "2026-10-01"}, "--from")):
+            with self.assertRaises(ErreurConfig) as c:
+                demande_recherche(**kwargs)   # type: ignore[arg-type]
+            self.assertEqual(c.exception.erreurs[0].chemin, chemin, kwargs)
+
+
+class TestTraduireChemins(unittest.TestCase):
+    FORMULAIRE = NomsOptions("Expression", "Sans casse", "Champ", "Condition JSON", "Règles", "Colonnes",
+                             lambda cle: "Stats." + cle)
+
+    def erreur(self, *chemins: str) -> ErreurConfig:
+        return ErreurConfig("recherche", [ErreurValidation(c, "m") for c in chemins])
+
+    def noms(self, erreur: ErreurConfig, noms: NomsOptions, match: bool, regex: bool) -> List[str]:
+        return [e.chemin for e in traduire_chemins(erreur, noms, match, regex).erreurs]
+
+    def test_cli(self) -> None:
+        e = self.erreur("match.regex", "match.field", "match.ignore_case", "rules[0]", "fields[1]", "max_keys", "count_by[0]")
+        self.assertEqual(self.noms(e, NOMS_CLI, False, True),
+                         ["--regex", "--in", "-i", "--rule[0]", "--fields[1]", "--max-keys", "--count-by[0]"])
+
+    def test_match_seul_et_combine(self) -> None:
+        self.assertEqual(self.noms(self.erreur("match.all[0].regex"), NOMS_CLI, True, False), ["--match.all[0].regex"])
+        e = self.erreur("match.all[1].gte", "match.all[0].regex")
+        self.assertEqual(self.noms(e, NOMS_CLI, True, True), ["--match.gte", "--regex"])
+
+    def test_noms_du_formulaire(self) -> None:
+        e = self.erreur("match.regex", "match.field", "rules[2]", "top")
+        self.assertEqual(self.noms(e, self.FORMULAIRE, False, True), ["Expression", "Champ", "Règles[2]", "Stats.top"])
+        self.assertEqual(self.noms(self.erreur("match.x"), self.FORMULAIRE, True, False), ["Condition JSON.x"])
 
 
 if __name__ == "__main__":

@@ -6,7 +6,6 @@ et anomalies en texte, CSV ou HTML autonome).
 """
 import argparse
 import contextlib
-import json
 import logging
 import os
 import re
@@ -19,7 +18,7 @@ from analyseur_logs import __version__
 from analyseur_logs.anomalies import Detecteur
 from analyseur_logs.aide import (AIDE_COMMANDES, DESCRIPTION_GENERALE, DESCRIPTIONS, EPILOGUE_GENERAL, PROG,
                                  ParseurFr, suggestion)
-from analyseur_logs.config import (VERSION_GRAMMAIRE, ErreurConfig, ErreurValidation,
+from analyseur_logs.config import (VERSION_GRAMMAIRE, ErreurConfig,
                                    charger_profil_texte, lire_profil, lire_texte_profil)
 from analyseur_logs.detection import INCOMPLET, Detection
 from analyseur_logs.moteur import FiltreMulti
@@ -39,10 +38,10 @@ from analyseur_logs.rendu_html import page_html
 from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import construire_synthese
 from analyseur_logs.signaux import ArretSignal, arret_sur_signal
-from analyseur_logs.taches import (CODE_CONFIG_INVALIDE, CODE_DETECTION, CODE_ECRITURE, CODE_INTERNE,
-                                   CODE_OK, SOURCE_ANOMALIES, SOURCE_RECHERCHE,
-                                   SOURCE_REPORT, SOURCE_STATS, bornes_periode, classer_erreur, ecrire_atomique,
-                                   erreur_option, lire_date, meme_fichier, regles_anomalies)
+from analyseur_logs.taches import (CODE_CONFIG_INVALIDE, CODE_DETECTION, CODE_ECRITURE, CODE_INTERNE, CODE_OK,
+                                   NOMS_CLI, SOURCE_ANOMALIES, SOURCE_RECHERCHE, SOURCE_REPORT, SOURCE_STATS,
+                                   bornes_periode, classer_erreur, demande_recherche, ecrire_atomique, erreur_option,
+                                   lire_date, meme_fichier, regles_anomalies, traduire_chemins)
 from analyseur_logs.windows import GARDER_EXTREMITES, GARDER_TOUT
 
 journal = _journal()
@@ -73,54 +72,18 @@ def _entier_min(minimum: int) -> Callable[[str], int]:
 
 def construire_demande(args: argparse.Namespace) -> DemandeRecherche:
     """Critère de `search` à partir des options ; `ErreurConfig` (source « recherche ») si incorrect."""
-    noeuds = []  # type: List[Dict[str, Any]]
-    if args.regex is not None:
-        noeud = {"regex": args.regex}   # type: Dict[str, Any]
-        if args.dans is not None:
-            noeud["field"] = args.dans
-        if args.ignorer_casse:
-            noeud["ignore_case"] = True
-        noeuds.append(noeud)
-    elif args.dans is not None or args.ignorer_casse:
-        raise erreur_option("--in" if args.dans is not None else "-i", "exige --regex")
-    if args.match is not None:
-        try:
-            noeud_json = json.loads(args.match)
-        except json.JSONDecodeError as erreur:
-            raise erreur_option("--match", "JSON mal formé (ligne %d, colonne %d)" % (erreur.lineno, erreur.colno))
-        if not isinstance(noeud_json, dict):
-            raise erreur_option("--match", "objet JSON attendu (nœud de matcher)")
-        noeuds.append(noeud_json)
-    depuis, jusqua = bornes_periode(args.depuis, args.jusqua)
-    fields, limit = getattr(args, "fields", None), getattr(args, "limit", None)   # absents de `stats`
-    champs = tuple([c.strip() for c in fields.split(",") if c.strip()]) if fields else ()
-    return DemandeRecherche(
-        match=noeuds[0] if len(noeuds) == 1 else {"all": noeuds} if noeuds else None,
-        regles=tuple(args.rule or ()), champs=champs, depuis=depuis, jusqua=jusqua,
-        # un résultat de plus que demandé par fichier : savoir s'il en restait (« limite atteinte »)
-        limite=limit + 1 if limit is not None else None,
-        compter=bool(getattr(args, "count", False)))   # absent de `stats`
+    fields = getattr(args, "fields", None)   # absent de `stats`
+    return demande_recherche(
+        args.regex, args.ignorer_casse, args.dans, args.match, args.rule or (),
+        [c.strip() for c in fields.split(",") if c.strip()] if fields else (),
+        args.depuis, args.jusqua, getattr(args, "limit", None), bool(getattr(args, "count", False)))
 
 
 def _traduire_chemins(erreur: ErreurConfig, args: argparse.Namespace) -> ErreurConfig:
     """Chemins de `valider_selection` (`match.regex`, `rules[0]`) -> options de la ligne de commande."""
-    def option(chemin: str) -> str:
-        for cle in ("count_by", "summary", "by", "top", "max_keys", "max_buckets"):   # paramètres de `stats`
-            if chemin.startswith(cle):
-                return "--" + cle.replace("_", "-") + chemin[len(cle):]
-        if chemin.startswith("rules"):
-            return "--rule" + chemin[len("rules"):]
-        if chemin.startswith("fields"):
-            return "--fields" + chemin[len("fields"):]
-        if args.match is not None and args.regex is not None:   # critère = {"all": [regex, match]}
-            if chemin.startswith("match.all[1]"):
-                return "--match" + chemin[len("match.all[1]"):]
-            chemin = "match"   # all[0] : le nœud construit à partir de --regex
-        elif args.match is not None:
-            return "--match" + chemin[len("match"):]
-        return "--in" if chemin.endswith(".field") else "-i" if chemin.endswith(".ignore_case") else "--regex"
-    return ErreurConfig(erreur.source, [ErreurValidation(option(e.chemin), e.message) for e in erreur.erreurs],
-                        erreur.tronque)
+    # `match` et `regex` n'existent pas dans `report` ni dans `anomalies`
+    return traduire_chemins(erreur, NOMS_CLI, getattr(args, "match", None) is not None,
+                            getattr(args, "regex", None) is not None)
 
 
 def _critere() -> argparse.ArgumentParser:
