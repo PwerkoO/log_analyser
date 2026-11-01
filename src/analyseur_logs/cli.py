@@ -35,7 +35,8 @@ from analyseur_logs.relecture import Relecteur
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
                                    ecrire_csv_detections, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
                                    ligne_detection, lignes_bilan, lignes_bilan_anomalies, lignes_bilan_stats,
-                                   lignes_entree_complete, lignes_rapport, lignes_stats, noms_fichiers_courts)
+                                   lignes_entree_complete, lignes_rapport, lignes_stats, noms_fichiers_courts,
+                                   _nettoyer)
 from analyseur_logs.journal import configurer_journal, fermer_journal, journal as _journal, secondes
 from analyseur_logs.provenance import construire_provenance, date_generation, ligne_commande
 from analyseur_logs.rendu_html import page_html
@@ -341,7 +342,7 @@ def commande_check(args: argparse.Namespace) -> int:
 def _check(args: argparse.Namespace) -> int:
     lu = lire_profil(args.profil)
     profil = charger_profil_texte(lu.texte, args.profil)
-    print("%s : profil valide (« %s », %d règle(s))" % (args.profil, profil.name, len(profil.rules)))
+    print("%s : profil valide (« %s », %d règle(s))" % (args.profil, _nettoyer(profil.name), len(profil.rules)))
     print("  empreinte SHA-256 : %s" % lu.sha256)   # comparable à `sha256sum` sur la machine qui a produit un rapport
     for avertissement in profil.avertissements:   # le profil reste valide : code 0
         print("%s: %s : avertissement : %s" % (args.profil, avertissement.chemin, avertissement.message))

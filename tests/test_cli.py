@@ -44,6 +44,17 @@ class TestMain(unittest.TestCase):
         self.assertIn("6 règle(s)", out)
         self.assertEqual(err, "")
 
+    def test_check_nettoie_le_nom_du_profil(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            chemin = os.path.join(d, "p.json")
+            with open(EXEMPLE, encoding="utf-8") as f:
+                texte = f.read().replace("exemple-fictif", "a\\u001b[31mb")
+            with open(chemin, "w", encoding="utf-8") as f:
+                f.write(texte)
+            code, out, _ = lancer(["check", chemin])
+        self.assertEqual(code, CODE_OK)
+        self.assertNotIn("\x1b", out)
+
     def test_check_affiche_l_empreinte_du_fichier(self) -> None:
         import hashlib
         with open(EXEMPLE, "rb") as f:

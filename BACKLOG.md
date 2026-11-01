@@ -64,7 +64,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 
 ### 7. Mineurs au fil de l'eau
 - [x] 🟢 M6 (S) — fait : CSV de `search` : noms de fichiers non protégés (`report.py:180`), appliquer `_texte_csv`.
-- [ ] 🟢 M7 (S) — `check` affiche `profil.name` sans `_nettoyer` (`cli.py:303`).
+- [x] 🟢 M7 (S) — fait : `check` affiche `profil.name` sans `_nettoyer` (`cli.py:303`).
 - [ ] 🟢 M8 (S) — `report -o` peut écraser un log d'entrée (`cli.py:487`) : refuser si `samefile`.
 - [ ] 🟢 M9 (S) — `errors="replace"` cache un mauvais encodage (`parser.py:136`) : compter les `U+FFFD`, afficher dans le bilan.
 - [ ] 🟢 M10 (M) — `--full` en UTF-16 relit depuis le début (`relecture.py:31, 74`) ; l'index n'est pas annulable.
