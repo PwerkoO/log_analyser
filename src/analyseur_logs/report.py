@@ -178,7 +178,7 @@ def ecrire_csv(trouvailles: Sequence[Trouvaille], sortie: TextIO, fichiers_court
         ecrivain.writerow(["date", "fichier", "ligne"] + list(champs) + (["entree"] if entree is not None else []))
     n = 0
     for t in trouvailles:
-        ecrivain.writerow([formater_date(t.horodatage, avec_ms), fichiers_courts[t.fichier], t.lineno]
+        ecrivain.writerow([formater_date(t.horodatage, avec_ms), _texte_csv(fichiers_courts[t.fichier]), t.lineno]
                           + [_cellule(type_, v, avec_ms) for type_, v in zip(types, t.valeurs)]
                           + ([_texte_csv(entree(t))] if entree is not None else []))
         n += 1

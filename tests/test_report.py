@@ -155,6 +155,11 @@ class TestCsv(unittest.TestCase):
         texte = self.ecrire([trouvaille(['a,b "c"\rd'])], ("_line",), ("str",))
         self.assertIn('"a,b ""c""\rd"', texte)
 
+    def test_nom_de_fichier_protege(self) -> None:
+        sortie = io.StringIO()
+        ecrire_csv(iter([trouvaille(["x"])]), sortie, ["=evil.log"], ("_line",), ("str",))
+        self.assertIn("'=evil.log", sortie.getvalue().splitlines()[1])
+
     def test_protection_des_formules(self) -> None:
         texte = self.ecrire([trouvaille(["=CMD()"]), trouvaille(["-1x"]), trouvaille(["ok"])], ("_line",), ("str",))
         self.assertEqual([l.split(",")[-1] for l in texte.splitlines()[1:]], ["'=CMD()", "'-1x", "ok"])

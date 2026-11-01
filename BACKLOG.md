@@ -63,7 +63,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [x] 🟡 M19 (M) — fait sauf la regex pathologique (`test_synthese.py`, propriété du tri à graine fixe contre `sorted`, signaux, ligne géante) : tests manquants : `test_synthese.py`, propriété du tri (permutations à graine fixe contre `sorted`), signaux, ligne géante, regex pathologique.
 
 ### 7. Mineurs au fil de l'eau
-- [ ] 🟢 M6 (S) — CSV de `search` : noms de fichiers non protégés (`report.py:180`), appliquer `_texte_csv`.
+- [x] 🟢 M6 (S) — fait : CSV de `search` : noms de fichiers non protégés (`report.py:180`), appliquer `_texte_csv`.
 - [ ] 🟢 M7 (S) — `check` affiche `profil.name` sans `_nettoyer` (`cli.py:303`).
 - [ ] 🟢 M8 (S) — `report -o` peut écraser un log d'entrée (`cli.py:487`) : refuser si `samefile`.
 - [ ] 🟢 M9 (S) — `errors="replace"` cache un mauvais encodage (`parser.py:136`) : compter les `U+FFFD`, afficher dans le bilan.
