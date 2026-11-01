@@ -62,6 +62,9 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [x] 🟢 M5 (S) — fait (`Analyse.annulee/notifier/texte_profil`, `ParseurFr.options/trier_groupes`) : attributs privés d'`Analyse` (`_progression`, `_arret`, `_lire_sequentiel`) et d'argparse (`_action_groups`, `_option_string_actions`) : méthodes publiques, encapsuler dans `ParseurFr`.
 - [x] 🟡 M19 (M) — fait sauf la regex pathologique (`test_synthese.py`, propriété du tri à graine fixe contre `sorted`, signaux, ligne géante) : tests manquants : `test_synthese.py`, propriété du tri (permutations à graine fixe contre `sorted`), signaux, ligne géante, regex pathologique.
 
+### Tests instables (à surveiller)
+- [ ] 🟡 Échecs ponctuels de la suite, jamais reproduits à la demande (la suite repasse au relancement). Cas relevés : `tests/test_signaux.py::TestSousProcessus::test_sigterm_parallele_arrete_aussi_les_fils` (1 fois, sous charge : trace `EOFError: Ran out of input` d'un fils `spawn` qui reçoit SIGTERM avant d'avoir lu ses données) ; un test non identifié qui a fait échouer le hook `pre-commit` au commit de l'étape 6 (2026-11-01), alors que cinq passages complets ont suivi sans échec. Candidats : tests qui lancent des processus ou des threads (`test_signaux`, `test_parallele`, `test_gui`, `test_controleur`). Piste : en cas d'échec du hook, relancer avec la sortie gardée (`python3 scripts/check.py > sortie.txt 2>&1`) pour nommer le test, puis le fiabiliser (attente sur un événement plutôt que sur un délai, fils tolérants à un signal précoce).
+
 ### 7. Mineurs au fil de l'eau
 - [x] 🟢 M6 (S) — fait : CSV de `search` : noms de fichiers non protégés (`report.py:180`), appliquer `_texte_csv`.
 - [x] 🟢 M7 (S) — fait : `check` affiche `profil.name` sans `_nettoyer` (`cli.py:303`).
