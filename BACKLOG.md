@@ -80,6 +80,15 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [x] 🟡 Technologie décidée : `tkinter` (stdlib, import différé, message clair s'il manque). Cible : VM Linux via MobaXterm (affichage X11).
 - [ ] 🟡 Vérifier sur une VM cible : `python3 -c "import tkinter; tkinter._test()"` (paquet `python3-tk` autorisé ? `DISPLAY` fourni par MobaXterm ?).
 - [ ] 🟡 Prévoir dès le cœur : une analyse annulable avec progression (octets lus, entrées), pour que CLI et interface partagent le même code.
+- [ ] 🟡 **Conception `gui` validée (architecte, choix de l'utilisateur)** : sous-commande `analyseur-logs gui [profil] [fichiers…]` qui pré-remplit le formulaire ; résultats dans un **cahier sur disque** (`pagination.py`, index borné, saut à une date, dossier local jamais le partage) ; **Recherche d'abord** (avec export CSV), puis Anomalies, puis Statistiques et Rapport ; formulaire commun (profil, fichiers, période) ; rapport HTML **exporté sans ouverture de navigateur**. Modules : `taches.py` (préparation extraite de `cli.py`, `classer_erreur`, `ecrire_atomique`, `commande_equivalente`), `pagination.py`, `controleur.py` (thread de travail non démon, `Event` d'annulation, file de messages, progression en « dernière valeur », `pour_tk` pour les caractères hors du plan de base), `gui.py` (tkinter seul). Signaux : variante `drapeau_sur_signal` qui pose un `Event` (une exception serait avalée par Tk). À régler avec : M10 (index de `Relecteur` annulable), M2 (`_traduire_chemins`), `tests/test_construire_pyz.py` (autoriser `tkinter` dans `gui.py` seulement).
+  - [ ] Étape 1 : extraire `taches.py` de `cli.py`, sans changement de comportement.
+  - [ ] Étape 2 : `signaux.drapeau_sur_signal` et `arret` dans l'index de `Relecteur`.
+  - [ ] Étape 3 : `pagination.py` et ses tests.
+  - [ ] Étape 4 : `controleur.py` et ses tests.
+  - [ ] Étape 5 : squelette de `gui.py` (sous-commande, messages tkinter absent / sans affichage, formulaire commun, Vérifier, progression, Annuler, fermeture propre).
+  - [ ] Étape 6 : onglet Recherche (pagination, détail, export CSV, Compter).
+  - [ ] Étape 7 : onglet Anomalies. Étape 8 : Statistiques et Rapport.
+  - [ ] Étape 9 : qualification sur la VM (`tkinter._test()`, MobaXterm, latence) et documentation.
 - [ ] 🟡 `gui` : choix du profil et des fichiers, recherche par regex à affichage condensé, anomalies, séquences, export CSV / HTML ; analyse dans un thread, résultats paginés (jamais 11 Go dans un tableau).
 
 ## Sorties
