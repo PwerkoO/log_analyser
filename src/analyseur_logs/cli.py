@@ -41,7 +41,7 @@ from analyseur_logs.signaux import ArretSignal, arret_sur_signal
 from analyseur_logs.taches import (CODE_CONFIG_INVALIDE, CODE_DETECTION, CODE_ECRITURE, CODE_INTERNE, CODE_OK,
                                    NOMS_CLI, SOURCE_ANOMALIES, SOURCE_RECHERCHE, SOURCE_REPORT, SOURCE_STATS,
                                    bornes_periode, classer_erreur, demande_recherche, ecrire_atomique, erreur_option,
-                                   lire_date, meme_fichier, regles_anomalies, traduire_chemins)
+                                   lire_date, meme_fichier, regles_anomalies, traduire_chemins, verifier_profil)
 from analyseur_logs.windows import GARDER_EXTREMITES, GARDER_TOUT
 
 journal = _journal()
@@ -261,7 +261,14 @@ def construire_parseur() -> argparse.ArgumentParser:
                    help="détections listées par règle ; le total reste exact (défaut 1000)")
     _options_stats(report)
     report.set_defaults(fonction=commande_report)
-    for sous_parseur in (check, search, stats, anomalies, report):
+    gui = _sous_commande(sous, "gui", [])
+    gui.add_argument("profil", nargs="?", help="profil JSON à pré-remplir dans la fenêtre (facultatif)")
+    gui.add_argument("fichiers", nargs="*", metavar="fichier", help="fichiers ou dossiers de log à pré-remplir (facultatif)")
+    g_gui = gui.add_argument_group("affichage")
+    _option_debug(g_gui)
+    _option_log(g_gui)
+    gui.set_defaults(fonction=commande_gui)
+    for sous_parseur in (check, search, stats, anomalies, report, gui):
         _ordonner_groupes(sous_parseur)
     return parseur
 
@@ -271,12 +278,8 @@ def commande_check(args: argparse.Namespace) -> int:
 
 
 def _check(args: argparse.Namespace) -> int:
-    lu = lire_profil(args.profil)
-    profil = charger_profil_texte(lu.texte, args.profil)
-    print("%s : profil valide (« %s », %d règle(s))" % (args.profil, _nettoyer(profil.name), len(profil.rules)))
-    print("  empreinte SHA-256 : %s" % lu.sha256)   # comparable à `sha256sum` sur la machine qui a produit un rapport
-    for avertissement in profil.avertissements:   # le profil reste valide : code 0
-        print("%s: %s : avertissement : %s" % (args.profil, avertissement.chemin, avertissement.message))
+    for ligne in verifier_profil(args.profil).lignes():   # un profil avec avertissements reste valide : code 0
+        print(ligne)
     return CODE_OK
 
 
@@ -450,6 +453,11 @@ def _flux_sortie(chemin: Optional[str]) -> Iterator[TextIO]:
         return
     with ecrire_atomique(chemin) as f:
         yield f
+
+
+def commande_gui(args: argparse.Namespace) -> int:
+    from analyseur_logs import gui   # import différé : tkinter n'est chargé que si la fenêtre est demandée
+    return gui.lancer(args.profil, args.fichiers)
 
 
 def commande_report(args: argparse.Namespace) -> int:

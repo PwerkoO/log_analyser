@@ -52,6 +52,7 @@ AIDE_COMMANDES = {
     "stats": "compte les valeurs d'un champ, résume des durées ou des nombres, série par heure",
     "anomalies": "repère les rafales d'erreurs et les requêtes sans réponse (règles du profil)",
     "report": "rapport complet (bilan, statistiques, anomalies) en texte, CSV ou page HTML",
+    "gui": "ouvre l'interface graphique (fenêtre tkinter) ; nécessite un affichage X11",
 }
 
 # ------------------------------------------------------------------------ check
@@ -286,10 +287,25 @@ class ParseurFr(argparse.ArgumentParser):
         self.exit(2, texte + "Aide : %s -h\n" % self.prog)
 
 
+DESCRIPTION_GUI = """\
+Ouvre la fenêtre de l'outil : choix du profil et des fichiers, vérification du profil, analyse en arrière-plan
+avec progression et bouton Annuler. Le profil et les fichiers donnés ici pré-remplissent le formulaire.
+Il faut un affichage graphique : sous MobaXterm, activez le X11-forwarding (la variable DISPLAY doit être remplie)
+et le module tkinter de Python (paquet système python3-tk). Sans cela, la ligne de commande reste utilisable."""
+
+EPILOGUE_GUI = """\
+Exemples
+  analyseur-logs gui
+  analyseur-logs gui profiles/exemple.json /mnt/partage/logs/
+
+Code de sortie : 0 à la fermeture normale, 2 si tkinter ou l'affichage manque, 129 et 143 si un signal ferme
+la fenêtre (le nettoyage est fait)."""
+
 DESCRIPTIONS = {
     "check": (DESCRIPTION_CHECK, EPILOGUE_CHECK),
     "search": (DESCRIPTION_SEARCH, EPILOGUE_SEARCH),
     "stats": (DESCRIPTION_STATS, EPILOGUE_STATS),
     "anomalies": (DESCRIPTION_ANOMALIES, EPILOGUE_ANOMALIES),
     "report": (DESCRIPTION_REPORT, EPILOGUE_REPORT),
+    "gui": (DESCRIPTION_GUI, EPILOGUE_GUI),
 }  # type: Dict[str, Any]

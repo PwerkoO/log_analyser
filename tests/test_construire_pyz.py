@@ -96,7 +96,21 @@ class TestModules(unittest.TestCase):
 
     def test_modules_interdits_absents(self) -> None:
         modules = set(construire_pyz.modules_stdlib())
-        self.assertEqual(modules & {"socket", "urllib", "http", "ssl", "sqlite3", "curses", "readline", "tkinter"}, set())
+        self.assertEqual(modules & {"socket", "urllib", "http", "ssl", "sqlite3", "curses", "readline"}, set())
+
+    def test_tkinter_seulement_dans_gui_et_a_la_demande(self) -> None:
+        """tkinter (dépend du paquet système python3-tk) n'est importé que par gui.py, dans une fonction."""
+        import ast
+        for nom, contenu in construire_pyz.sources():
+            arbre = ast.parse(contenu.decode("utf-8"), filename=nom)
+            en_tete = {a.name.split(".")[0] for n in arbre.body if isinstance(n, ast.Import) for a in n.names}
+            en_tete |= {(n.module or "").split(".")[0] for n in arbre.body if isinstance(n, ast.ImportFrom)}
+            self.assertNotIn("tkinter", en_tete, "%s importe tkinter en tête de module" % nom)
+            utilise = any((isinstance(n, ast.Import) and any(a.name.split(".")[0] == "tkinter" for a in n.names))
+                          or (isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] == "tkinter")
+                          for n in ast.walk(arbre))
+            if utilise:
+                self.assertEqual(nom.split("/")[-1], "gui.py", "tkinter importé hors de gui.py : %s" % nom)
 
     def test_main_construit_et_verifie(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

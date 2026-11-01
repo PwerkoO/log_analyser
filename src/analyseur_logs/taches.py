@@ -15,10 +15,11 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, TextIO, Tuple
 
 from analyseur_logs.anomalies import regles_multi
-from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil
+from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, charger_profil_texte, lire_profil
 from analyseur_logs.moteur import microsecondes
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche
+from analyseur_logs.report import _nettoyer
 from analyseur_logs.suites import ErreurProcessus, ErreurTri
 
 CODE_OK = 0
@@ -132,6 +133,30 @@ def traduire_chemins(erreur: ErreurConfig, noms: NomsOptions, match_donne: bool,
         return noms.dans if chemin.endswith(".field") else noms.ignorer_casse if chemin.endswith(".ignore_case") else noms.regex
     return ErreurConfig(erreur.source, [ErreurValidation(option(e.chemin), e.message) for e in erreur.erreurs],
                         erreur.tronque)
+
+
+@dataclass(frozen=True)
+class ResultatVerification:
+    """Un profil valide : de quoi écrire le message de `check` (ligne de commande ou fenêtre)."""
+    chemin: str
+    nom: str
+    regles: int
+    sha256: str
+    avertissements: Tuple[str, ...]
+
+    def lignes(self) -> List[str]:
+        # l'empreinte est comparable à `sha256sum` sur la machine qui a produit un rapport
+        return (["%s : profil valide (« %s », %d règle(s))" % (self.chemin, self.nom, self.regles),
+                 "  empreinte SHA-256 : %s" % self.sha256] + list(self.avertissements))
+
+
+def verifier_profil(chemin: str) -> ResultatVerification:
+    """Lit et valide un profil ; `ErreurConfig` (avec les chemins JSON) s'il est invalide ou illisible."""
+    lu = lire_profil(chemin)
+    profil = charger_profil_texte(lu.texte, chemin)
+    return ResultatVerification(
+        chemin, _nettoyer(profil.name), len(profil.rules), lu.sha256,
+        tuple("%s: %s : avertissement : %s" % (chemin, a.chemin, a.message) for a in profil.avertissements))
 
 
 def meme_fichier(a: str, b: str) -> bool:

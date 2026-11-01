@@ -9,7 +9,7 @@ from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.suites import ErreurProcessus, ErreurTri
 from analyseur_logs.taches import (CODE_ARRET_STRICT, CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERROMPU, CODE_LECTURE,
                                    NOMS_CLI, SOURCE_ANOMALIES, NomsOptions, bornes_periode, classer_erreur,
-                                   demande_recherche, ecrire_atomique, erreur_option, lire_date, meme_fichier,
+                                   demande_recherche, ecrire_atomique, verifier_profil, erreur_option, lire_date, meme_fichier,
                                    regles_anomalies, traduire_chemins)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,6 +38,21 @@ class TestDates(unittest.TestCase):
             with self.assertRaises(ErreurConfig) as c:
                 bornes_periode(a, b, SOURCE_ANOMALIES)
             self.assertEqual(c.exception.source, SOURCE_ANOMALIES)
+
+
+class TestVerifierProfil(unittest.TestCase):
+    def test_profil_valide(self) -> None:
+        r = verifier_profil(EXEMPLE)
+        self.assertEqual((r.nom, r.regles), ("exemple-fictif", 6))
+        lignes = r.lignes()
+        self.assertEqual(lignes[0], "%s : profil valide (« exemple-fictif », 6 règle(s))" % EXEMPLE)
+        self.assertRegex(lignes[1], r"^  empreinte SHA-256 : [0-9a-f]{64}$")
+
+    def test_profil_invalide_ou_introuvable(self) -> None:
+        for chemin in (os.path.join(RACINE, "tests", "fixtures", "profils", "version_2.json"),
+                       os.path.join(RACINE, "tests", "fixtures", "absent.json")):
+            with self.assertRaises(ErreurConfig):
+                verifier_profil(chemin)
 
 
 class TestMemeFichier(unittest.TestCase):

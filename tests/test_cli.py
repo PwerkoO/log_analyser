@@ -414,7 +414,7 @@ class TestJournalCli(unittest.TestCase):
         self.assertIn("WARNING dossier en mémoire", self.lire())
 
     def test_erreur_interne_journalisee_avec_trace_en_debug(self) -> None:
-        with mock.patch("analyseur_logs.cli.charger_profil_texte", side_effect=ValueError("boum")):
+        with mock.patch("analyseur_logs.taches.charger_profil_texte", side_effect=ValueError("boum")):
             code, _, err = lancer(["check", EXEMPLE, "--log", self.log, "--debug"])
         self.assertEqual(code, CODE_INTERNE)
         texte = self.lire()
@@ -458,7 +458,7 @@ class TestJournalCli(unittest.TestCase):
         self.assertFalse(os.path.exists(cible))   # ni le journal ni le rapport n'ont été créés
 
     def test_debug_sans_log_une_seule_trace_et_pas_de_doublon_d_erreur(self) -> None:
-        with mock.patch("analyseur_logs.cli.charger_profil_texte", side_effect=ValueError("boum")):
+        with mock.patch("analyseur_logs.taches.charger_profil_texte", side_effect=ValueError("boum")):
             _, _, err = lancer(["check", EXEMPLE, "--debug"])
         self.assertEqual(err.count("Traceback"), 1)
         self.assertEqual(err.count("erreur interne inattendue"), 1)
@@ -532,7 +532,7 @@ class TestErreurInterne(unittest.TestCase):
     """Filet de `main` : une erreur inattendue donne un message court et le code 70, jamais une trace."""
 
     def test_message_court_sans_trace(self) -> None:
-        with mock.patch("analyseur_logs.cli.charger_profil_texte", side_effect=ValueError("boum")):
+        with mock.patch("analyseur_logs.taches.charger_profil_texte", side_effect=ValueError("boum")):
             code, out, err = lancer(["check", EXEMPLE])
         self.assertEqual(code, CODE_INTERNE)
         self.assertEqual(out, "")
@@ -541,14 +541,14 @@ class TestErreurInterne(unittest.TestCase):
         self.assertNotIn("Traceback", err)
 
     def test_debug_affiche_la_trace(self) -> None:
-        with mock.patch("analyseur_logs.cli.charger_profil_texte", side_effect=RuntimeError("boum")):
+        with mock.patch("analyseur_logs.taches.charger_profil_texte", side_effect=RuntimeError("boum")):
             code, _, err = lancer(["check", EXEMPLE, "--debug"])
         self.assertEqual(code, CODE_INTERNE)
         self.assertIn("Traceback", err)
         self.assertIn("RuntimeError: boum", err)
 
     def test_memoire_message_dedie(self) -> None:
-        with mock.patch("analyseur_logs.cli.charger_profil_texte", side_effect=MemoryError()):
+        with mock.patch("analyseur_logs.taches.charger_profil_texte", side_effect=MemoryError()):
             code, _, err = lancer(["check", EXEMPLE])
         self.assertEqual(code, CODE_INTERNE)
         self.assertIn("mémoire insuffisante", err)
