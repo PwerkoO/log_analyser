@@ -145,7 +145,7 @@ def predicat_de_selection(selection: Selection) -> Optional[Callable[[Entree], b
         parties.append(compiler(selection.match))
     if selection.regles:
         regles = tuple(compiler(r.match) for r in selection.regles)
-        parties.append(regles[0] if len(regles) == 1 else (lambda e: any([p(e) for p in regles])))
+        parties.append(regles[0] if len(regles) == 1 else (lambda e: any(p(e) for p in regles)))
     if not parties:
         return None
     if len(parties) == 1:

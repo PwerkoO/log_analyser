@@ -70,7 +70,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [ ] 🟢 M10 (M) — `--full` en UTF-16 relit depuis le début (`relecture.py:31, 74`) ; l'index n'est pas annulable.
 - [ ] 🟢 M11 (S) — Dates naïves : faux désordre au changement d'heure, année 1900 sans `%Y` (`moteur.py:55`, `valeurs.py:65`) ; avertir au `check`, voir « Fuseaux horaires ».
 - [ ] 🟢 M13 (S) — `marshal.load` sur données forgées (`suites.py:13, 147`) : documenter `--tmp-dir` local ou vérifier propriétaire et droits.
-- [ ] 🟢 M14 (S) — `any([...])` sans court-circuit (`recherche.py:147`).
+- [x] 🟢 M14 (S) — fait : `any([...])` sans court-circuit (`recherche.py:147`).
 - [ ] 🟢 M15 (S) — L'aide promet des jokers mais le shell les développe (`cli.py:168`) : `glob.glob` si l'argument contient `*?[` et n'existe pas.
 - [ ] 🟢 M17 (L) — Un gros fichier unique reste séquentiel : documenter, découper plus tard par plages d'octets.
 - [ ] 🟢 M18 (S) — HTML : jusqu'à 100 000 `<rect>` pour la série (`rendu_html.py:107`) : plafonner et agréger.
