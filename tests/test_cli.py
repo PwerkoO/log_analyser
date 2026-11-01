@@ -55,6 +55,18 @@ class TestMain(unittest.TestCase):
         self.assertEqual(code, CODE_OK)
         self.assertNotIn("\x1b", out)
 
+    def test_report_refuse_d_ecraser_un_log_d_entree(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            copie = os.path.join(d, "a.log")
+            shutil.copy(RAFALE, copie)
+            with open(copie, "rb") as f:
+                avant = f.read()
+            code, _, err = lancer(["report", EXEMPLE, copie, "-o", copie, "--quiet"])
+            self.assertNotEqual(code, CODE_OK)
+            self.assertIn("--output", err)
+            with open(copie, "rb") as f:
+                self.assertEqual(f.read(), avant)
+
     def test_check_affiche_l_empreinte_du_fichier(self) -> None:
         import hashlib
         with open(EXEMPLE, "rb") as f:

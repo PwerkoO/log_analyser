@@ -586,9 +586,15 @@ def _report(args: argparse.Namespace) -> int:
         raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_REPORT)
     filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in regles), depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
+    fichiers = _fichiers(args)
+    if args.output is not None:
+        for chemin in fichiers:
+            if _meme_fichier(chemin, args.output):
+                raise _erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin,
+                                     SOURCE_REPORT)
     _sortie_tolerante()
     try:
-        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
+        analyse = Analyse(fichiers, texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
                           filtre=filtre, stats=DemandeStats(DemandeRecherche(depuis=depuis, jusqua=jusqua),
                                                             _parametres_stats(args)))
     except ErreurConfig as erreur:
