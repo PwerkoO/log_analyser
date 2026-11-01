@@ -16,17 +16,27 @@ ses lignes de suite, jusqu'au début de l'entrée suivante ou `max_entry_lines` 
 import bisect
 import io
 import os
-from typing import Dict, List, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from analyseur_logs.config import Profil
 from analyseur_logs.parser import ErreurLecture, ligne_bornee
 
 TAILLE_BLOC = 1024 * 1024      # un point de reprise par mégaoctet lu
+LIGNES_ENTRE_ARRETS = 4096     # relecture sans index (UTF-16) : l'arrêt est consulté toutes les 4096 lignes
+
+
+class RelectureAnnulee(Exception):
+    """L'arrêt demandé (`arret()` vrai) est arrivé pendant la construction de l'index ou la relecture."""
 
 
 class Relecteur:
-    def __init__(self, profil: Profil) -> None:
+    """`arret` (facultatif) : fonction sans argument qui rend vrai quand l'utilisateur annule ; l'index d'un
+    fichier de plusieurs Go (ou la relecture depuis le début en UTF-16) lève alors `RelectureAnnulee`.
+    Un index interrompu n'est pas gardé."""
+
+    def __init__(self, profil: Profil, arret: Optional[Callable[[], bool]] = None) -> None:
         self.profil = profil
+        self._arret = arret
         self._indexes = {}  # type: Dict[str, Tuple[List[int], List[int]]]   # chemin -> (lignes, octets) des points
         self._indexable = "\n".encode(profil.encoding) == b"\n"
 
@@ -49,7 +59,11 @@ class Relecteur:
         lignes = []  # type: List[str]
         courante = taille = 0
         tronquee = False   # mêmes coupes que le parser, pour que --full montre l'entrée de la recherche
+        lues = 0
         while True:
+            lues += 1
+            if self._arret is not None and lues % LIGNES_ENTRE_ARRETS == 0 and self._arret():
+                raise RelectureAnnulee()
             lue = ligne_bornee(texte, max_ligne)
             if lue is None:
                 break
@@ -82,18 +96,20 @@ class Relecteur:
             return 1, 0
         index = self._indexes.get(chemin)
         if index is None:
-            index = self._indexes[chemin] = self._construire_index(chemin)
+            index = self._indexes[chemin] = self._construire_index(chemin, self._arret)
         lignes, octets = index
         k = bisect.bisect_right(lignes, lineno) - 1
         return lignes[k], octets[k]
 
     @staticmethod
-    def _construire_index(chemin: str) -> Tuple[List[int], List[int]]:
+    def _construire_index(chemin: str, arret: Optional[Callable[[], bool]] = None) -> Tuple[List[int], List[int]]:
         lignes, octets = [1], [0]
         lu = compte = 0   # octets déjà lus ; sauts de ligne déjà vus
         try:
             with open(chemin, "rb") as f:
                 while True:
+                    if arret is not None and arret():
+                        raise RelectureAnnulee()
                     bloc = f.read(TAILLE_BLOC)
                     if not bloc:
                         break

@@ -8,7 +8,7 @@ from unittest import mock
 from analyseur_logs import relecture
 from analyseur_logs.config import valider_profil
 from analyseur_logs.parser import ErreurLecture, Statistiques, lire_entrees
-from analyseur_logs.relecture import Relecteur
+from analyseur_logs.relecture import RelectureAnnulee, Relecteur
 
 DEBUT = r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<message>.*)$"
 
@@ -80,6 +80,28 @@ class TestEntree(Base):
         r = Relecteur(profil(encoding="utf-16-le"))
         self.assertFalse(r._indexable)
         self.assertEqual(r.entree(chemin, 2)[0], [entete(2), "\tsuite"])
+
+
+class TestAnnulation(Base):
+    def test_index_interrompu_leve_et_n_est_pas_garde(self) -> None:
+        chemin = self.ecrire(("\n".join(entete(i) for i in range(50)) + "\n").encode())
+        annule = [True]
+        r = Relecteur(profil(), arret=lambda: annule[0])
+        with self.assertRaises(RelectureAnnulee):
+            r.entree(chemin, 5)
+        annule[0] = False   # le même relecteur sert ensuite : l'index n'a pas été gardé à moitié
+        self.assertEqual(r.entree(chemin, 5)[0], [entete(4)])
+
+    def test_sans_arret_rien_ne_change(self) -> None:
+        chemin = self.ecrire((entete(1) + "\n").encode())
+        self.assertEqual(Relecteur(profil(), arret=lambda: False).entree(chemin, 1), ([entete(1)], False))
+
+    def test_utf16_relecture_interrompue(self) -> None:
+        lignes = [entete(i) for i in range(relecture.LIGNES_ENTRE_ARRETS * 2)]
+        chemin = self.ecrire(("\n".join(lignes) + "\n").encode("utf-16-le"))
+        r = Relecteur(profil(encoding="utf-16-le"), arret=lambda: True)
+        with self.assertRaises(RelectureAnnulee):
+            r.entree(chemin, relecture.LIGNES_ENTRE_ARRETS + 5)
 
 
 class TestMemesCoupesQueLeParser(Base):

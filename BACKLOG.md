@@ -67,7 +67,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [x] 🟢 M7 (S) — fait : `check` affiche `profil.name` sans `_nettoyer` (`cli.py:303`).
 - [x] 🟢 M8 (S) — fait : `report -o` peut écraser un log d'entrée (`cli.py:487`) : refuser si `samefile`.
 - [ ] 🟢 M9 (S) — `errors="replace"` cache un mauvais encodage (`parser.py:136`) : compter les `U+FFFD`, afficher dans le bilan.
-- [ ] 🟢 M10 (M) — `--full` en UTF-16 relit depuis le début (`relecture.py:31, 74`) ; l'index n'est pas annulable.
+- [x] 🟢 M10 (M) — fait (`Relecteur(arret=)`, `RelectureAnnulee`) : `--full` en UTF-16 relit depuis le début (`relecture.py:31, 74`) ; l'index n'est pas annulable.
 - [ ] 🟢 M11 (S) — Dates naïves : faux désordre au changement d'heure, année 1900 sans `%Y` (`moteur.py:55`, `valeurs.py:65`) ; avertir au `check`, voir « Fuseaux horaires ».
 - [ ] 🟢 M13 (S) — `marshal.load` sur données forgées (`suites.py:13, 147`) : documenter `--tmp-dir` local ou vérifier propriétaire et droits.
 - [x] 🟢 M14 (S) — fait : `any([...])` sans court-circuit (`recherche.py:147`).
@@ -81,8 +81,8 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [ ] 🟡 Vérifier sur une VM cible : `python3 -c "import tkinter; tkinter._test()"` (paquet `python3-tk` autorisé ? `DISPLAY` fourni par MobaXterm ?).
 - [ ] 🟡 Prévoir dès le cœur : une analyse annulable avec progression (octets lus, entrées), pour que CLI et interface partagent le même code.
 - [ ] 🟡 **Conception `gui` validée (architecte, choix de l'utilisateur)** : sous-commande `analyseur-logs gui [profil] [fichiers…]` qui pré-remplit le formulaire ; résultats dans un **cahier sur disque** (`pagination.py`, index borné, saut à une date, dossier local jamais le partage) ; **Recherche d'abord** (avec export CSV), puis Anomalies, puis Statistiques et Rapport ; formulaire commun (profil, fichiers, période) ; rapport HTML **exporté sans ouverture de navigateur**. Modules : `taches.py` (préparation extraite de `cli.py`, `classer_erreur`, `ecrire_atomique`, `commande_equivalente`), `pagination.py`, `controleur.py` (thread de travail non démon, `Event` d'annulation, file de messages, progression en « dernière valeur », `pour_tk` pour les caractères hors du plan de base), `gui.py` (tkinter seul). Signaux : variante `drapeau_sur_signal` qui pose un `Event` (une exception serait avalée par Tk). À régler avec : M10 (index de `Relecteur` annulable), M2 (`_traduire_chemins`), `tests/test_construire_pyz.py` (autoriser `tkinter` dans `gui.py` seulement).
-  - [ ] Étape 1 : extraire `taches.py` de `cli.py`, sans changement de comportement.
-  - [ ] Étape 2 : `signaux.drapeau_sur_signal` et `arret` dans l'index de `Relecteur`.
+  - [x] Étape 1 : `taches.py` extrait de `cli.py` (codes, bornes de période, écriture atomique, classement des erreurs, `demande_recherche`, `traduire_chemins`). Reste, au besoin de l'étape 4 : les ouvreurs par commande et `commande_equivalente`.
+  - [x] Étape 2 : `signaux.drapeau_sur_signal` et `arret` dans l'index de `Relecteur`.
   - [ ] Étape 3 : `pagination.py` et ses tests.
   - [ ] Étape 4 : `controleur.py` et ses tests.
   - [ ] Étape 5 : squelette de `gui.py` (sous-commande, messages tkinter absent / sans affichage, formulaire commun, Vérifier, progression, Annuler, fermeture propre).

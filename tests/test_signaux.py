@@ -10,7 +10,7 @@ import unittest
 from typing import List, Optional
 from unittest import mock
 
-from analyseur_logs.signaux import ArretSignal, arret_sur_signal
+from analyseur_logs.signaux import ArretSignal, arret_sur_signal, drapeau_sur_signal
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
@@ -20,6 +20,48 @@ ENTREES = 12000   # plus que ordre.CAPACITE_MIN : le tri déborde sur disque, do
 def envoyer(numero: int) -> None:
     os.kill(os.getpid(), numero)
     time.sleep(1)   # le gestionnaire s'exécute dès le retour dans l'interpréteur ; la pause ne dure que si rien ne vient
+
+
+class TestDrapeauSurSignal(unittest.TestCase):
+    def test_sigterm_pose_l_evenement_sans_exception(self) -> None:
+        evt = threading.Event()
+        with drapeau_sur_signal(evt) as recu:
+            self.assertFalse(evt.is_set())
+            self.assertEqual(recu.nom, "")
+            envoyer(signal.SIGTERM)
+            self.assertTrue(evt.is_set())
+            self.assertEqual((recu.numero, recu.nom), (signal.SIGTERM, "SIGTERM"))
+
+    def test_sigint_pose_l_evenement_sauf_si_refuse(self) -> None:
+        evt = threading.Event()
+        with drapeau_sur_signal(evt):
+            envoyer(signal.SIGINT)
+        self.assertTrue(evt.is_set())
+        avant = signal.getsignal(signal.SIGINT)
+        with drapeau_sur_signal(threading.Event(), interruption=False):
+            self.assertEqual(signal.getsignal(signal.SIGINT), avant)
+
+    def test_le_premier_signal_est_garde_et_les_gestionnaires_restaures(self) -> None:
+        avant = signal.getsignal(signal.SIGTERM)
+        evt = threading.Event()
+        with drapeau_sur_signal(evt) as recu:
+            envoyer(signal.SIGTERM)
+            envoyer(signal.SIGINT)
+            self.assertEqual(recu.numero, signal.SIGTERM)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), avant)
+
+    def test_hors_du_thread_principal_rien_n_est_installe(self) -> None:
+        resultat = []  # type: List[bool]
+
+        def travail() -> None:
+            avant = signal.getsignal(signal.SIGTERM) if threading.current_thread() is threading.main_thread() else None
+            with drapeau_sur_signal(threading.Event()):
+                resultat.append(True)
+            del avant
+        t = threading.Thread(target=travail)
+        t.start()
+        t.join()
+        self.assertEqual(resultat, [True])
 
 
 class TestArretSignal(unittest.TestCase):
