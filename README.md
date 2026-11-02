@@ -4,6 +4,9 @@ Outil en ligne de commande, Python 3.9 sans aucune dépendance (bibliothèque st
 gros fichiers `.log` (plusieurs Go, plusieurs fichiers à la fois) à partir d'un **profil JSON** : le profil décrit
 le format des logs, l'outil n'en connaît aucun en dur. Lecture en flux, mémoire bornée.
 
+**Pour l'utiliser : [`docs/guide-utilisateur.md`](docs/guide-utilisateur.md)** (principe, écriture d'un profil, chaque commande,
+gros volumes, automatisation, dépannage).
+
 Pour les développeurs : `CLAUDE.md` (conventions), `BACKLOG.md` (priorités), `docs/idee.md` (origine et décisions),
 `docs/grammaire.md` (grammaire du profil, codes de sortie, limites).
 
