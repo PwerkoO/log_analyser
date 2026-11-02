@@ -23,6 +23,7 @@ from analyseur_logs import __version__
 from analyseur_logs.anomalies import Detecteur, regles_multi
 from analyseur_logs.aide import (AIDE_COMMANDES, DESCRIPTION_GENERALE, DESCRIPTIONS, EPILOGUE_GENERAL, PROG,
                                  ParseurFr, suggestion)
+from analyseur_logs.profils import VARIABLE as VARIABLE_PROFILS, dossiers_profils, lister_profils, resoudre_profil
 from analyseur_logs.config import (VERSION_GRAMMAIRE, ErreurConfig, ErreurValidation, Profil,
                                    charger_profil_texte, lire_profil, lire_texte_profil)
 from analyseur_logs.detection import INCOMPLET, Detection
@@ -181,7 +182,7 @@ def _critere() -> argparse.ArgumentParser:
 def _parent() -> argparse.ArgumentParser:
     """Arguments et options communes aux sous-commandes qui analysent des fichiers."""
     parent = argparse.ArgumentParser(add_help=False)
-    parent.add_argument("profil", help="profil JSON qui décrit le format des logs (exemple : profiles/exemple.json)")
+    parent.add_argument("profil", help="profil JSON qui décrit le format des logs (exemple : profiles/exemple.json), ou son nom si ANALYSEUR_LOGS_PROFILS est défini (voir la commande « profils »)")
     parent.add_argument("fichiers", nargs="+", metavar="fichier",
                         help="fichiers de log (jokers acceptés : app-*.log) ou dossiers (tous leurs *.log) ; "
                              "plusieurs fichiers sont fusionnés et triés par date")
@@ -270,11 +271,14 @@ def construire_parseur() -> argparse.ArgumentParser:
     sous = parseur.add_subparsers(dest="commande", metavar="COMMANDE", title="commandes", parser_class=ParseurFr)
     sous.required = True
     check = _sous_commande(sous, "check", [])
-    check.add_argument("profil", help="profil JSON à vérifier")
+    check.add_argument("profil", help="profil JSON à vérifier (chemin, ou nom d'un profil de ANALYSEUR_LOGS_PROFILS)")
     g_check = check.add_argument_group("affichage")
     _option_debug(g_check)
     _option_log(g_check)
     check.set_defaults(fonction=commande_check)
+
+    profils = _sous_commande(sous, "profils", [])
+    profils.set_defaults(fonction=commande_profils)
 
     search = _sous_commande(sous, "search", [_parent(), _critere()])
     g = search.add_argument_group("résultat")
@@ -352,6 +356,25 @@ def construire_parseur() -> argparse.ArgumentParser:
     for sous_parseur in (check, search, stats, anomalies, preanalyse, report):
         _ordonner_groupes(sous_parseur)
     return parseur
+
+
+def commande_profils(args: argparse.Namespace) -> int:
+    dossiers = dossiers_profils(os.environ)
+    if not dossiers:
+        print("aucun dossier de profils : %s n'est pas définie.\nExemple : export %s=/dossier/des/profils (à mettre "
+              "dans ~/.bashrc)" % (VARIABLE_PROFILS, VARIABLE_PROFILS))
+        return 0
+    print("dossiers cherchés (dans l'ordre) :")
+    for dossier in dossiers:
+        print("  %s%s" % (dossier, "" if os.path.isdir(dossier) else "  (introuvable)"))
+    trouves = lister_profils(os.environ)
+    if not trouves:
+        print("aucun profil (*.json) dans ces dossiers")
+        return 0
+    print("profils :")
+    for nom, chemin, masque in trouves:
+        print("  %s  %s%s" % (nom, chemin, "  (masqué par %s)" % masque if masque else ""))
+    return 0
 
 
 def commande_check(args: argparse.Namespace) -> int:
@@ -867,6 +890,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         sous.error("arguments non reconnus : " + " ".join(
             [a + (" (%s)" % suggestion(a, options).strip() if a.startswith("-") and suggestion(a, options) else "")
              for a in inconnus]))
+    if getattr(args, "profil", None) is not None:   # un nom devient le chemin du fichier trouvé
+        try:
+            args.profil = resoudre_profil(args.profil, os.environ)
+        except ErreurConfig as erreur:
+            for ligne in erreur.lignes():
+                _ecrire_erreur(ligne)
+            return CODE_CONFIG_INVALIDE
     debug = bool(getattr(args, "debug", False))
     conflit = _log_confondu(args)
     if conflit is not None:

@@ -256,6 +256,20 @@ Lit et valide le profil sans toucher à aucun log. Les erreurs sont toutes list�
 chemin et, pour un nom mal écrit, une suggestion : `(vouliez-vous dire « rafale-erreurs » ?)`. Il affiche
 aussi l'**empreinte SHA-256** du profil, utile pour savoir quelle version a produit un rapport.
 
+#### Retrouver un profil par son nom
+
+Pour ne pas avoir à savoir où se trouve le fichier, déclarez une fois les dossiers de vos profils, par
+exemple dans `~/.bashrc` (plusieurs dossiers : séparez-les par `:`) :
+
+```
+export ANALYSEUR_LOGS_PROFILS=/chemin/vers/profils
+```
+
+Toute commande accepte alors le **nom** du profil (le fichier sans `.json`), depuis n'importe quel dossier :
+`analyseur-logs report java-logback app.log`. Un chemin (`profiles/exemple.json`, `./mon.json`) marche toujours.
+À nom égal, le premier dossier de la variable l'emporte. `analyseur-logs profils` liste ce qui est trouvé, et
+dit quel fichier en masque un autre.
+
 ### 4.2 `search` : chercher des entrées
 
 ```

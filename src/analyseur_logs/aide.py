@@ -49,12 +49,26 @@ Le détail d'une commande, ses options et d'autres exemples :   analyseur-logs C
 
 AIDE_COMMANDES = {
     "check": "vérifie qu'un profil JSON est valide, avant de s'en servir",
+    "profils": "liste les profils retrouvables par leur nom (dossiers de ANALYSEUR_LOGS_PROFILS)",
     "search": "cherche des entrées (regex, règle du profil...) et les affiche, triées par date",
     "stats": "compte les valeurs d'un champ, résume des durées ou des nombres, série par heure",
     "anomalies": "repère les rafales d'erreurs et les requêtes sans réponse (règles du profil)",
     "pre-analyse": "applique les contrôles « interdit » / « attendu » du profil et donne un verdict OK ou KO par contrôle",
     "report": "rapport complet (bilan, statistiques, anomalies) en texte, CSV ou page HTML",
 }
+
+# ------------------------------------------------------------------------ profils
+
+DESCRIPTION_PROFILS = """\
+Liste les profils JSON que les commandes retrouvent par leur nom, pour écrire
+« analyseur-logs search java-logback app.log » depuis n'importe quel dossier."""
+
+EPILOGUE_PROFILS = """\
+Les dossiers cherchés sont ceux de la variable d'environnement ANALYSEUR_LOGS_PROFILS, séparés par « : »
+(à mettre une fois dans ~/.bashrc) :
+  export ANALYSEUR_LOGS_PROFILS=/chemin/vers/profils
+À nom égal, le premier dossier de la variable l'emporte. Un chemin (profiles/exemple.json, ./mon.json)
+marche toujours, avec ou sans cette variable."""
 
 # ------------------------------------------------------------------------ check
 
@@ -326,6 +340,7 @@ class ParseurFr(argparse.ArgumentParser):
 
 DESCRIPTIONS = {
     "check": (DESCRIPTION_CHECK, EPILOGUE_CHECK),
+    "profils": (DESCRIPTION_PROFILS, EPILOGUE_PROFILS),
     "search": (DESCRIPTION_SEARCH, EPILOGUE_SEARCH),
     "stats": (DESCRIPTION_STATS, EPILOGUE_STATS),
     "anomalies": (DESCRIPTION_ANOMALIES, EPILOGUE_ANOMALIES),
