@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "name": "java-logback",
+  "start_line": "^(?P<date>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}:\\d{3}) (?P<level>[A-Z]+)\\s+(?P<message>.*)$",
+  "encoding": "utf-8",
+  "fields": {"date": {"type": "date"}},
+  "timestamp_field": "date",
+  "date_format": "%Y-%m-%d %H:%M:%S:%f",
+  "level_field": "level",
+  "levels": ["TRACE", "DEBUG", "INFO", "WARN", "ERROR"],
+  "unmatched": "liste",
+  "unmatched_limit": 100,
+  "max_entry_lines": 500,
+  "rules": [
+    {
+      "name": "erreur",
+      "match": {"field": "level", "equals": "ERROR"}
+    },
+    {
+      "name": "avertissement",
+      "match": {"field": "level", "equals": "WARN"}
+    },
+    {
+      "name": "exception",
+      "match": {"field": "_raw", "regex": "\\b[\\w.$]+(?:Exception|Error)\\b"}
+    },
+    {
+      "name": "rafale-erreurs",
+      "kind": "window",
+      "match": {"field": "level", "equals": "ERROR"},
+      "count": 5,
+      "within": "1min",
+      "group_by": [],
+      "max_groups": 1
+    }
+  ],
+  "preanalyse": {
+    "max_details": 10,
+    "checks": [
+      {"name": "aucune-erreur", "kind": "forbidden", "rule": "erreur",
+       "description": "Aucune entrée de niveau ERROR"},
+      {"name": "aucune-exception", "kind": "forbidden", "rule": "exception",
+       "description": "Aucune exception, pile d'appels comprise"},
+      {"name": "pas-de-rafale-erreurs", "kind": "forbidden", "rule": "rafale-erreurs",
+       "description": "Pas de 5 erreurs en 1 minute"}
+    ]
+  }
+}
