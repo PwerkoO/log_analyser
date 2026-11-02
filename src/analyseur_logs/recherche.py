@@ -80,13 +80,17 @@ class Recherche:
         self.types = tuple(profil.champs[nom].type.nom for nom in self.champs)
         self.predicat = predicat_de_selection(self.selection)
 
+    def lecteurs(self) -> Tuple[Callable[[Entree], Any], ...]:
+        """Un lecteur par champ affiché (valeur d'événement : voir `_lecteur`) ; réutilisé par `execution`."""
+        return tuple(_lecteur(nom, type_) for nom, type_ in zip(self.champs, self.types))
+
     # -- côté moteur
 
     def etape(self, stats: Statistiques, sortie: Sortie, fichier: int,
               temps: Callable[[Entree], int]) -> Etape:
         """Étape de collecte d'un fichier (voir `moteur.Moteur`, paramètre `collecte`)."""
         predicat, index = self.predicat, self.index_regle
-        lecteurs = tuple(_lecteur(nom, type_) for nom, type_ in zip(self.champs, self.types))
+        lecteurs = self.lecteurs()
         depuis, jusqua = self.demande.depuis, self.demande.jusqua
         bornee = depuis is not None or jusqua is not None
 
