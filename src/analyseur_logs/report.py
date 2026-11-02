@@ -12,6 +12,7 @@ from analyseur_logs.config import ParamStats, Profil, RegleFenetre, RegleSequenc
 from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.ordre import Bilan
+from analyseur_logs.preanalyse import INCERTAIN, KO, OK, Verdict, resume
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.stats import PERCENTILES, Agregat, Frequences, Resume, Serie
 from analyseur_logs.provenance import Provenance
@@ -604,3 +605,99 @@ def ecrire_csv_synthese(syn: Synthese, sortie: TextIO) -> int:
             lignes.append(["anomalie", _texte_csv(nom), _texte_csv(cle), d.genre, ""])
     ecrivain.writerows(lignes)
     return n + len(lignes)
+
+
+# ------------------------------------------------------------------ pré-analyse
+
+_COULEURS_VERDICT = {OK: "32", KO: "31", INCERTAIN: "33"}   # vert, rouge, jaune : le mot est toujours écrit aussi
+
+
+def _verdict_colore(statut: str, couleur: bool) -> str:
+    marque = "[%s]" % statut
+    return "\x1b[%sm%s\x1b[0m" % (_COULEURS_VERDICT[statut], marque) if couleur else marque
+
+
+def _position_texte(position: Tuple[int, Optional[int], Optional[int]], fichiers_courts: Sequence[str],
+                    avec_ms: bool, debut: bool) -> str:
+    t, fichier, ligne = position
+    date = formater_date(horodatage_de(t), avec_ms)
+    if fichier is None or ligne is None:
+        return "%s (%s de période)" % (date, "début" if debut else "fin")
+    return "%s (%s:%d)" % (date, _nettoyer(fichiers_courts[fichier]), ligne)
+
+
+def _resume_verdict(v: Verdict) -> str:
+    c = v.controle
+    if c.kind == "forbidden":
+        texte = "%d cas" % v.nombre + (" (max %d)" % c.seuil if v.nombre else "")
+    else:
+        texte = "%d cas (min %d)" % (v.nombre, c.seuil)
+    if v.trous:
+        texte += " ; %d silence(s) de plus de %s" % (v.trous, formater_duree(c.max_gap.total_seconds()) if c.max_gap else "?")
+    if v.incomplets:
+        texte += " ; %d incomplet(s) non compté(s)" % v.incomplets
+    if v.sans_date:
+        texte += " ; dont %d sans date valide" % v.sans_date
+    if v.statut == INCERTAIN:
+        texte += " ; incertain : %d groupe(s) ou attente(s) perdu(s) par la limite de mémoire (augmenter max_groups ou max_pending)" % v.pertes
+    return texte
+
+
+def _lignes_details(v: Verdict, fichiers_courts: Sequence[str], cles: ClesRegles, avec_ms: bool,
+                    couleur: bool) -> List[str]:
+    nom = _nettoyer(v.controle.name)
+    lignes = []  # type: List[str]
+    if v.cas:
+        lignes.append("-- %s : %d cas, %s --" % (nom, v.nombre, "les %d plus anciens" % len(v.cas) if v.reste else "tous"))
+        for t, fichier, ligne, extrait in v.cas:
+            lignes.append("  %s  %s:%d  %s" % (attenuer(formater_date(horodatage_de(t), avec_ms), couleur),
+                                               _nettoyer(fichiers_courts[fichier]), ligne, _nettoyer(extrait)))
+    elif v.detections:
+        lignes.append("-- %s : %d détection(s), %s --"
+                      % (nom, v.nombre, "les %d premières" % len(v.detections) if v.reste else "toutes"))
+        for d in v.detections:
+            lignes.append("  " + ligne_detection(d, cles, fichiers_courts, avec_ms, couleur))
+    if v.reste:
+        lignes.append("  … et %d autre(s)" % v.reste)
+    if v.plus_longs:
+        lignes.append("-- %s : %d silence(s), %s --"
+                      % (nom, v.trous, "les %d plus longs" % len(v.plus_longs) if v.trous > len(v.plus_longs) else "tous"))
+        for duree, de, a in v.plus_longs:
+            lignes.append("  %s  de %s à %s" % (formater_duree(duree / 1e6),
+                                                _position_texte(de, fichiers_courts, avec_ms, True),
+                                                _position_texte(a, fichiers_courts, avec_ms, False)))
+    return lignes
+
+
+def lignes_preanalyse(nom_profil: str, verdicts: Sequence[Verdict], fichiers_courts: Sequence[str],
+                      cles: ClesRegles, avec_ms: bool = False, couleur: bool = False,
+                      periode: Optional[Tuple[Optional[int], Optional[int]]] = None,
+                      entrees: int = 0) -> List[str]:
+    """Rendu texte de la pré-analyse : un verdict par contrôle, puis le détail des seuls contrôles non OK."""
+    lignes = ["== Pré-analyse : %s ==" % _nettoyer(nom_profil)]
+    if periode is not None and periode[0] is not None and periode[1] is not None:
+        lignes.append("Période : %s → %s (%d fichier(s), %d entrée(s))"
+                      % (formater_date(horodatage_de(periode[0]), avec_ms),
+                         formater_date(horodatage_de(periode[1]), avec_ms), len(fichiers_courts), entrees))
+    lignes.append("")
+    largeur = max([len(v.controle.name) for v in verdicts] + [1])
+    marques = len("[INCERTAIN]") if any(v.statut == INCERTAIN for v in verdicts) else len("[OK]") + 1
+    for v in verdicts:
+        c = v.controle
+        marque = _verdict_colore(v.statut, couleur) + " " * (marques - len("[%s]" % v.statut))
+        ligne = "%s %s  %-8s  %s" % (marque, _nettoyer(c.name).ljust(largeur),
+                                     "interdit" if c.kind == "forbidden" else "attendu", _resume_verdict(v))
+        if c.description:
+            ligne += "   " + attenuer("— " + _nettoyer(c.description), couleur)
+        lignes.append(ligne)
+    for v in verdicts:
+        if v.statut != OK:
+            details = _lignes_details(v, fichiers_courts, cles, avec_ms, couleur)
+            if details:
+                lignes.append("")
+                lignes.extend(details)
+    ok, ko, incertain = resume(list(verdicts))
+    lignes.append("")
+    lignes.append("Verdict : %d KO, %d OK%s sur %d contrôle(s)"
+                  % (ko, ok, ", %d INCERTAIN" % incertain if incertain else "", len(verdicts)))
+    return lignes

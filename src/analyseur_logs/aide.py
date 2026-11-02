@@ -31,7 +31,8 @@ Premiers pas
   2. Chercher des erreurs :            analyseur-logs search profil.json app-*.log --regex ERROR --limit 20
   3. Voir la répartition :             analyseur-logs stats profil.json app-*.log --count-by level,host
   4. Repérer rafales et manques :      analyseur-logs anomalies profil.json app-*.log
-  5. Tout dans une page :              analyseur-logs report profil.json app-*.log --format html -o rapport.html
+  5. Valider d'un coup (OK / KO) :     analyseur-logs pre-analyse profil.json app-*.log
+  6. Tout dans une page :              analyseur-logs report profil.json app-*.log --format html -o rapport.html
 
 Le détail d'une commande, ses options et d'autres exemples :   analyseur-logs COMMANDE --help
 
@@ -39,7 +40,7 @@ Le détail d'une commande, ses options et d'autres exemples :   analyseur-logs C
   - Les résultats vont sur la sortie standard (redirigez avec > fichier, ou | less) ; le bilan et la
     progression vont sur la sortie d'erreur (--quiet pour les masquer).
   - Dates : AAAA-MM-JJ ou « AAAA-MM-JJ HH:MM[:SS] », heure du log, sans fuseau horaire.
-  - Codes de sortie : 0 succès ; 1 détections (anomalies --fail-on-detection) ; 2 profil ou option invalide ;
+  - Codes de sortie : 0 succès ; 1 détections (anomalies --fail-on-detection) ou contrôle KO (pre-analyse --fail-on-ko) ; 2 profil ou option invalide ;
     3 arrêt en mode strict (ligne non reconnue) ; 4 log illisible ;
     5 écriture impossible (rapport -o, disque ou dossier temporaire, processus de lecture) ;
     70 erreur interne (relancer avec --debug) ;
@@ -51,6 +52,7 @@ AIDE_COMMANDES = {
     "search": "cherche des entrées (regex, règle du profil...) et les affiche, triées par date",
     "stats": "compte les valeurs d'un champ, résume des durées ou des nombres, série par heure",
     "anomalies": "repère les rafales d'erreurs et les requêtes sans réponse (règles du profil)",
+    "pre-analyse": "applique les contrôles « interdit » / « attendu » du profil et donne un verdict OK ou KO par contrôle",
     "report": "rapport complet (bilan, statistiques, anomalies) en texte, CSV ou page HTML",
 }
 
@@ -164,6 +166,36 @@ Exemples
   - Dans un terminal, après 1000 détections affichées, l'outil demande une fois s'il faut continuer (défaut :
     arrêter) ; --yes évite la question, et elle n'est jamais posée si la sortie est redirigée.
   - Les règles se définissent dans le profil (clé « rules », kind « window » ou « sequence »)."""
+
+# ------------------------------------------------------------------ pre-analyse
+
+DESCRIPTION_PREANALYSE = """\
+Applique, en une seule lecture, les contrôles de la clé « preanalyse » du profil et donne un verdict par
+contrôle :
+  interdit   (forbidden)  ce qui ne doit pas arriver : une exception, une rafale d'erreurs, une requête sans réponse
+  attendu    (required)   ce qui doit arriver : au moins N occurrences, ou pas de silence de plus de D
+Un contrôle est [OK] ou [KO] ; [INCERTAIN] si une limite de mémoire (max_groups, max_pending) a pu faire
+manquer des cas. Le détail n'est affiché que pour les contrôles qui ne sont pas OK."""
+
+EPILOGUE_PREANALYSE = """\
+Exemples
+  Tous les contrôles du profil :
+    analyseur-logs pre-analyse profil.json app-*.log
+  Un seul contrôle, avec plus de cas listés :
+    analyseur-logs pre-analyse profil.json app-*.log --only aucune-exception --details 50
+  Seulement la journée du 28 octobre :
+    analyseur-logs pre-analyse profil.json app-*.log --from 2026-10-28 --to 2026-10-29
+  Dans un script (échoue si un contrôle est KO) :
+    analyseur-logs pre-analyse profil.json app-*.log --fail-on-ko --quiet || echo "contrôle KO !"
+
+À savoir
+  - Les contrôles se définissent dans le profil (clé « preanalyse », liste « checks ») ; voir docs/grammaire.md §12.
+  - Un contrôle « attendu » avec « max_gap » compte aussi le silence avant le premier événement et après le
+    dernier : le début de la période est --from (sinon la première date lue), la fin est --to (sinon la dernière
+    date lue).
+  - Les entrées sans date valide sont comptées, mais jamais listées, et exclues dès que --from ou --to est donné.
+  - « incomplet » : une requête dont le délai est encore ouvert à la fin des fichiers ; elle ne compte pas.
+  - INCERTAIN ne fait pas échouer --fail-on-ko : augmentez max_groups ou max_pending dans la règle concernée."""
 
 # ----------------------------------------------------------------------- report
 
@@ -291,5 +323,6 @@ DESCRIPTIONS = {
     "search": (DESCRIPTION_SEARCH, EPILOGUE_SEARCH),
     "stats": (DESCRIPTION_STATS, EPILOGUE_STATS),
     "anomalies": (DESCRIPTION_ANOMALIES, EPILOGUE_ANOMALIES),
+    "pre-analyse": (DESCRIPTION_PREANALYSE, EPILOGUE_PREANALYSE),
     "report": (DESCRIPTION_REPORT, EPILOGUE_REPORT),
 }  # type: Dict[str, Any]

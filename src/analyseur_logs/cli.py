@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 import traceback
-from typing import Any, Callable, Dict, Iterator, List, Optional, TextIO
+from typing import Any, Callable, Dict, Iterator, List, Optional, TextIO, Tuple
 
 from analyseur_logs import __version__
 from analyseur_logs.anomalies import Detecteur, regles_multi
@@ -32,10 +32,12 @@ from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossier
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
 from analyseur_logs.relecture import Relecteur
+from analyseur_logs.preanalyse import KO, DemandePreanalyse
+from analyseur_logs.verification import bornes_periode, verifier
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
                                    ecrire_csv_detections, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
-                                   ligne_detection, lignes_bilan, lignes_bilan_anomalies, lignes_bilan_stats,
-                                   lignes_entree_complete, lignes_rapport, lignes_stats, noms_fichiers_courts,
+                                   ligne_detection, lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
+                                   lignes_diagnostic, lignes_entree_complete, lignes_rapport, lignes_stats, noms_fichiers_courts,
                                    _nettoyer)
 from analyseur_logs.journal import configurer_journal, fermer_journal, journal as _journal, secondes
 from analyseur_logs.provenance import construire_provenance, date_generation, ligne_commande
@@ -52,7 +54,7 @@ CODE_CONFIG_INVALIDE = 2  # profil refusé ; argparse utilise aussi 2 pour un ma
 CODE_ARRET_STRICT = 3     # mode `strict` : premier élément non reconnu
 CODE_LECTURE = 4          # log illisible (introuvable, droits, erreur d'entrée-sortie)
 CODE_ECRITURE = 5         # écriture et ressources : tri temporaire, `report -o`, processus de lecture
-CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection
+CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection ; pre-analyse --fail-on-ko : un contrôle KO
 CODE_INTERROMPU = 130     # Ctrl+C
 CODE_INTERNE = 70         # erreur interne inattendue (EX_SOFTWARE) : bug ou mémoire épuisée
 GARDER_DETAILS_RAPPORT = 100   # `report --details` : lignes gardées par rafale (le rapport est tenu en mémoire)
@@ -60,6 +62,7 @@ SOURCE_RECHERCHE = "recherche"
 SOURCE_ANOMALIES = "anomalies"
 SOURCE_STATS = "stats"
 SOURCE_REPORT = "report"
+SOURCE_PREANALYSE = "pre-analyse"
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]{1,6})?)?)?")
 _TAILLE = re.compile(r"([0-9]+)([KMG]?)", re.IGNORECASE)
 _MULTIPLES = {"": 1, "K": 2 ** 10, "M": 2 ** 20, "G": 2 ** 30}
@@ -312,6 +315,16 @@ def construire_parseur() -> argparse.ArgumentParser:
     g.add_argument("--format", choices=("texte", "csv"), default="texte", help="texte (défaut) ou csv pour un tableur")
     anomalies.set_defaults(fonction=commande_anomalies)
 
+    preanalyse = _sous_commande(sous, "pre-analyse", [_parent()])
+    g = preanalyse.add_argument_group("pré-analyse")
+    g.add_argument("--only", action="append", metavar="NOM",
+                   help="contrôle du profil à appliquer (clé « preanalyse.checks ») ; répétable (défaut : tous)")
+    g.add_argument("--details", type=_entier_min(1), metavar="N",
+                   help="cas listés au plus par contrôle non OK (défaut : « max_details » du profil, 10)")
+    g.add_argument("--fail-on-ko", action="store_true",
+                   help="code de sortie 1 si au moins un contrôle est KO (INCERTAIN ne compte pas)")
+    preanalyse.set_defaults(fonction=commande_preanalyse)
+
     report = _sous_commande(sous, "report", [_parent()])
     g = report.add_argument_group("rapport")
     g.add_argument("--format", choices=("texte", "csv", "html"), default="texte",
@@ -330,7 +343,7 @@ def construire_parseur() -> argparse.ArgumentParser:
                    help="détections listées par règle ; le total reste exact (défaut 1000)")
     _options_stats(report)
     report.set_defaults(fonction=commande_report)
-    for sous_parseur in (check, search, stats, anomalies, report):
+    for sous_parseur in (check, search, stats, anomalies, preanalyse, report):
         _ordonner_groupes(sous_parseur)
     return parseur
 
@@ -343,6 +356,8 @@ def _check(args: argparse.Namespace) -> int:
     lu = lire_profil(args.profil)
     profil = charger_profil_texte(lu.texte, args.profil)
     print("%s : profil valide (« %s », %d règle(s))" % (args.profil, _nettoyer(profil.name), len(profil.rules)))
+    if profil.preanalyse is not None:
+        print("  %d contrôle(s) de pré-analyse" % len(profil.preanalyse.controles))
     print("  empreinte SHA-256 : %s" % lu.sha256)   # comparable à `sha256sum` sur la machine qui a produit un rapport
     for avertissement in profil.avertissements:   # le profil reste valide : code 0
         print("%s: %s : avertissement : %s" % (args.profil, avertissement.chemin, avertissement.message))
@@ -709,6 +724,56 @@ def _anomalies(args: argparse.Namespace) -> int:
                                             not args.sans_incomplets):
             print(ligne, file=sys.stderr)
     return CODE_DETECTION if args.fail_on_detection and total and complet else CODE_OK
+
+
+def commande_preanalyse(args: argparse.Namespace) -> int:
+    return executer_analyse(lambda: _preanalyse(args))
+
+
+def _controles_voulus(profil: Profil, noms: Optional[List[str]], source: str) -> Optional[Tuple[str, ...]]:
+    """Contrôles demandés par `--only` ; erreur si le profil n'en définit aucun ou si un nom est inconnu."""
+    if profil.preanalyse is None:
+        raise ErreurConfig(profil.source, [ErreurValidation("preanalyse", "ce profil ne définit aucun contrôle de "
+                                                                          "pré-analyse (clé « preanalyse »)")])
+    if not noms:
+        return None
+    connus = [c.name for c in profil.preanalyse.controles]
+    erreurs = [ErreurValidation("--only[%d]" % j, "contrôle inconnu « %s » (contrôles : %s)%s"
+                                % (nom, ", ".join(connus), suggestion(nom, connus)))
+               for j, nom in enumerate(noms) if nom not in connus]
+    if erreurs:
+        raise ErreurConfig(source, erreurs)
+    return tuple(dict.fromkeys(noms))
+
+
+def _preanalyse(args: argparse.Namespace) -> int:
+    texte = lire_texte_profil(args.profil)
+    profil = charger_profil_texte(texte, args.profil)
+    retenus = _controles_voulus(profil, args.only, SOURCE_PREANALYSE)
+    depuis = lire_date(args.depuis, "--from", SOURCE_PREANALYSE) if args.depuis is not None else None
+    jusqua = lire_date(args.jusqua, "--to", SOURCE_PREANALYSE) if args.jusqua is not None else None
+    if depuis is not None and jusqua is not None and depuis >= jusqua:
+        raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_PREANALYSE)
+    demande = DemandePreanalyse(retenus, depuis, jusqua, args.details)
+    reglages = Reglages(args.processes, args.memory, args.tmp_dir)
+    _sortie_tolerante()
+    with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
+                 preanalyse=demande) as a:
+        bilan = a.lire()
+        _effacer_progression(args.quiet)
+        if not a.complet:   # annulée : des verdicts partiels seraient trompeurs
+            print("pré-analyse non conclue : l'analyse a été interrompue", file=sys.stderr)
+            return CODE_INTERROMPU
+        verdicts = verifier(a)
+        for ligne in lignes_preanalyse(a.profil.name, verdicts, noms_fichiers_courts(a.fichiers), cles_des_regles(a.profil),
+                                       date_a_millisecondes(a.profil), couleur_active(args.color, sys.stdout, os.environ),
+                                       bornes_periode(a, demande), bilan.total.entrees):
+            print(ligne)
+        sys.stdout.flush()
+    if not args.quiet:
+        for ligne in lignes_diagnostic(bilan):
+            print(ligne, file=sys.stderr)
+    return CODE_DETECTION if args.fail_on_ko and any(v.statut == KO for v in verdicts) else CODE_OK
 
 
 def executer_analyse(travail: Callable[[], int]) -> int:
