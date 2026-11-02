@@ -24,6 +24,7 @@ Référence de ce que le JSON a le droit de contenir. Le code n'en suppose rien 
 | `rules` | liste (peut être vide) | oui | — | Règles évaluées dans l'ordre. |
 | `search` | objet | non | — | Préréglage de la sous-commande `search` ; seule clé : `fields` (liste de champs affichés, §11). |
 | `stats` | objet | non | — | Préréglage de la sous-commande `stats` : `count_by`, `summary`, `by`, `top`, `max_keys`, `max_buckets` (§11). Aucun critère de sélection. |
+| `preanalyse` | objet | non | — | Contrôles « interdit » / « attendu » de la sous-commande `pre-analyse` (§12). |
 
 Règles générales :
 - Toute clé inconnue est refusée, à tous les niveaux. Une clé en double dans le JSON est refusée (`object_pairs_hook`).
@@ -167,6 +168,12 @@ Format : `profil.json: <chemin> : <message>`. Toutes les erreurs sont collectée
 | `stats`, `stats.<clé>`, `stats.count_by[j]`, `stats.summary[j]` | Objet attendu ; clé inconnue ; champ inconnu ; pseudo-champ ; doublon ; type refusé (`count_by` : str, int ; `summary` : int, float, duration ; une date se règle avec `by`). |
 | `stats.by` | Durée mal formée, nulle ou de plus de 366 jours ; profil sans horodatage. `null` supprime la série. |
 | `stats.top`, `.max_keys`, `.max_buckets` | Entier < 1 ; `max_keys` < `top`. |
+| `preanalyse`, `preanalyse.<clé>`, `preanalyse.max_details` | Objet attendu ; clé inconnue ; entier < 1. |
+| `preanalyse.checks` | Absent, pas une liste, ou liste vide. |
+| `preanalyse.checks[i]`, `.name`, `.kind` | Pas un objet ; ni `rule` ni `match`, ou les deux ; nom absent, vide ou en double ; `kind` hors `forbidden` / `required`. |
+| `preanalyse.checks[i].rule` | Règle inconnue (avec suggestion). |
+| `preanalyse.checks[i].match…` | Mêmes erreurs que `rules[i].match`, les champs visibles étant ceux de la fin du pipeline (champs extraits compris). |
+| `preanalyse.checks[i].max`, `.min`, `.max_gap` | Entier invalide (`max` ≥ 0, `min` ≥ 1) ; `max` sur un `required` ou `min` sur un `forbidden` ; `max_gap` sur un `forbidden`, sur une règle de fenêtre ou de séquence, d'une durée mal formée ou nulle, ou sans horodatage. |
 
 ## 9. Mémoire
 
@@ -273,3 +280,40 @@ Comportements du chargement qui complètent les §1 à §8.
 - `-o` : écriture dans un temporaire du même dossier (droits d'un fichier ordinaire, `chmod` refusé toléré), puis `os.replace` (sans `fsync` ; les droits d'un fichier existant sont remplacés, un lien symbolique est remplacé et non suivi) : le fichier n'est jamais à moitié écrit, le temporaire est supprimé en cas d'erreur ; une erreur d'écriture donne le code 5.
 - Provenance du rapport (`report` seulement ; `search`, `stats` et `anomalies` gardent des sorties sans en-tête, leur traçabilité passe par `--log`) : version de l'outil et de Python, date de génération (ISO 8601 avec décalage ; `SOURCE_DATE_EPOCH`, si défini, la fixe en UTC pour des rapports reproductibles), profil donné et son empreinte SHA-256 (celle des octets exacts du fichier, comparable à `sha256sum profil.json` ; `check` l'affiche aussi), version de grammaire, dossier courant, commande, fichiers lus (chemin absolu, taille, date de modification ; pas d'empreinte des logs). Texte : bloc « == Provenance == » avant le bilan. CSV : lignes `provenance` juste après l'en-tête, mêmes 5 colonnes (`champ` vide pour les valeurs simples, `fichier` ou `fichier_modifie` pour les fichiers). HTML : section « Provenance » en fin de page et `<meta name="generator">`. Le rapport révèle donc les chemins absolus et les arguments de la commande (y compris une regex saisie) : à garder en tête avant de le transmettre.
 - `--version` affiche `analyseur-logs X.Y.Z (Python …, grammaire de profil N)`. `--log FICHIER` (toutes les commandes) ajoute à ce fichier, en UTF-8, un journal : début (version, pid, dossier), commande, empreinte du profil, fichiers, durée et débit par fichier, suites écrites sur disque, durée des phases, avertissements, erreurs, code de sortie. `--debug` passe au niveau DEBUG et, sans `--log`, écrit le journal sur la sortie d'erreur (hors erreurs, déjà affichées) ; il ajoute la trace aux erreurs internes. `--log` ne peut pas désigner un log analysé (dossiers élargis compris), le fichier `-o` ou le profil (code 2) ; s'il ne peut pas être ouvert : code 5.
+
+## 12. Pré-analyse (`preanalyse`)
+
+Section racine facultative : un ensemble de contrôles que la sous-commande `pre-analyse` évalue en une seule lecture, avec un verdict par contrôle. Cette étape fixe la grammaire et sa validation (`Profil.preanalyse`, `None` si la section est absente) ; la sous-commande vient ensuite.
+
+| Clé | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `checks` | liste non vide | oui | — | Contrôles, dans l'ordre d'affichage. |
+| `max_details` | entier ≥ 1 | non | `10` | Cas listés au plus par contrôle KO. |
+
+Chaque contrôle (`checks[i]`) :
+
+| Clé | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `name` | texte non vide, unique parmi les contrôles | oui | — | Nom du contrôle. |
+| `kind` | `"forbidden"` \| `"required"` | oui | — | `forbidden` : ne doit pas arriver ; `required` : doit arriver. |
+| `description` | texte | non | `""` | Affichée à côté du verdict. |
+| `rule` **ou** `match` | nom de règle \| matcher | un des deux | — | `rule` : règle existante, de n'importe quel `kind`. `match` : matcher d'entrée en ligne (grammaire du §2). |
+| `max` | entier ≥ 0 | non | `0` | `forbidden` seulement : KO si le nombre de cas dépasse `max`. |
+| `min` | entier ≥ 1 | non | `1` | `required` seulement : KO si le nombre de cas est inférieur à `min`. |
+| `max_gap` | durée | non | — | `required` seulement, sur une règle d'entrée ou un `match` : KO si deux occurrences successives, ou un bord de période, sont séparées de plus de `max_gap`. Exige un horodatage. |
+
+Ce que compte un contrôle : les entrées sélectionnées (règle d'entrée ou `match`), les rafales (fenêtre), les manques (séquence `missing`) ou les suivis (séquence `followed_by`).
+
+Exemple (`profiles/java-logback.json`) :
+
+```json
+"preanalyse": {
+  "max_details": 10,
+  "checks": [
+    {"name": "aucune-erreur", "kind": "forbidden", "rule": "erreur"},
+    {"name": "pas-de-rafale-erreurs", "kind": "forbidden", "rule": "rafale-erreurs"},
+    {"name": "activite-continue", "kind": "required",
+     "match": {"field": "level", "equals": "INFO"}, "max_gap": "10min"}
+  ]
+}
+```

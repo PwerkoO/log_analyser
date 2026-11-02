@@ -53,8 +53,12 @@ CLES_RACINE = (
     "version", "name", "start_line", "encoding", "fields", "timestamp_field", "date_format",
     "level_field", "levels", "unmatched", "unmatched_limit", "max_entry_lines", "max_line_length", "max_entry_length",
     "max_key_length",
-    "rules", "search", "stats",
+    "rules", "search", "stats", "preanalyse",
 )
+CLES_PREANALYSE = ("checks", "max_details")
+CLES_CONTROLE = ("name", "kind", "description", "rule", "match", "max", "min", "max_gap")
+KINDS_CONTROLE = ("forbidden", "required")
+MAX_DETAILS_DEFAUT = 10
 CLES_SEARCH = ("fields",)
 CLES_STATS = ("count_by", "summary", "by", "top", "max_keys", "max_buckets")
 TYPES_COUNT_BY = ("str", "int")
@@ -219,6 +223,26 @@ Regle = Union[RegleEntree, RegleFenetre, RegleSequence]
 
 
 @dataclass(frozen=True)
+class Controle:
+    """Un contrôle de la section `preanalyse` : « interdit » (`forbidden`) ou « attendu » (`required`)."""
+    name: str
+    index: int
+    chemin: str
+    kind: str                           # un élément de KINDS_CONTROLE
+    description: str
+    regle: Optional[Regle]              # règle citée par `rule` ; None si `match` en ligne
+    match: Optional[Noeud]              # matcher d'entrée en ligne ; None si `rule`
+    seuil: int                          # forbidden : maximum toléré (0 par défaut) ; required : minimum (1)
+    max_gap: Optional[datetime.timedelta]   # required : plus long silence toléré (bords de période compris)
+
+
+@dataclass(frozen=True)
+class ParamPreanalyse:
+    controles: Tuple[Controle, ...]
+    max_details: int                    # cas listés au plus par contrôle KO
+
+
+@dataclass(frozen=True)
 class Profil:
     source: str
     version: int
@@ -246,6 +270,7 @@ class Profil:
     max_entry_length: int = MAX_ENTREE_DEFAUT   # au-delà, les lignes de suite d'une entrée ne sont plus gardées
     max_key_length: int = MAX_CLE_DEFAUT     # valeurs texte de group_by / correlate : coupées à cette longueur
     avertissements: Tuple["ErreurValidation", ...] = ()   # regex à risque de lenteur extrême : le profil reste valide
+    preanalyse: Optional["ParamPreanalyse"] = None   # section `preanalyse` (None : le profil ne définit aucun contrôle)
 
 
 @dataclass(frozen=True)
@@ -592,6 +617,7 @@ class _Validateur:
         search_fields = self.search(d)
         self.timestamp_field = timestamp_field
         stats = self.stats_racine(d)
+        preanalyse = self.preanalyse(d, regles, timestamp_field)
         if self.erreurs or regles is None or start_line is None:
             return None
         return Profil(
@@ -608,7 +634,7 @@ class _Validateur:
             search_fields=search_fields, stats=MappingProxyType(stats),
             max_line_length=max_line_length or MAX_LIGNE_DEFAUT, max_key_length=max_key_length or MAX_CLE_DEFAUT,
             max_entry_length=max(max_entry_length or MAX_ENTREE_DEFAUT, max_line_length or MAX_LIGNE_DEFAUT),
-            avertissements=tuple(self.avertissements),
+            avertissements=tuple(self.avertissements), preanalyse=preanalyse,
         )
 
     def version(self, d: Dict[str, Any]) -> Optional[int]:
@@ -1143,6 +1169,113 @@ class _Validateur:
             self.err(_cle(chemin, cle), "obligatoire")
             return None
         return self.noeud(r[cle], _cle(chemin, cle), 0)
+
+    # -- pré-analyse
+
+    def preanalyse(self, d: Dict[str, Any], regles: Optional[Tuple[Regle, ...]],
+                   timestamp_field: Optional[str]) -> Optional[ParamPreanalyse]:
+        """Section `preanalyse` : contrôles « interdit » / « attendu » sur des règles ou des matchers en ligne."""
+        v = d.get("preanalyse", _MANQUANT)
+        if v is _MANQUANT:
+            return None
+        if not isinstance(v, dict):
+            self.err("preanalyse", "objet attendu")
+            return None
+        for cle in v:
+            if cle not in CLES_PREANALYSE:
+                self.err(_cle("preanalyse", cle), "clé inconnue" + _suggestion(cle, CLES_PREANALYSE))
+        max_details = self.entier(v, "max_details", "preanalyse", MAX_DETAILS_DEFAUT, 1)
+        liste = v.get("checks", _MANQUANT)
+        if liste is _MANQUANT:
+            self.err("preanalyse.checks", "obligatoire (liste non vide de contrôles)")
+            return None
+        if not isinstance(liste, list) or not liste:
+            self.err("preanalyse.checks", "liste non vide attendue")
+            return None
+        self.definis_plus_loin = {}   # les règles sont toutes lues : tous les champs extraits sont visibles
+        self.regle_courante = -1
+        brutes = d.get("rules")
+        noms_regles = set(r["name"] for r in brutes
+                          if isinstance(r, dict) and isinstance(r.get("name"), str)) if isinstance(brutes, list) else set()
+        par_nom = {r.name: r for r in regles or ()}
+        noms = {}  # type: Dict[str, int]
+        controles = []  # type: List[Controle]
+        for i, c in enumerate(liste):
+            controle = self.controle(i, c, noms, noms_regles, par_nom, timestamp_field)
+            if controle is not None:
+                controles.append(controle)
+        if max_details is None or len(controles) != len(liste):
+            return None
+        return ParamPreanalyse(tuple(controles), max_details)
+
+    def controle(self, i: int, c: Any, noms: Dict[str, int], noms_regles: Any, par_nom: Dict[str, Regle],
+                 timestamp_field: Optional[str]) -> Optional[Controle]:
+        chemin = "preanalyse.checks[%d]" % i
+        if not isinstance(c, dict):
+            self.err(chemin, "objet attendu")
+            return None
+        avant = len(self.erreurs)
+        for cle in c:
+            if cle not in CLES_CONTROLE:
+                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_CONTROLE))
+        name = c.get("name", _MANQUANT)
+        if name is _MANQUANT:
+            self.err(_cle(chemin, "name"), "obligatoire")
+        elif not isinstance(name, str) or not name.strip():
+            self.err(_cle(chemin, "name"), "texte non vide attendu")
+        elif name in noms:
+            self.err(_cle(chemin, "name"), "nom déjà pris par preanalyse.checks[%d]" % noms[name])
+        else:
+            noms[name] = i
+        kind = c.get("kind", _MANQUANT)
+        if kind is _MANQUANT:
+            self.err(_cle(chemin, "kind"), "obligatoire (%s)" % ", ".join(KINDS_CONTROLE))
+            kind = None
+        elif not isinstance(kind, str) or kind not in KINDS_CONTROLE:
+            self.err(_cle(chemin, "kind"), "kind inconnu %s (attendu : %s)%s"
+                     % (_montrer(kind), ", ".join(KINDS_CONTROLE), _suggestion(kind, KINDS_CONTROLE)))
+            kind = None
+        description = c.get("description", "")
+        if not isinstance(description, str):
+            self.err(_cle(chemin, "description"), "texte attendu")
+            description = ""
+        regle = None  # type: Optional[Regle]
+        match = None  # type: Optional[Noeud]
+        if "rule" not in c and "match" not in c:
+            self.err(chemin, "indiquer « rule » (règle du profil) ou « match » (matcher en ligne)")
+        elif "rule" in c and "match" in c:
+            self.err(chemin, "« rule » et « match » s'excluent")
+        elif "rule" in c:
+            nom_regle = c["rule"]
+            if not isinstance(nom_regle, str) or nom_regle not in noms_regles:
+                self.err(_cle(chemin, "rule"), "règle inconnue %s%s"
+                         % (_montrer(nom_regle), _suggestion(nom_regle, noms_regles)))
+            else:
+                regle = par_nom.get(nom_regle)   # None : règle elle-même invalide, déjà signalée
+        else:
+            match = self.noeud(c["match"], _cle(chemin, "match"), 0)
+        seuil = 0
+        if kind is not None:
+            propre, etranger = ("max", "min") if kind == "forbidden" else ("min", "max")
+            seuil = 0 if kind == "forbidden" else 1
+            if etranger in c:
+                self.err(_cle(chemin, etranger), "réservé aux contrôles « %s »" % ("required" if kind == "forbidden" else "forbidden"))
+            if propre in c:
+                lu = self.entier(c, propre, chemin, seuil, 0 if kind == "forbidden" else 1)
+                seuil = seuil if lu is None else lu
+        max_gap = None  # type: Optional[datetime.timedelta]
+        if "max_gap" in c:
+            ch_gap = _cle(chemin, "max_gap")
+            if kind == "forbidden":
+                self.err(ch_gap, "réservé aux contrôles « required »")
+            elif regle is not None and not isinstance(regle, RegleEntree):
+                self.err(ch_gap, "ne s'applique pas à une règle de fenêtre ou de séquence (règle d'entrée ou « match » attendu)")
+            elif timestamp_field is None and not self.horodatage_en_erreur and self.groupes_connus:
+                self.err(ch_gap, "exige un timestamp_field de type date (groupe « date » typé date, ou clé timestamp_field)")
+            max_gap = self.duree(c, "max_gap", chemin)
+        if len(self.erreurs) != avant or not isinstance(name, str) or kind is None:
+            return None
+        return Controle(name, i, chemin, kind, description, regle, match, seuil, max_gap)
 
     def duree(self, r: Dict[str, Any], cle: str, chemin: str) -> Optional[datetime.timedelta]:
         c = _cle(chemin, cle)
