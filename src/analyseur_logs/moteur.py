@@ -30,6 +30,7 @@ from analyseur_logs.parser import Entree, Statistiques, lire_fichier
 
 Evenement = Tuple[int, int, int, int, int, Tuple[Any, ...]]
 Sortie = Callable[[Evenement], None]
+Observateurs = Dict[str, Callable[["Entree"], None]]   # nom de règle d'entrée -> appelé quand elle sélectionne
 T, FICHIER, LIGNE, REGLE, ROLE, CLE = range(6)
 ROLE_FENETRE, ROLE_FIRST, ROLE_THEN = 0, 1, 2
 CADENCE_ARRET = 0x1000  # `arret` et `progression` sont consultés toutes les 4096 entrées
@@ -49,7 +50,8 @@ class FiltreMulti:
 
 
 Collecte = Callable[[Statistiques, Sortie, int, Callable[[Entree], int]], Callable[[Entree], bool]]
-RegleCompilee = Tuple[str, Callable[[Entree], bool], Optional[Callable[[Entree], None]]]  # (nom, prédicat, action)
+RegleCompilee = Tuple[str, Callable[[Entree], bool], Optional[Callable[[Entree], None]],
+                      Optional[Callable[[Entree], None]]]  # (nom, prédicat, action, observateur)
 
 
 def microsecondes(horodatage: datetime.datetime) -> int:
@@ -67,12 +69,12 @@ class Moteur:
     def __init__(self, profil: Profil, stats: Statistiques, sortie: Optional[Sortie] = None, *,
                  fichier: int = 0, predicats: Optional[Predicats] = None,
                  collecte: Optional[Collecte] = None, multi: bool = True,
-                 filtre: Optional[FiltreMulti] = None) -> None:
+                 filtre: Optional[FiltreMulti] = None, observateurs: Optional[Observateurs] = None) -> None:
         self.profil = profil
         self.stats = stats
         self.traiter = _construire(profil, stats, sortie, fichier,
                                    predicats if predicats is not None else compiler_profil(profil),
-                                   collecte, multi, filtre)
+                                   collecte, multi, filtre, observateurs)
 
     def consommer(self, entrees: Iterable[Entree], arret: Optional[Callable[[], bool]] = None,
                   progression: Optional[Callable[[Statistiques], None]] = None) -> bool:
@@ -99,14 +101,23 @@ class Moteur:
 
 def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], fichier: int,
                 predicats: Predicats, collecte: Optional[Collecte] = None,
-                multi: bool = True, filtre: Optional[FiltreMulti] = None) -> Callable[[Entree], bool]:
+                multi: bool = True, filtre: Optional[FiltreMulti] = None,
+                observateurs: Optional[Observateurs] = None) -> Callable[[Entree], bool]:
     """Fonction `traiter(entree) -> bool` (vrai si une règle d'entrée a sélectionné l'entrée).
+
+    `observateurs` (pré-analyse) : fonctions appelées, au même endroit que le comptage des
+    `selections` et après l'action de la règle, quand la règle d'entrée du même nom sélectionne.
+    Sans observateur, le chemin d'exécution est exactement celui d'avant.
 
     `collecte` (recherche) ajoute une dernière étape, après toutes les règles : elle émet ses
     événements dans `sortie`. `multi=False` n'évalue ni fenêtres ni séquences (recherche seule) ;
     `filtre` limite les règles multi-entrées évaluées et la période de leurs événements.
     """
     choisies = filtre.regles if filtre is not None else None
+    if observateurs:
+        inconnus = sorted(set(observateurs) - set(r.name for r in profil.regles_entree))
+        if inconnus:
+            raise ValueError("observateur sur une règle d'entrée inconnue : %s" % ", ".join(inconnus))
     selections, sans_cle = stats.selections, stats.sans_cle
     temps = _temps()  # un cache pour toutes les étapes : un Moteur sert un fichier, un thread
     hors = _hors_periode(filtre, temps) if filtre is not None else None
@@ -116,7 +127,8 @@ def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], f
     for regle in profil.rules:
         if isinstance(regle, RegleEntree):
             selections[regle.name] = 0
-            bloc.append((regle.name, predicats.entree[i_entree], compiler_action(regle, stats.invalides)))
+            bloc.append((regle.name, predicats.entree[i_entree], compiler_action(regle, stats.invalides),
+                         observateurs.get(regle.name) if observateurs else None))
             i_entree += 1
             continue
         if isinstance(regle, RegleFenetre):
@@ -132,11 +144,11 @@ def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], f
         sans_cle[regle.name] = 0
         if etape is not None:
             if bloc:  # les règles d'entrée qui précèdent s'exécutent avant cette règle
-                etapes.append(_etape_entrees(tuple(bloc), selections))
+                etapes.append(_etape_entrees(tuple(bloc), selections, bool(observateurs)))
                 bloc = []
             etapes.append(etape)
     if bloc:
-        etapes.append(_etape_entrees(tuple(bloc), selections))
+        etapes.append(_etape_entrees(tuple(bloc), selections, bool(observateurs)))
     if collecte is not None:
         if sortie is None:
             raise ValueError("une recherche exige une sortie pour ses événements")
@@ -156,11 +168,32 @@ def _construire(profil: Profil, stats: Statistiques, sortie: Optional[Sortie], f
     return traiter
 
 
-def _etape_entrees(regles: Tuple[RegleCompilee, ...], selections: Dict[str, int]) -> Callable[[Entree], bool]:
-    """Règles d'entrée consécutives : toutes évaluées, action appliquée si sélectionnée."""
+def _etape_entrees(regles: Tuple[RegleCompilee, ...], selections: Dict[str, int],
+                   observee: bool = False) -> Callable[[Entree], bool]:
+    """Règles d'entrée consécutives : toutes évaluées, action appliquée si sélectionnée.
+
+    `observee` : au moins une règle du profil a un observateur ; la variante qui l'appelle n'est
+    construite que dans ce cas, le chemin rapide reste intact.
+    """
+    if observee:
+        def appliquer_observee(e: Entree) -> bool:
+            choisie = False
+            for nom, predicat, executeur, observateur in regles:
+                if predicat(e):
+                    selections[nom] += 1
+                    if executeur is not None:
+                        executeur(e)
+                    if observateur is not None:
+                        observateur(e)
+                    choisie = True
+            return choisie
+        return appliquer_observee
+
+    simples = tuple((nom, predicat, executeur) for nom, predicat, executeur, _ in regles)
+
     def appliquer(e: Entree) -> bool:
         choisie = False
-        for nom, predicat, executeur in regles:
+        for nom, predicat, executeur in simples:
             if predicat(e):
                 selections[nom] += 1
                 if executeur is not None:
@@ -282,7 +315,8 @@ def analyser_fichier(chemin: str, profil: Profil, *, fichier: int = 0, sortie: O
                      predicats: Optional[Predicats] = None, arret: Optional[Callable[[], bool]] = None,
                      progression: Optional[Callable[[Statistiques], None]] = None,
                      stats: Optional[Statistiques] = None, collecte: Optional[Collecte] = None,
-                     multi: bool = True, filtre: Optional[FiltreMulti] = None) -> Resultat:
+                     multi: bool = True, filtre: Optional[FiltreMulti] = None,
+                     observateurs: Optional[Observateurs] = None) -> Resultat:
     """Lit un fichier de log et lui applique les règles du profil.
 
     `sortie` reçoit les événements des fenêtres et séquences (et de la recherche `collecte`, étape
@@ -295,7 +329,8 @@ def analyser_fichier(chemin: str, profil: Profil, *, fichier: int = 0, sortie: O
     """
     if stats is None:
         stats = Statistiques(chemin)
-    moteur = Moteur(profil, stats, sortie, fichier=fichier, predicats=predicats, collecte=collecte, multi=multi, filtre=filtre)
+    moteur = Moteur(profil, stats, sortie, fichier=fichier, predicats=predicats, collecte=collecte, multi=multi, filtre=filtre,
+                     observateurs=observateurs)
     entrees = lire_fichier(chemin, profil, stats)
     try:
         complet = moteur.consommer(entrees, arret, progression)

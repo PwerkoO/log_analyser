@@ -758,5 +758,63 @@ class TestConsommer(unittest.TestCase):
         self.assertEqual(stats.selections, {"r": 3})
 
 
+class TestObservateurs(unittest.TestCase):
+    """Observateurs de règles d'entrée (pré-analyse) : appelés là où `selections` compte."""
+
+    def lancer(self, p: Profil, lignes: List[str], observateurs: Any) -> Any:
+        stats = Statistiques("mem")
+        m = Moteur(p, stats, observateurs=observateurs)
+        m.consommer(lire_entrees(p, lignes, stats))
+        return stats
+
+    def test_appele_exactement_quand_la_regle_selectionne(self) -> None:
+        p = profil_de([entree_seule("err", {"field": "level", "equals": "ERROR"}), entree_seule("tout")])
+        vus = []  # type: List[int]
+        lignes = [ligne(0), ligne(1, "ERROR"), ligne(2), ligne(3, "ERROR")]
+        stats = self.lancer(p, lignes, {"err": lambda e: vus.append(e.lineno)})
+        self.assertEqual(vus, [2, 4])
+        self.assertEqual(stats.selections["err"], len(vus))
+
+    def test_voit_les_champs_extraits_par_la_regle(self) -> None:
+        p = profil_de([extraire("ex", "tag", r"tag=(?P<v>\w+)")])
+        vus = []  # type: List[Any]
+        self.lancer(p, [ligne(0, message="tag=a"), ligne(1, message="rien")],
+                    {"ex": lambda e: vus.append(e.champs.get("tag"))})
+        self.assertEqual(vus, ["a", None])
+
+    def test_plusieurs_blocs_separes_par_une_fenetre(self) -> None:
+        p = profil_de([entree_seule("a"), fenetre("fen"), entree_seule("b")])
+        vus = {"a": 0, "b": 0}
+        stats = Statistiques("mem")
+        m = Moteur(p, stats, lambda ev: None, observateurs={"a": lambda e: vus.__setitem__("a", vus["a"] + 1),
+                                                           "b": lambda e: vus.__setitem__("b", vus["b"] + 1)})
+        m.consommer(lire_entrees(p, [ligne(0), ligne(1)], stats))
+        self.assertEqual(vus, {"a": 2, "b": 2})
+
+    def test_sans_observateur_meme_resultat(self) -> None:
+        p = profil_de([entree_seule("a", {"field": "level", "equals": "ERROR"}), extraire("ex", "tag", r"tag=(?P<v>\w+)")])
+        lignes = [ligne(0, "ERROR", message="tag=a"), ligne(1)]
+        sans = self.lancer(p, lignes, None)
+        avec = self.lancer(p, lignes, {"a": lambda e: None})
+        self.assertEqual((sans.selections, sans.entrees), (avec.selections, avec.entrees))
+
+    def test_observateurs_vides_equivalent_a_aucun(self) -> None:
+        p = profil_de([entree_seule("a")])
+        self.assertEqual(self.lancer(p, [ligne(0)], {}).selections, {"a": 1})
+
+    def test_regle_inconnue_ou_non_entree_refusee(self) -> None:
+        p = profil_de([entree_seule("a"), fenetre("fen")])
+        for nom in ("zzz", "fen"):
+            with self.subTest(nom=nom), self.assertRaises(ValueError):
+                Moteur(p, Statistiques("mem"), observateurs={nom: lambda e: None})
+
+    def test_via_analyser_fichier(self) -> None:
+        profil = charger_profil(EXEMPLE)
+        vus = []  # type: List[int]
+        res = analyser_fichier(os.path.join(FIXTURES, "sequence.log"), profil,
+                               observateurs={"extraire-requete": lambda e: vus.append(1)})
+        self.assertEqual(len(vus), res.stats.selections["extraire-requete"])
+
+
 if __name__ == "__main__":
     unittest.main()
