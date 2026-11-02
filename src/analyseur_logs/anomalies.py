@@ -62,6 +62,15 @@ class Detecteur:
     def then_seuls(self) -> int:
         return sum(s.then_seuls for s in self._liste)
 
+    def pertes(self, index: int) -> int:
+        """Groupes évincés (fenêtre) ou attentes débordées (séquence) de la règle `index` : au-delà de
+        zéro, ses détections peuvent être incomplètes."""
+        if index in self._fenetres:
+            return self._fenetres[index].evictions
+        if index in self._sequences:
+            return self._sequences[index].debordements
+        return 0
+
     # -- flux
 
     def traiter(self, evenement: Evenement) -> List[Detection]:

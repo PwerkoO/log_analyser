@@ -1,0 +1,93 @@
+"""Pré-analyse, côté flux trié : silences, rafales, séquences, puis un verdict par contrôle.
+
+`Verificateur` consomme `Analyse.evenements()` (voir `preanalyse` pour les contrôles et leurs constats),
+aiguille les événements de silence vers leur `Trou` et les autres vers le `Detecteur`, puis rend les
+`Verdict`. Séparé de `preanalyse` pour que `ordre` puisse importer celui-ci sans cycle.
+"""
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from analyseur_logs.anomalies import Detecteur
+from analyseur_logs.config import Controle
+from analyseur_logs.detection import INCOMPLET, Detection
+from analyseur_logs.moteur import FICHIER, LIGNE, REGLE, T, Evenement, microsecondes
+from analyseur_logs.preanalyse import (INCERTAIN, KO, OK, CalculPreanalyse, ConstatEntree, Constats,
+                                       DemandePreanalyse, Trou, Verdict, _en_microsecondes)
+
+
+def bornes_periode(analyse: Any, demande: DemandePreanalyse) -> Tuple[Optional[int], Optional[int]]:
+    """(début, fin) de la période en µs : `--from`/`--to` sinon dates lues ; fin = dernière date lue,
+    ramenée à la veille de `--to`."""
+    minima = [r.stats.horodatage_min for r in analyse.resultats if r.stats.horodatage_min is not None]
+    maxima = [r.stats.horodatage_max for r in analyse.resultats if r.stats.horodatage_max is not None]
+    debut = demande.depuis if demande.depuis is not None else (microsecondes(min(minima)) if minima else None)
+    fin = microsecondes(max(maxima)) if maxima else None
+    if fin is not None and demande.jusqua is not None:
+        fin = min(fin, demande.jusqua - 1)
+    return debut, fin
+
+
+class Verificateur:
+    """Consomme le flux trié (`Analyse.evenements()`) puis rend un verdict par contrôle retenu."""
+
+    def __init__(self, calcul: CalculPreanalyse, debut: Optional[int], fin: Optional[int]) -> None:
+        self.calcul = calcul
+        self.debut, self.fin = debut, fin
+        noms_regles = [c.regle.name for c in calcul.sur_flux if c.regle is not None]
+        self.detecteur = Detecteur(calcul.profil, noms_regles) if noms_regles else None
+        self.trous = {nom: Trou(_en_microsecondes(c.max_gap), calcul.details, debut)
+                      for c in calcul.silences for nom in [c.name] if c.max_gap is not None}   # type: Dict[str, Trou]
+        self._par_index = {calcul.index_silence[nom]: self.trous[nom] for nom in self.trous}
+        self.detections = {}  # type: Dict[str, List[Detection]]
+        self.incomplets = {}  # type: Dict[str, int]
+
+    def traiter(self, evenement: Evenement) -> None:
+        trou = self._par_index.get(evenement[REGLE])
+        if trou is not None:
+            trou.evenement(evenement[T], evenement[FICHIER], evenement[LIGNE])
+        elif self.detecteur is not None and evenement[REGLE] < len(self.calcul.profil.rules):
+            self._garder(self.detecteur.traiter(evenement))
+
+    def _garder(self, detections: Iterable[Detection]) -> None:
+        for d in detections:
+            if d.genre == INCOMPLET:
+                self.incomplets[d.regle] = self.incomplets.get(d.regle, 0) + 1
+                continue
+            liste = self.detections.setdefault(d.regle, [])
+            if len(liste) < self.calcul.details:
+                liste.append(d)
+
+    def verdicts(self, analyse: Any, constats: Optional[Constats]) -> List[Verdict]:
+        """Verdicts dans l'ordre des contrôles ; `constats` : ceux de tous les fichiers fusionnés."""
+        if self.detecteur is not None:
+            self._garder(self.detecteur.fin_de_flux(analyse, self.calcul.demande.jusqua))
+        for trou in self.trous.values():
+            trou.terminer(self.fin)
+        return [self._verdict(c, constats) for c in self.calcul.controles]
+
+    def _verdict(self, c: Controle, constats: Optional[Constats]) -> Verdict:
+        v = Verdict(c, OK, 0)
+        if c in self.calcul.sur_entrees:
+            constat = constats.par_controle[c.name] if constats is not None else ConstatEntree(self.calcul.details)
+            v.nombre, v.sans_date = constat.compte, constat.sans_date
+            v.cas = [(e[T], e[FICHIER], e[LIGNE], e[5][0]) for e in constat.cas.gardes()]
+            v.reste = max(0, v.nombre - v.sans_date - len(v.cas))
+        elif c.regle is not None:
+            nom = c.regle.name
+            v.nombre = self.detecteur.detections.get(nom, 0) if self.detecteur is not None else 0
+            v.detections = list(self.detections.get(nom, []))
+            v.incomplets = self.incomplets.get(nom, 0)
+            v.reste = max(0, v.nombre - len(v.detections))
+            if self.detecteur is not None:
+                v.pertes = self.detecteur.pertes(c.regle.index)
+        trou = self.trous.get(c.name)
+        if trou is not None:
+            v.trous, v.plus_longs = trou.nombre, trou.plus_longs()
+        if c.kind == "forbidden":
+            ko = v.nombre > c.seuil
+        else:
+            ko = v.nombre < c.seuil or v.trous > 0
+        # un verdict peut être faux si l'état borné d'une fenêtre ou d'une séquence a perdu des cas :
+        # OK d'un « interdit » (cas perdus) ou KO d'un « attendu » (cas perdus qui l'auraient satisfait)
+        incertain = v.pertes > 0 and ((c.kind == "forbidden" and not ko) or (c.kind == "required" and ko))
+        v.statut = INCERTAIN if incertain else (KO if ko else OK)
+        return v
