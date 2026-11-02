@@ -35,6 +35,7 @@ from analyseur_logs.ordre import (GARDER_MAX_PARALLELE, OCTETS_PAR_EVENEMENT, An
                                   capacite_tampon, traiter_fichier)
 from analyseur_logs.parser import Statistiques
 from analyseur_logs.preanalyse import CalculPreanalyse, DemandePreanalyse
+from analyseur_logs.execution import CalculExecution, DemandeExecution
 from analyseur_logs.recherche import DemandeRecherche, Recherche
 from analyseur_logs.stats import CalculStats, DemandeStats
 from analyseur_logs.suites import DossierSession, ErreurProcessus, ErreurTri
@@ -49,7 +50,8 @@ def _initialiser(texte: str, source: str, evt_arret: Any, file_prog: Any, echec:
                  dossier: Optional[str], demande: Optional[DemandeRecherche] = None,
                  filtre: Optional[FiltreMulti] = None, stats: Optional[DemandeStats] = None,
                  parent: Optional[int] = None, octets_evenement: int = OCTETS_PAR_EVENEMENT,
-                 preanalyse: Optional[DemandePreanalyse] = None) -> None:
+                 preanalyse: Optional[DemandePreanalyse] = None,
+                 execution: Optional[DemandeExecution] = None) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # le parent décide de l'arrêt et nettoie
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -63,7 +65,8 @@ def _initialiser(texte: str, source: str, evt_arret: Any, file_prog: Any, echec:
                  echec=echec, capacite=capacite, session=session,
                  recherche=Recherche(profil, demande) if demande is not None else None, filtre=filtre,
                  calcul_stats=CalculStats(profil, stats) if stats is not None else None,
-                 calcul_preanalyse=CalculPreanalyse(profil, preanalyse) if preanalyse is not None else None)
+                 calcul_preanalyse=CalculPreanalyse(profil, preanalyse) if preanalyse is not None else None,
+                 calcul_execution=CalculExecution(profil, execution) if execution is not None else None)
 
 
 def _travail(index: int, chemin: str) -> ResultatFichier:
@@ -82,7 +85,8 @@ def _travail(index: int, chemin: str) -> ResultatFichier:
 
     resultat = traiter_fichier(index, chemin, _ETAT["profil"], _ETAT["predicats"], _ETAT["capacite"],
                                GARDER_MAX_PARALLELE, _ETAT["session"], arret, rapport, _ETAT["recherche"], _ETAT["filtre"], _ETAT["calcul_stats"],
-                               _ETAT["octets_evenement"], _ETAT["calcul_preanalyse"])
+                               _ETAT["octets_evenement"], _ETAT["calcul_preanalyse"],
+                               _ETAT["calcul_execution"])
     if resultat.erreur is not None:
         with echec.get_lock():
             if index < echec.value:
@@ -202,13 +206,17 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
         return analyse.lire_sequentiel()
     capacite = capacite_tampon(analyse.reglages.memoire, processus, analyse.octets_evenement)
     # une recherche qui ne fait que compter n'écrit rien : pas de dossier temporaire du tout
-    dossier = None if analyse.demande is not None and analyse.demande.compter else analyse.session.preparer()
+    # (idem pour une exécution de règles qui compte sans fenêtre ni séquence)
+    sans_disque = ((analyse.demande is not None and analyse.demande.compter)
+                   or (analyse.calcul_execution is not None and analyse.calcul_execution.demande.compter
+                       and not analyse.calcul_execution.regles_multi))
+    dossier = None if sans_disque else analyse.session.preparer()
     etat = {}  # type: Dict[int, Tuple[int, int, int, int]]
     recus = {}  # type: Dict[int, ResultatFichier]
     erreurs = {}  # type: Dict[int, BaseException]
     initargs = (analyse.texte_profil, analyse.source_profil, evt_arret, file_prog, echec, capacite, dossier,
                 analyse.demande, analyse.filtre, analyse.demande_stats, os.getpid(), analyse.octets_evenement,
-                analyse.demande_preanalyse)
+                analyse.demande_preanalyse, analyse.demande_execution)
     ouvriers = []  # type: List[Any]
 
     def vider() -> None:
