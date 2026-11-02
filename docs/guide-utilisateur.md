@@ -411,7 +411,8 @@ Les exports ajoutent la **provenance** : profil et son empreinte, commande compl
 ./analyseur-logs report profil.json /mnt/partage/logs --format html -o rapport.html
 ```
 
-Un bilan de lecture, les statistiques (comme `stats`) et les anomalies (comme `anomalies`) en une seule lecture,
+Un bilan de lecture, les statistiques (comme `stats`), le nombre d'entrées retenues par chaque règle d'entrée
+du profil et les anomalies (comme `anomalies`, règles `window` et `sequence`) en une seule lecture,
 en `texte`, `csv` ou `html`. Il porte lui aussi sa provenance. Les options de statistiques (`--count-by`,
 `--summary`, `--by`...) et d'anomalies (`--rule`, `--details`...) s'y appliquent.
 

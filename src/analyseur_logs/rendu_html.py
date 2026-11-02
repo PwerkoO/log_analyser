@@ -141,6 +141,13 @@ def _duree_pas(serie: Serie) -> str:
     return formater_duree(serie.pas / 1e6)
 
 
+def _bloc_regles_entree(syn: Synthese) -> str:
+    if not syn.regles_entree:
+        return '<p class="doux">aucune règle d\'entrée dans ce profil</p>'
+    lignes = ["<tr>%s%s</tr>" % (_cellule(nom), _cellule(syn.selections.get(nom, 0), "n")) for nom in syn.regles_entree]
+    return _tableau([("règle", False), ("entrées retenues", True)], lignes)
+
+
 def _bloc_anomalies(syn: Synthese) -> str:
     if not syn.regles_anomalies:
         return '<p class="doux">aucune règle de fenêtre ni de séquence dans ce profil</p>'
@@ -207,9 +214,10 @@ def page_html(syn: Synthese) -> str:
         "<h1>%s</h1><p class=\"doux\">%d fichier(s) : <span class=\"mono\">%s</span></p>"
         "<h2>Bilan</h2><section><ul>%s</ul></section>"
         "<h2>Statistiques</h2><section><p>%s</p>%s</section>"
+        "<h2>Règles d'entrée — %d règle(s)</h2><section>%s</section>"
         "<h2>Anomalies — %d détection(s)</h2><section>%s</section>%s"
         % (_t(titre), len(syn.bilan.fichiers), _t(fichiers), bilan, _t(comptes), "".join(stats),
-           syn.total_detections(), _bloc_anomalies(syn),
+           len(syn.regles_entree), _bloc_regles_entree(syn), syn.total_detections(), _bloc_anomalies(syn),
            "<h2>Provenance</h2><section>%s</section>" % _bloc_provenance(syn.provenance)
            if syn.provenance is not None else ""))
     return _enveloppe(titre, generateur, corps)

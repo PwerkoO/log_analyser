@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from analyseur_logs.anomalies import Detecteur
-from analyseur_logs.config import ParamStats, Profil
+from analyseur_logs.config import ParamStats, Profil, RegleEntree
 from analyseur_logs.detection import INCOMPLET, Detection
 from analyseur_logs.ordre import Analyse, Bilan
 from analyseur_logs.provenance import Provenance
@@ -37,6 +37,8 @@ class Synthese:
     debordements: int = 0
     then_seuls: int = 0
     provenance: Optional[Provenance] = None       # d'où vient le rapport (None : pas d'en-tête de provenance)
+    regles_entree: Tuple[str, ...] = ()           # règles d'entrée du profil, dans l'ordre du profil
+    selections: Dict[str, int] = field(default_factory=dict)   # par règle d'entrée : entrées retenues
 
     def total_detections(self) -> int:
         return sum(self.totaux.values())
@@ -55,6 +57,8 @@ def construire_synthese(analyse: Analyse, bilan: Bilan, profil: Profil, params: 
         raise ValueError("synthèse sans statistiques")
     synthese = Synthese(profil.name, bilan, tuple(fichiers_courts), bilan.agregat, params, types, avec_ms, periode,
                         cles, tuple(regles), max_detections)
+    synthese.regles_entree = tuple(r.name for r in profil.rules if isinstance(r, RegleEntree))
+    synthese.selections = {nom: bilan.total.selections.get(nom, 0) for nom in synthese.regles_entree}
     if detecteur is None:
         return synthese
     for nom in regles:

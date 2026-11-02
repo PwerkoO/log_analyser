@@ -1078,6 +1078,23 @@ def rapport(*options: str, fichiers: Tuple[str, ...] = (RAFALE, SEQUENCE, SIMPLE
 
 
 class TestReport(unittest.TestCase):
+    def test_regles_entree_dans_les_trois_formats(self) -> None:
+        with open(EXEMPLE, encoding="utf-8") as f:
+            profil = json.load(f)
+        entree = [r["name"] for r in profil["rules"] if r.get("kind", "entry") == "entry"]
+        self.assertTrue(entree)
+        code, out, _ = rapport()
+        self.assertEqual(code, 0)
+        self.assertIn("== Règles d'entrée : %d règle(s) ==" % len(entree), out)
+        self.assertTrue(out.index("== Statistiques ==") < out.index("== Règles d'entrée") < out.index("== Anomalies"))
+        for nom in entree:
+            self.assertIn("%s : " % nom, out.split("== Règles d'entrée")[1].split("== Anomalies")[0])
+        _, csv_out, _ = rapport("--format", "csv")
+        for nom in entree:
+            self.assertTrue(any(l.startswith("regle_entree,%s,selections," % nom) for l in csv_out.splitlines()), nom)
+        _, page, _ = rapport("--format", "html")
+        self.assertIn("Règles d'entrée — %d règle(s)" % len(entree), page)
+
     def test_texte_sections(self) -> None:
         code, out, err = rapport("--count-by", "level", "--summary", "duree")
         self.assertEqual(code, 0)

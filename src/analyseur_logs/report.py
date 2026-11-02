@@ -564,6 +564,13 @@ def lignes_csv_provenance(p: Provenance) -> List[List[Any]]:
     return lignes
 
 
+def lignes_regles_entree(syn: Synthese) -> List[str]:
+    """Une ligne par règle d'entrée du profil : combien d'entrées elle retient."""
+    if not syn.regles_entree:
+        return ["aucune règle d'entrée dans ce profil"]
+    return ["%s : %d entrée(s) retenue(s)" % (_nettoyer(nom), syn.selections.get(nom, 0)) for nom in syn.regles_entree]
+
+
 def lignes_rapport(syn: Synthese, couleur: bool = False, details: bool = False) -> List[str]:
     """Rapport texte : en-tête, bilan, statistiques, anomalies."""
     entete = "Rapport — profil « %s » — %d fichier(s) : %s" % (
@@ -576,6 +583,8 @@ def lignes_rapport(syn: Synthese, couleur: bool = False, details: bool = False) 
     lignes.extend(lignes_bilan_synthese(syn))
     lignes.extend(["", "== Statistiques =="])
     lignes.extend(lignes_stats(syn.agregat, syn.params, syn.types))
+    lignes.extend(["", "== Règles d'entrée : %d règle(s) ==" % len(syn.regles_entree)])
+    lignes.extend(lignes_regles_entree(syn))
     lignes.extend(["", "== Anomalies : %d détection(s) ==" % syn.total_detections()])
     lignes.extend(lignes_detections_synthese(syn, couleur, details))
     return lignes
@@ -594,6 +603,8 @@ def ecrire_csv_synthese(syn: Synthese, sortie: TextIO) -> int:
         ecrivain.writerows(provenance)
         n = len(provenance) + ecrire_csv_stats(syn.agregat, syn.params, syn.types, sortie, entete=False)
     lignes = []  # type: List[List[Any]]
+    for nom in syn.regles_entree:
+        lignes.append(["regle_entree", _texte_csv(nom), "selections", syn.selections.get(nom, 0), ""])
     for nom in syn.regles_anomalies:
         lignes.append(["anomalie_total", _texte_csv(nom), "detections", syn.totaux.get(nom, 0), ""])
         lignes.append(["anomalie_total", _texte_csv(nom), "incomplets", syn.totaux_incomplets.get(nom, 0), ""])
