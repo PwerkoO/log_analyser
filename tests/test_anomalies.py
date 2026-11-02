@@ -109,6 +109,34 @@ class TestFlux(unittest.TestCase):
         self.assertNotIn("R6", [d.cle[0] for d in sorties])
         self.assertNotIn(INCOMPLET, {d.genre for d in sorties})
 
+    def test_flux_egale_traiter_puis_fin_de_flux(self) -> None:
+        # non-régression du remaniement : `flux` = chaque événement dans `traiter`, puis `fin_de_flux`
+        for nom in ("sequence.log", "rafale.log"):
+            for sans_incomplets in (False, True):
+                with self.subTest(log=nom, sans_incomplets=sans_incomplets):
+                    texte = lire_texte_profil(EXEMPLE)
+                    with Analyse([fixture(nom)], texte, "exemple", Reglages(processus=1)) as a:
+                        a.lire()
+                        attendu = list(Detecteur(a.profil).flux(a, sans_incomplets=sans_incomplets))
+                    with Analyse([fixture(nom)], texte, "exemple", Reglages(processus=1)) as a:
+                        a.lire()
+                        detecteur = Detecteur(a.profil)
+                        obtenu = []  # type: List[Detection]
+                        for evenement in a.evenements():
+                            obtenu.extend(detecteur.traiter(evenement))
+                        obtenu.extend(detecteur.fin_de_flux(a, sans_incomplets=sans_incomplets))
+                    self.assertEqual(obtenu, attendu)
+                    self.assertTrue(attendu)
+
+    def test_fin_de_flux_analyse_annulee(self) -> None:
+        with Analyse([fixture("sequence.log")], lire_texte_profil(EXEMPLE), "exemple", Reglages(processus=1)) as a:
+            a.lire()
+            detecteur = Detecteur(a.profil)
+            for evenement in a.evenements():
+                detecteur.traiter(evenement)
+            a.complet = False
+            self.assertEqual(list(detecteur.fin_de_flux(a)), [])
+
     def test_terminer_une_seule_fois(self) -> None:
         profil = charger_profil_texte(lire_texte_profil(EXEMPLE), "exemple")
         detecteur = Detecteur(profil)

@@ -93,6 +93,13 @@ class Detecteur:
         """
         for evenement in analyse.evenements():
             yield from self.traiter(evenement)
+        yield from self.fin_de_flux(analyse, jusqua, sans_incomplets)
+
+    def fin_de_flux(self, analyse: Analyse, jusqua: Optional[int] = None,
+                    sans_incomplets: bool = False) -> Iterator[Detection]:
+        """Manques puis (sauf `sans_incomplets`) incomplets de fin de flux, une fois tous les événements
+        de `analyse` passés à `traiter`. Rien si l'analyse est annulée. Appelé par `flux` ; un autre
+        consommateur du flux trié (pré-analyse) l'appelle après avoir lu lui-même les événements."""
         if not analyse.complet:   # annulée : ni manques ni incomplets
             return
         dates = [r.stats.horodatage_max for r in analyse.resultats if r.stats.horodatage_max is not None]
