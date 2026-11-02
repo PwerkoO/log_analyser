@@ -95,6 +95,15 @@ class TestLimiteEtCompte(unittest.TestCase):
             self.assertLessEqual(len(liste), 1)
             self.assertEqual(s.limite_atteinte, complet.total > 1)
 
+    def test_limite_dans_la_lecture_donne_les_memes_premiers_resultats(self) -> None:
+        regles = ("extraire-requete", "extraire-mesures", "erreur-lente")
+        _, sans, _ = lire(DemandeExecution(regles), limite=2)
+        for processus in (1, 2):
+            with self.subTest(processus=processus):
+                secs, avec, _ = lire(DemandeExecution(regles, limite=2), processus=processus, limite=2)
+                self.assertEqual(avec, sans)
+                self.assertEqual([s.total for s in secs], [13, 5, 2])
+
     def test_compter_sans_liste(self) -> None:
         demande = DemandeExecution(("erreur-lente", "rafale-erreurs", "requete-sans-reponse"), compter=True)
         with Analyse(TOUS, texte_profil(), EXEMPLE, Reglages(processus=1), execution=demande) as a:

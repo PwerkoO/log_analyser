@@ -44,10 +44,11 @@ def executer(demande: DemandeExecution, lignes: List[str], **extra: Any
     retenues = calcul.nouvelles_retenues()
     stats = Statistiques("mem")
     evenements = []  # type: List[Any]
-    observateurs, collecte = calcul.brancher(retenues)
+    observateurs, collecte, vider = calcul.brancher(retenues)
     moteur = Moteur(profil, stats, evenements.append, collecte=collecte, filtre=calcul.filtre(),
                     observateurs=observateurs)
     moteur.consommer(lire_entrees(profil, lignes, stats))
+    evenements.extend(vider())
     evenements.sort(key=lambda e: (e[0], e[1], e[2], e[3]))
     return evenements, retenues, stats, calcul
 
@@ -135,6 +136,28 @@ class TestEvenements(unittest.TestCase):
         profil = charger_profil_texte(json.dumps(donnees), "p.json")
         with self.assertRaises(ErreurConfig):
             CalculExecution(profil, DemandeExecution(("erreurs",)))
+
+
+class TestLimite(unittest.TestCase):
+    def test_garde_les_plus_anciens_par_regle_sans_perdre_les_totaux(self) -> None:
+        lignes = [ligne(m, "ERROR") for m in (5, 1, 3, 2, 4)]   # fichier dans le désordre
+        ev, retenues, stats, _ = executer(DemandeExecution(("erreurs", "tout"), limite=2), lignes)
+        self.assertEqual(retenues.par_regle, {"erreurs": 5, "tout": 5})
+        par_regle = {}  # type: Dict[int, List[int]]
+        for e in ev:
+            par_regle.setdefault(e[3], []).append(e[0])
+        self.assertEqual(sorted(par_regle.values()), [[instant(1), instant(2)]] * 2)
+        self.assertEqual(stats.evenements, 10)
+
+    def test_limite_plus_grande_que_le_tampon_ignoree(self) -> None:
+        profil = charger_profil_texte(json.dumps(profil_json()), "p.json")
+        calcul = CalculExecution(profil, DemandeExecution(("tout",), limite=100))
+        retenues = calcul.nouvelles_retenues()
+        stats, ev = Statistiques("mem"), []  # type: Statistiques, List[Any]
+        observateurs, collecte, vider = calcul.brancher(retenues, capacite=10)
+        Moteur(profil, stats, ev.append, collecte=collecte, filtre=calcul.filtre(),
+               observateurs=observateurs).consommer(lire_entrees(profil, [ligne(m) for m in range(5)], stats))
+        self.assertEqual((len(ev), vider()), (5, []))
 
 
 class TestRetenues(unittest.TestCase):

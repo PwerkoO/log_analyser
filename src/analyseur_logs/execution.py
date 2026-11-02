@@ -21,9 +21,9 @@ from dataclasses import dataclass
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, RegleEntree
-from analyseur_logs.moteur import FiltreMulti, Observateurs, Sortie
+from analyseur_logs.moteur import Evenement, FiltreMulti, Observateurs, Sortie
 from analyseur_logs.parser import Entree, Statistiques
-from analyseur_logs.recherche import DemandeRecherche, Recherche
+from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche
 
 SOURCE = "run"
 
@@ -38,6 +38,8 @@ class DemandeExecution:
     depuis: Optional[int] = None            # µs, inclus
     jusqua: Optional[int] = None            # µs, exclu
     compter: bool = False                   # seuls les nombres comptent : aucun événement d'entrée n'est produit
+    limite: Optional[int] = None            # résultats listés au plus par règle d'entrée : chaque fichier ne garde que
+                                            # les `limite` plus anciens (les totaux restent exacts)
 
 
 def regles_voulues(profil: Profil, noms: Optional[Sequence[str]], source: str = SOURCE) -> Tuple[str, ...]:
@@ -110,9 +112,14 @@ class CalculExecution:
     def nouvelles_retenues(self) -> Retenues:
         return Retenues([r.name for r in self.regles_entree])
 
-    def brancher(self, retenues: Retenues) -> Tuple[Observateurs, Callable[..., Callable[[Entree], bool]]]:
-        """(observateurs, étape de collecte) d'un fichier ; les deux partagent la liste des règles qui ont
-        retenu l'entrée courante. Sans règle d'entrée choisie : ({}, étape qui ne fait rien)."""
+    def brancher(self, retenues: Retenues, capacite: Optional[int] = None
+                 ) -> Tuple[Observateurs, Callable[..., Callable[[Entree], bool]], Callable[[], List[Evenement]]]:
+        """(observateurs, étape de collecte, vidage) d'un fichier ; les deux premiers partagent la liste des règles
+        qui ont retenu l'entrée courante. Sans règle d'entrée choisie : ({}, étape qui ne fait rien, vidage vide).
+
+        Avec `limite` (qui tient dans `capacite`, le tampon de tri), chaque règle d'entrée garde ses `limite` plus
+        anciens événements en mémoire (`Limiteur`) : ni tri ni disque pour le reste. L'appelant ajoute à son tri les
+        événements rendus par le vidage, à la fin du fichier."""
         marques = []  # type: List[RegleEntree]
         observateurs = {}  # type: Observateurs
         for regle in self.regles_entree:
@@ -121,6 +128,10 @@ class CalculExecution:
         depuis, jusqua = self.demande.depuis, self.demande.jusqua
         borne = depuis is not None or jusqua is not None
         compter = self.demande.compter
+        limite = self.demande.limite
+        limiteurs = ({r.index: Limiteur(limite) for r in self.regles_entree}
+                     if limite is not None and not compter and (capacite is None or limite <= capacite)
+                     else {})   # type: Dict[int, Limiteur]
 
         def etape(stats: Statistiques, sortie: Sortie, fichier: int,
                   temps: Callable[[Entree], int]) -> Callable[[Entree], bool]:
@@ -140,11 +151,21 @@ class CalculExecution:
                 for regle in retenant:
                     retenues.par_regle[regle.name] += 1
                     if valeurs is not None:
-                        sortie((t, fichier, e.lineno, regle.index, 0, valeurs))
+                        evenement = (t, fichier, e.lineno, regle.index, 0, valeurs)
+                        if limiteurs:
+                            limiteurs[regle.index].ajouter(evenement)
+                        else:
+                            sortie(evenement)
                         stats.evenements += 1
                 return False   # `run` ne compte pas comme une sélection de règle
             return collecter
-        return observateurs, etape
+
+        def vider() -> List[Evenement]:
+            gardes = []  # type: List[Evenement]
+            for limiteur in limiteurs.values():
+                gardes.extend(limiteur.gardes())
+            return gardes
+        return observateurs, etape, vider
 
     @staticmethod
     def _marqueur(marques: List[RegleEntree], regle: RegleEntree) -> Callable[[Entree], None]:

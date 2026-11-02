@@ -250,8 +250,9 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
                 calcul_preanalyse.collecte(constats) if calcul_preanalyse is not None and constats is not None else None)
     observateurs = (calcul_preanalyse.observateurs(constats, sortie, index, stats)
                     if calcul_preanalyse is not None and constats is not None else None)
+    vider = None  # type: Optional[Callable[[], List[Evenement]]]
     if calcul_execution is not None and retenues is not None:
-        observateurs, collecte = calcul_execution.brancher(retenues)
+        observateurs, collecte, vider = calcul_execution.brancher(retenues, capacite)
     try:
         resultat = analyser_fichier(chemin, profil, fichier=index,
                                     sortie=limiteur.ajouter if limiteur is not None else sortie,
@@ -260,6 +261,9 @@ def traiter_fichier(index: int, chemin: str, profil: Profil, predicats: Predicat
                                     observateurs=observateurs)
         if limiteur is not None:
             for evenement in limiteur.gardes():
+                trieur.ajouter(evenement)
+        if vider is not None:
+            for evenement in vider():
                 trieur.ajouter(evenement)
     except (ErreurLecture, ArretStrict) as erreur:
         trieur.abandonner()

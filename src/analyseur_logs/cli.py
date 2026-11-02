@@ -796,7 +796,7 @@ def _run(args: argparse.Namespace) -> int:
     if depuis is not None and jusqua is not None and depuis >= jusqua:
         raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_RUN)
     champs = tuple(c.strip() for c in args.fields.split(",") if c.strip()) if args.fields else ()
-    demande = DemandeExecution(regles, champs, depuis, jusqua, args.count)
+    demande = DemandeExecution(regles, champs, depuis, jusqua, args.count, args.limit)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     _sortie_tolerante()
     with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
