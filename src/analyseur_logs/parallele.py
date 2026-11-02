@@ -34,6 +34,7 @@ from analyseur_logs.moteur import FiltreMulti
 from analyseur_logs.ordre import (GARDER_MAX_PARALLELE, OCTETS_PAR_EVENEMENT, Analyse, Progression, ResultatFichier,
                                   capacite_tampon, traiter_fichier)
 from analyseur_logs.parser import Statistiques
+from analyseur_logs.preanalyse import CalculPreanalyse, DemandePreanalyse
 from analyseur_logs.recherche import DemandeRecherche, Recherche
 from analyseur_logs.stats import CalculStats, DemandeStats
 from analyseur_logs.suites import DossierSession, ErreurProcessus, ErreurTri
@@ -47,7 +48,8 @@ _ETAT = {}  # type: Dict[str, Any]   # état d'un processus fils, rempli par _in
 def _initialiser(texte: str, source: str, evt_arret: Any, file_prog: Any, echec: Any, capacite: int,
                  dossier: Optional[str], demande: Optional[DemandeRecherche] = None,
                  filtre: Optional[FiltreMulti] = None, stats: Optional[DemandeStats] = None,
-                 parent: Optional[int] = None, octets_evenement: int = OCTETS_PAR_EVENEMENT) -> None:
+                 parent: Optional[int] = None, octets_evenement: int = OCTETS_PAR_EVENEMENT,
+                 preanalyse: Optional[DemandePreanalyse] = None) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # le parent décide de l'arrêt et nettoie
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
@@ -60,7 +62,8 @@ def _initialiser(texte: str, source: str, evt_arret: Any, file_prog: Any, echec:
     _ETAT.update(profil=profil, predicats=compiler_profil(profil), evt_arret=evt_arret, file_prog=file_prog,
                  echec=echec, capacite=capacite, session=session,
                  recherche=Recherche(profil, demande) if demande is not None else None, filtre=filtre,
-                 calcul_stats=CalculStats(profil, stats) if stats is not None else None)
+                 calcul_stats=CalculStats(profil, stats) if stats is not None else None,
+                 calcul_preanalyse=CalculPreanalyse(profil, preanalyse) if preanalyse is not None else None)
 
 
 def _travail(index: int, chemin: str) -> ResultatFichier:
@@ -79,7 +82,7 @@ def _travail(index: int, chemin: str) -> ResultatFichier:
 
     resultat = traiter_fichier(index, chemin, _ETAT["profil"], _ETAT["predicats"], _ETAT["capacite"],
                                GARDER_MAX_PARALLELE, _ETAT["session"], arret, rapport, _ETAT["recherche"], _ETAT["filtre"], _ETAT["calcul_stats"],
-                               _ETAT["octets_evenement"])
+                               _ETAT["octets_evenement"], _ETAT["calcul_preanalyse"])
     if resultat.erreur is not None:
         with echec.get_lock():
             if index < echec.value:
@@ -204,7 +207,8 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
     recus = {}  # type: Dict[int, ResultatFichier]
     erreurs = {}  # type: Dict[int, BaseException]
     initargs = (analyse.texte_profil, analyse.source_profil, evt_arret, file_prog, echec, capacite, dossier,
-                analyse.demande, analyse.filtre, analyse.demande_stats, os.getpid(), analyse.octets_evenement)
+                analyse.demande, analyse.filtre, analyse.demande_stats, os.getpid(), analyse.octets_evenement,
+                analyse.demande_preanalyse)
     ouvriers = []  # type: List[Any]
 
     def vider() -> None:

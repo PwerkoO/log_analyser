@@ -91,3 +91,19 @@ class Verificateur:
         incertain = v.pertes > 0 and ((c.kind == "forbidden" and not ko) or (c.kind == "required" and ko))
         v.statut = INCERTAIN if incertain else (KO if ko else OK)
         return v
+
+
+def verifier(analyse: Any) -> List[Verdict]:
+    """Verdicts d'une `Analyse` créée avec `preanalyse=` et déjà lue (`lire()` fait).
+
+    Une analyse annulée (`analyse.complet` faux) donne des verdicts partiels : l'appelant doit
+    répondre « non conclu » plutôt que les montrer.
+    """
+    calcul = analyse.calcul_preanalyse
+    if calcul is None:
+        raise ValueError("l'analyse n'a pas été créée avec une pré-analyse")
+    debut, fin = bornes_periode(analyse, calcul.demande)
+    verificateur = Verificateur(calcul, debut, fin)
+    for evenement in analyse.evenements():
+        verificateur.traiter(evenement)
+    return verificateur.verdicts(analyse, analyse.constats)
