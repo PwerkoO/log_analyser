@@ -129,7 +129,7 @@ Une entrée à la fois à date et niveau invalides compte pour **un seul** élé
 | Code | Sens |
 |---|---|
 | 0 | Succès. |
-| 1 | `anomalies --fail-on-detection` : au moins une détection (rafale, suivi ou manque ; les incomplets ne comptent pas). Les codes d'erreur (2, 3, 4, 5, 70, 129, 130, 143) restent prioritaires. |
+| 1 | `anomalies --fail-on-detection` : au moins une détection (rafale, suivi ou manque ; les incomplets ne comptent pas) ; `pre-analyse --fail-on-ko` : au moins un contrôle KO (INCERTAIN ne compte pas). Les codes d'erreur (2, 3, 4, 5, 70, 129, 130, 143) restent prioritaires. |
 | 2 | Configuration invalide, mauvais usage de la ligne de commande, ou `--log` qui désigne un log analysé, le fichier `-o` ou le profil. |
 | 3 | Arrêt en mode `strict`. |
 | 4 | Log illisible (introuvable, dossier, droits, erreur d'entrée-sortie). |
@@ -283,7 +283,9 @@ Comportements du chargement qui complètent les §1 à §8.
 
 ## 12. Pré-analyse (`preanalyse`)
 
-Section racine facultative : un ensemble de contrôles que la sous-commande `pre-analyse` évalue en une seule lecture, avec un verdict par contrôle. Cette étape fixe la grammaire et sa validation (`Profil.preanalyse`, `None` si la section est absente) ; la sous-commande vient ensuite.
+Section racine facultative : un ensemble de contrôles que la sous-commande `pre-analyse` évalue en une seule lecture, avec un verdict par contrôle. La section est validée par `config` (`Profil.preanalyse`, `None` si elle est absente) et évaluée par `analyseur-logs pre-analyse` (modules `preanalyse` et `verification`).
+
+Verdict d'un contrôle : `forbidden` est KO si le nombre de cas dépasse `max` ; `required` est KO si le nombre de cas est inférieur à `min` ou s'il y a au moins un silence de plus de `max_gap`. Le verdict est **INCERTAIN** quand une fenêtre a évincé des groupes (`max_groups`) ou une séquence a débordé (`max_pending`) et que cela a pu changer le résultat ; il ne fait pas échouer `--fail-on-ko`. Pour `max_gap`, les bords comptent : le début de la période est `--from` (sinon la première date lue), la fin est `--to` moins une microseconde (sinon la dernière date lue). Un écart exactement égal à `max_gap` est permis. Les entrées sans date valide sont comptées mais jamais listées, et exclues dès que `--from` ou `--to` est donné.
 
 | Clé | Type | Obligatoire | Défaut | Rôle |
 |---|---|---|---|---|

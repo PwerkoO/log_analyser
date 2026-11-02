@@ -30,6 +30,7 @@ Toutes s'écrivent `COMMANDE PROFIL FICHIER [FICHIER ...] [options]` ; un dossie
 | `search` | cherche des entrées (`--regex`, `--rule`, `--from`, `--to`...) et les affiche triées par date ; `--full` montre l'entrée entière, `--count` compte |
 | `stats` | compte les valeurs d'un champ, résume des durées ou des nombres, série par heure |
 | `anomalies` | rafales d'erreurs et requêtes sans réponse (règles du profil) ; `--fail-on-detection` pour un script |
+| `pre-analyse` | applique les contrôles « interdit » / « attendu » du profil (clé `preanalyse`) et donne un verdict OK / KO par contrôle ; `--fail-on-ko` pour un script |
 | `report` | bilan + statistiques + anomalies en texte, CSV ou page HTML autonome (`-o rapport.html`) |
 
 Exemples :
@@ -37,6 +38,7 @@ Exemples :
 ```
 analyseur-logs check profiles/exemple.json
 analyseur-logs search profiles/exemple.json app-*.log --regex ERROR --limit 20
+analyseur-logs pre-analyse profiles/java-logback.json app-*.log --fail-on-ko
 analyseur-logs report profiles/exemple.json /mnt/partage/logs --format html -o rapport.html --log run.log
 ```
 
@@ -48,7 +50,7 @@ bilan et la progression vont sur la sortie d'erreur (`--quiet` pour les masquer)
 | Code | Sens |
 |---|---|
 | 0 | succès |
-| 1 | `anomalies --fail-on-detection` : au moins une détection |
+| 1 | `anomalies --fail-on-detection` : au moins une détection ; `pre-analyse --fail-on-ko` : au moins un contrôle KO |
 | 2 | profil ou option invalide, mauvais usage |
 | 3 | arrêt en mode `strict` (ligne non reconnue) |
 | 4 | log illisible |
