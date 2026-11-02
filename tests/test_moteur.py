@@ -2,6 +2,7 @@
 import calendar
 import copy
 import datetime
+import gc
 import json
 import os
 import shutil
@@ -87,6 +88,7 @@ def lancer(profil: Profil, lignes: List[str], fichier: int = 0,
 
 
 def nb_fd() -> int:
+    gc.collect()   # un descripteur laissé ouvert par un test plus ancien ne doit pas se fermer pendant la mesure
     return len(os.listdir("/proc/self/fd"))
 
 

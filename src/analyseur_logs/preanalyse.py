@@ -24,6 +24,7 @@ from analyseur_logs.detection import Detection
 from analyseur_logs.matchers import compiler
 from analyseur_logs.moteur import FiltreMulti, Observateurs, Sortie, microsecondes
 from analyseur_logs.parser import Entree, Statistiques
+from analyseur_logs.provenance import Provenance
 from analyseur_logs.recherche import Limiteur
 
 OK, KO, INCERTAIN = "OK", "KO", "INCERTAIN"
@@ -229,6 +230,19 @@ class Verdict:
     plus_longs: List[Tuple[int, Position, Position]] = field(default_factory=list)
     pertes: int = 0                                      # groupes évincés / attentes débordées : le verdict peut être faux
     reste: int = 0                                       # cas non listés (nombre - cas affichés)
+
+
+@dataclass
+class SynthesePreanalyse:
+    """Tout ce qu'il faut pour écrire une pré-analyse (texte, CSV, HTML) : les verdicts et leur contexte."""
+    profil: str                                          # nom du profil
+    verdicts: List[Verdict]
+    fichiers_courts: List[str]
+    cles: Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...]]]   # clés de group_by / correlate des règles (voir `report`)
+    avec_ms: bool                                        # les dates du profil portent des millisecondes
+    periode: Optional[Tuple[Optional[int], Optional[int]]] = None   # (début, fin) en µs
+    entrees: int = 0                                     # entrées lues
+    provenance: Optional[Provenance] = None              # de quoi refaire l'exécution (CSV et HTML)
 
 
 def resume(verdicts: List[Verdict]) -> Tuple[int, int, int]:

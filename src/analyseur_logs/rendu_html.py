@@ -14,7 +14,8 @@ from typing import List, Tuple
 
 from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.report import (_cle_texte, _compte_texte, _description, _entree_texte, _fin_texte, _format_case,
-                                   _nettoyer, formater_date, formater_duree, formater_valeur, lignes_bilan_synthese)
+                                   _nettoyer, _position_texte, _resume_verdict, formater_date, formater_duree, formater_valeur, lignes_bilan_synthese)
+from analyseur_logs.preanalyse import OK, SynthesePreanalyse, Verdict, resume
 from analyseur_logs.provenance import Provenance
 from analyseur_logs.stats import PERCENTILES, Frequences, Resume, Serie
 from analyseur_logs.synthese import Synthese
@@ -25,8 +26,9 @@ LARGEUR_SVG = 1000
 HAUTEUR_SVG = 120
 
 STYLE = """
-:root{--fond:#fafafa;--texte:#1d1d1f;--doux:#6e6e73;--ligne:#d2d2d7;--accent:#2f6fdb;--carte:#fff;--alerte:#b4231a}
-@media (prefers-color-scheme:dark){:root{--fond:#16161a;--texte:#ececf0;--doux:#9a9aa5;--ligne:#34343c;--accent:#6ea2ff;--carte:#1f1f25;--alerte:#ff7b72}}
+:root{--fond:#fafafa;--texte:#1d1d1f;--doux:#6e6e73;--ligne:#d2d2d7;--accent:#2f6fdb;--carte:#fff;--alerte:#b4231a;--ok:#1a7f37;--attention:#9a6700}
+@media (prefers-color-scheme:dark){:root{--fond:#16161a;--texte:#ececf0;--doux:#9a9aa5;--ligne:#34343c;--accent:#6ea2ff;--carte:#1f1f25;--alerte:#ff7b72;--ok:#56d364;--attention:#e3b341}}
+.ok{color:var(--ok)}.ko{color:var(--alerte)}.incertain{color:var(--attention)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fond);color:var(--texte);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:70rem;margin:0 auto;padding:1.5rem 16px 4rem}
@@ -201,18 +203,79 @@ def page_html(syn: Synthese) -> str:
                   if syn.provenance is not None else "")
     comptes = "%d entrée(s) comptée(s)" % syn.agregat.entrees + (
         ", dont %d sans date valide (hors série)" % syn.agregat.sans_date if syn.agregat.sans_date else "")
+    corps = (
+        "<h1>%s</h1><p class=\"doux\">%d fichier(s) : <span class=\"mono\">%s</span></p>"
+        "<h2>Bilan</h2><section><ul>%s</ul></section>"
+        "<h2>Statistiques</h2><section><p>%s</p>%s</section>"
+        "<h2>Anomalies — %d détection(s)</h2><section>%s</section>%s"
+        % (_t(titre), len(syn.bilan.fichiers), _t(fichiers), bilan, _t(comptes), "".join(stats),
+           syn.total_detections(), _bloc_anomalies(syn),
+           "<h2>Provenance</h2><section>%s</section>" % _bloc_provenance(syn.provenance)
+           if syn.provenance is not None else ""))
+    return _enveloppe(titre, generateur, corps)
+
+
+def _enveloppe(titre: str, generateur: str, corps: str) -> str:
+    """Page complète : en-tête (CSP, titre, style) et `corps` déjà échappé."""
     return (
         '<!DOCTYPE html>\n<html lang="fr"><head><meta charset="utf-8">'
         '<meta http-equiv="Content-Security-Policy" content="%s">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '%s'
-        "<title>%s</title><style>%s</style></head><body><main>"
-        "<h1>%s</h1><p class=\"doux\">%d fichier(s) : <span class=\"mono\">%s</span></p>"
-        "<h2>Bilan</h2><section><ul>%s</ul></section>"
-        "<h2>Statistiques</h2><section><p>%s</p>%s</section>"
-        "<h2>Anomalies — %d détection(s)</h2><section>%s</section>%s"
-        "</main></body></html>\n"
-        % (html.escape(CSP, quote=True), generateur, _t(titre), STYLE, _t(titre), len(syn.bilan.fichiers),
-           _t(fichiers), bilan, _t(comptes), "".join(stats), syn.total_detections(), _bloc_anomalies(syn),
-           "<h2>Provenance</h2><section>%s</section>" % _bloc_provenance(syn.provenance)
-           if syn.provenance is not None else ""))
+        "<title>%s</title><style>%s</style></head><body><main>%s</main></body></html>\n"
+        % (html.escape(CSP, quote=True), generateur, _t(titre), STYLE, corps))
+
+
+def _bloc_verdict(v: Verdict) -> str:
+    c = v.controle
+    statut = v.statut.lower()
+    return ("<tr><td class=\"%s\"><strong>%s</strong></td>%s%s%s%s</tr>"
+            % (statut, _t(v.statut), _cellule(c.name), _cellule("interdit" if c.kind == "forbidden" else "attendu"),
+               _cellule(_resume_verdict(v)), _cellule(c.description, "doux")))
+
+
+def _details_verdict(syn: SynthesePreanalyse, v: Verdict) -> str:
+    parties = ["<h3>%s</h3>" % _t(v.controle.name)]
+    if v.cas:
+        lignes = ["<tr>%s%s%s</tr>" % (_cellule(formater_date(horodatage_de(t), syn.avec_ms)),
+                                       _cellule("%s:%d" % (syn.fichiers_courts[fichier], ligne), "mono"),
+                                       _cellule(extrait, "mono")) for t, fichier, ligne, extrait in v.cas]
+        parties.append(_tableau([("date", False), ("entrée", False), ("texte", False)], lignes))
+    if v.detections:
+        parties.append(_tableau_detections(syn, v.detections))   # type: ignore[arg-type]
+    if v.plus_longs:
+        lignes = ["<tr>%s%s%s</tr>" % (_cellule(formater_duree(duree / 1e6), "n"),
+                                       _cellule(_position_texte(de, syn.fichiers_courts, syn.avec_ms, True)),
+                                       _cellule(_position_texte(a, syn.fichiers_courts, syn.avec_ms, False)))
+                  for duree, de, a in v.plus_longs]
+        parties.append("<p class=\"doux\">%d silence(s), les plus longs</p>" % v.trous)
+        parties.append(_tableau([("durée", True), ("de", False), ("à", False)], lignes))
+    if v.reste:
+        parties.append('<p class="doux">%s</p>' % _t("… et %d autre(s) (liste complète : analyseur-logs pre-analyse "
+                                                    "--only %s --details N --format csv)" % (v.reste, v.controle.name)))
+    return "".join(parties)
+
+
+def page_html_preanalyse(syn: SynthesePreanalyse) -> str:
+    """Page HTML autonome de la pré-analyse : tableau des verdicts, puis le détail des contrôles non OK."""
+    titre = "Pré-analyse — %s" % syn.profil
+    ok, ko, incertain = resume(syn.verdicts)
+    resume_texte = "%d KO, %d OK%s sur %d contrôle(s)" % (ko, ok, ", %d INCERTAIN" % incertain if incertain else "",
+                                                           len(syn.verdicts))
+    periode = ""
+    if syn.periode is not None and syn.periode[0] is not None and syn.periode[1] is not None:
+        periode = "Période : %s → %s, %d fichier(s), %d entrée(s)" % (
+            formater_date(horodatage_de(syn.periode[0]), syn.avec_ms),
+            formater_date(horodatage_de(syn.periode[1]), syn.avec_ms), len(syn.fichiers_courts), syn.entrees)
+    lignes = [_bloc_verdict(v) for v in syn.verdicts]
+    details = "".join([_details_verdict(syn, v) for v in syn.verdicts if v.statut != OK])
+    generateur = ('<meta name="generator" content="%s">' % html.escape(syn.provenance.outil, quote=True)
+                  if syn.provenance is not None else "")
+    corps = ("<h1>%s</h1><p class=\"doux\">%s</p><h2>Verdict : %s</h2><section>%s</section>%s%s"
+             % (_t(titre), _t(periode), _t(resume_texte),
+                _tableau([("verdict", False), ("contrôle", False), ("sorte", False), ("résultat", False),
+                          ("description", False)], lignes),
+                "<h2>Détail</h2><section>%s</section>" % details if details else "",
+                "<h2>Provenance</h2><section>%s</section>" % _bloc_provenance(syn.provenance)
+                if syn.provenance is not None else ""))
+    return _enveloppe(titre, generateur, corps)

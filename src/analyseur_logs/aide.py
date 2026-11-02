@@ -187,6 +187,9 @@ Exemples
     analyseur-logs pre-analyse profil.json app-*.log --from 2026-10-28 --to 2026-10-29
   Dans un script (échoue si un contrôle est KO) :
     analyseur-logs pre-analyse profil.json app-*.log --fail-on-ko --quiet || echo "contrôle KO !"
+  Une page à envoyer, ou un CSV pour un tableur :
+    analyseur-logs pre-analyse profil.json app-*.log --format html -o preanalyse.html
+    analyseur-logs pre-analyse profil.json app-*.log --format csv -o preanalyse.csv
 
 À savoir
   - Les contrôles se définissent dans le profil (clé « preanalyse », liste « checks ») ; voir docs/grammaire.md §12.
@@ -195,6 +198,9 @@ Exemples
     date lue).
   - Les entrées sans date valide sont comptées, mais jamais listées, et exclues dès que --from ou --to est donné.
   - « incomplet » : une requête dont le délai est encore ouvert à la fin des fichiers ; elle ne compte pas.
+  - --format csv et html ajoutent la provenance (profil et son empreinte, commande, fichiers lus) ; la page HTML est
+    un seul fichier, sans script ni ressource externe. Avec -o, le fichier est remplacé d'un bloc (jamais à moitié
+    écrit) et un log d'entrée n'est jamais écrasé.
   - INCERTAIN ne fait pas échouer --fail-on-ko : augmentez max_groups ou max_pending dans la règle concernée."""
 
 # ----------------------------------------------------------------------- report

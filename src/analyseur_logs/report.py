@@ -12,7 +12,7 @@ from analyseur_logs.config import ParamStats, Profil, RegleFenetre, RegleSequenc
 from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.ordre import Bilan
-from analyseur_logs.preanalyse import INCERTAIN, KO, OK, Verdict, resume
+from analyseur_logs.preanalyse import INCERTAIN, KO, OK, SynthesePreanalyse, Verdict, resume
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.stats import PERCENTILES, Agregat, Frequences, Resume, Serie
 from analyseur_logs.provenance import Provenance
@@ -701,3 +701,40 @@ def lignes_preanalyse(nom_profil: str, verdicts: Sequence[Verdict], fichiers_cou
     lignes.append("Verdict : %d KO, %d OK%s sur %d contrôle(s)"
                   % (ko, ok, ", %d INCERTAIN" % incertain if incertain else "", len(verdicts)))
     return lignes
+
+
+def ecrire_csv_preanalyse(syn: SynthesePreanalyse, sortie: TextIO) -> int:
+    """CSV de la pré-analyse, mêmes 5 colonnes que les autres (`section,champ,cle,valeur,erreur_max`) :
+    `provenance` (si connue), `controle` (champ = nom ; clés `type`, `verdict`, `cas`, `seuil`, `silences`,
+    `incomplets`, `sans_date`, `pertes`), `cas` (cle = `date;fichier:ligne`, valeur = extrait de l'entrée),
+    `detection` (cle = `début;fin;clé;localisation`, valeur = genre), `silence` (cle = `de;à`, valeur = durée en
+    secondes) et `resume` (cle = `ok`, `ko` ou `incertain`). Tout texte venu du log passe par `_texte_csv`."""
+    ecrivain = csv.writer(sortie, lineterminator="\n")
+    ecrivain.writerow(["section", "champ", "cle", "valeur", "erreur_max"])
+    lignes = []  # type: List[List[Any]]
+    if syn.provenance is not None:
+        lignes.extend(lignes_csv_provenance(syn.provenance))
+    for v in syn.verdicts:
+        c = v.controle
+        nom = _texte_csv(c.name)
+        for cle, valeur in (("type", c.kind), ("verdict", v.statut), ("cas", v.nombre), ("seuil", c.seuil),
+                            ("silences", v.trous), ("incomplets", v.incomplets), ("sans_date", v.sans_date),
+                            ("pertes", v.pertes)):
+            lignes.append(["controle", nom, cle, valeur, ""])
+        for t, fichier, ligne, extrait in v.cas:
+            lignes.append(["cas", nom, _texte_csv("%s;%s:%d" % (formater_date(horodatage_de(t), syn.avec_ms),
+                                                                syn.fichiers_courts[fichier], ligne)),
+                           _texte_csv(extrait), ""])
+        for d in v.detections:
+            cle = ";".join([formater_date(horodatage_de(d.debut), syn.avec_ms),
+                            formater_date(horodatage_de(d.fin), syn.avec_ms), _cle_texte(d, syn.cles, syn.avec_ms),
+                            _localisation(d, syn.fichiers_courts, True)])
+            lignes.append(["detection", nom, _texte_csv(cle), d.genre, ""])
+        for duree, de, a in v.plus_longs:
+            lignes.append(["silence", nom, _texte_csv("%s;%s" % (_position_texte(de, syn.fichiers_courts, syn.avec_ms, True),
+                                                                _position_texte(a, syn.fichiers_courts, syn.avec_ms, False))),
+                           duree / 1e6, ""])
+    ok, ko, incertain = resume(syn.verdicts)
+    lignes.extend([["resume", "", "ok", ok, ""], ["resume", "", "ko", ko, ""], ["resume", "", "incertain", incertain, ""]])
+    ecrivain.writerows(lignes)
+    return len(lignes)

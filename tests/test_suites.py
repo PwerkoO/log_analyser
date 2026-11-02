@@ -1,5 +1,6 @@
 """Tests de analyseur_logs.suites : suites sur disque, tri externe, fusion."""
 import dataclasses
+import gc
 import heapq
 import marshal
 import os
@@ -42,6 +43,7 @@ class Base(unittest.TestCase):
 
 
 def nb_fd() -> int:
+    gc.collect()   # un descripteur laissé ouvert par un test plus ancien ne doit pas se fermer pendant la mesure
     return len(os.listdir(FD))
 
 

@@ -32,16 +32,16 @@ from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossier
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
 from analyseur_logs.relecture import Relecteur
-from analyseur_logs.preanalyse import KO, DemandePreanalyse
+from analyseur_logs.preanalyse import KO, DemandePreanalyse, SynthesePreanalyse
 from analyseur_logs.verification import bornes_periode, verifier
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
-                                   ecrire_csv_detections, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
+                                   ecrire_csv_detections, ecrire_csv_preanalyse, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
                                    ligne_detection, lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
                                    lignes_diagnostic, lignes_entree_complete, lignes_rapport, lignes_stats, noms_fichiers_courts,
                                    _nettoyer)
 from analyseur_logs.journal import configurer_journal, fermer_journal, journal as _journal, secondes
 from analyseur_logs.provenance import construire_provenance, date_generation, ligne_commande
-from analyseur_logs.rendu_html import page_html
+from analyseur_logs.rendu_html import page_html, page_html_preanalyse
 from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import construire_synthese
 from analyseur_logs.signaux import ArretSignal, arret_sur_signal
@@ -323,6 +323,12 @@ def construire_parseur() -> argparse.ArgumentParser:
                    help="cas listés au plus par contrôle non OK (défaut : « max_details » du profil, 10)")
     g.add_argument("--fail-on-ko", action="store_true",
                    help="code de sortie 1 si au moins un contrôle est KO (INCERTAIN ne compte pas)")
+    g.add_argument("--format", choices=("texte", "csv", "html"), default="texte",
+                   help="texte (défaut), csv pour un tableur ou html (une page autonome, sans script ni ressource "
+                        "externe) ; csv et html portent la provenance (profil, empreinte, commande, fichiers)")
+    g.add_argument("-o", "--output", metavar="FICHIER",
+                   help="écrit le résultat dans ce fichier au lieu de la sortie standard (remplacé d'un bloc : "
+                        "jamais à moitié écrit)")
     preanalyse.set_defaults(fonction=commande_preanalyse)
 
     report = _sous_commande(sous, "report", [_parent()])
@@ -747,7 +753,8 @@ def _controles_voulus(profil: Profil, noms: Optional[List[str]], source: str) ->
 
 
 def _preanalyse(args: argparse.Namespace) -> int:
-    texte = lire_texte_profil(args.profil)
+    lu = lire_profil(args.profil)
+    texte = lu.texte
     profil = charger_profil_texte(texte, args.profil)
     retenus = _controles_voulus(profil, args.only, SOURCE_PREANALYSE)
     depuis = lire_date(args.depuis, "--from", SOURCE_PREANALYSE) if args.depuis is not None else None
@@ -756,8 +763,14 @@ def _preanalyse(args: argparse.Namespace) -> int:
         raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_PREANALYSE)
     demande = DemandePreanalyse(retenus, depuis, jusqua, args.details)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
+    fichiers = _fichiers(args)
+    if args.output is not None:
+        for chemin in fichiers:
+            if _meme_fichier(chemin, args.output):
+                raise _erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin,
+                                     SOURCE_PREANALYSE)
     _sortie_tolerante()
-    with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
+    with Analyse(fichiers, texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
                  preanalyse=demande) as a:
         bilan = a.lire()
         _effacer_progression(args.quiet)
@@ -765,11 +778,25 @@ def _preanalyse(args: argparse.Namespace) -> int:
             print("pré-analyse non conclue : l'analyse a été interrompue", file=sys.stderr)
             return CODE_INTERROMPU
         verdicts = verifier(a)
-        for ligne in lignes_preanalyse(a.profil.name, verdicts, noms_fichiers_courts(a.fichiers), cles_des_regles(a.profil),
-                                       date_a_millisecondes(a.profil), couleur_active(args.color, sys.stdout, os.environ),
-                                       bornes_periode(a, demande), bilan.total.entrees):
-            print(ligne)
-        sys.stdout.flush()
+        synthese = SynthesePreanalyse(
+            a.profil.name, verdicts, noms_fichiers_courts(a.fichiers), cles_des_regles(a.profil),
+            date_a_millisecondes(a.profil), bornes_periode(a, demande), bilan.total.entrees)
+        if args.format != "texte":   # le texte reste sans en-tête, comme anomalies : sa traçabilité passe par --log
+            synthese.provenance = construire_provenance(
+                getattr(args, "ligne_commande", []), os.getcwd(), args.profil, lu.sha256, a.profil.version,
+                [(chemin, s.octets_total, s.modifie_ns) for chemin, s in zip(a.fichiers, bilan.par_fichier)],
+                _genere_le())
+    with _flux_sortie(args.output) as sortie:
+        if args.format == "csv":
+            ecrire_csv_preanalyse(synthese, sortie)
+        elif args.format == "html":
+            sortie.write(page_html_preanalyse(synthese))
+        else:
+            couleur = args.output is None and couleur_active(args.color, sys.stdout, os.environ)
+            for ligne in lignes_preanalyse(synthese.profil, verdicts, synthese.fichiers_courts, synthese.cles,
+                                           synthese.avec_ms, couleur, synthese.periode, synthese.entrees):
+                sortie.write(ligne + "\n")
+        sortie.flush()
     if not args.quiet:
         for ligne in lignes_diagnostic(bilan):
             print(ligne, file=sys.stderr)
