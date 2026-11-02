@@ -31,6 +31,7 @@ Toutes s'écrivent `COMMANDE PROFIL FICHIER [FICHIER ...] [options]` ; un dossie
 |---|---|
 | `check profil.json` | vérifie le profil (erreurs avec leur chemin dans le JSON, avertissements, empreinte SHA-256) |
 | `search` | cherche des entrées (`--regex`, `--rule`, `--from`, `--to`...) et les affiche triées par date ; `--full` montre l'entrée entière, `--count` compte |
+| `run` | exécute des règles du profil, **quel que soit leur type** (`--rule` répétable, sinon toutes) : entrées retenues pour une règle d'entrée, détections pour une fenêtre ou une séquence, un résultat par règle ; `--limit`, `--count`, `--format csv` |
 | `stats` | compte les valeurs d'un champ, résume des durées ou des nombres, série par heure |
 | `anomalies` | rafales d'erreurs et requêtes sans réponse (règles du profil) ; `--fail-on-detection` pour un script |
 | `pre-analyse` | applique les contrôles « interdit » / « attendu » du profil (clé `preanalyse`) et donne un verdict OK / KO par contrôle ; `--fail-on-ko` pour un script, `--format csv` ou `html` et `-o` pour un export |

@@ -39,6 +39,7 @@ Ensuite, vous choisissez une **commande** :
 | Je veux... | Commande |
 |---|---|
 | vérifier que mon profil est correct | `check` |
+| exécuter une ou toutes les règles du profil, sans choisir entre `search` et `anomalies` | `run` |
 | retrouver des entrées (remplace la recherche dans un éditeur) | `search` |
 | compter, résumer des durées, voir l'activité heure par heure | `stats` |
 | repérer les rafales d'erreurs et les requêtes sans réponse | `anomalies` |
@@ -270,7 +271,34 @@ Toute commande accepte alors le **nom** du profil (le fichier sans `.json`), dep
 À nom égal, le premier dossier de la variable l'emporte. `analyseur-logs profils` liste ce qui est trouvé, et
 dit quel fichier en masque un autre.
 
-### 4.2 `search` : chercher des entrées
+### 4.2 `run` : exécuter des règles
+
+```
+./analyseur-logs run profil.json app-*.log
+./analyseur-logs run profil.json app.log --rule ping-sans-pong --rule erreur --limit 20
+./analyseur-logs run profil.json app.log --count
+```
+
+Exécute les règles du profil **sans qu'il faille connaître leur type** : une règle d'entrée liste les entrées
+qu'elle retient (comme `search --rule`), une règle `window` ou `sequence` liste ses détections (comme
+`anomalies`). Le résultat est groupé par règle, avec le total en pied de section. Sans `--rule`, toutes les règles
+du profil sont exécutées, dans l'ordre du profil ; avec `--rule` (répétable), dans l'ordre donné. Les fichiers
+sont lus une seule fois.
+
+| Option | Effet |
+|---|---|
+| `--limit N` | N premiers résultats de **chaque** règle ; les totaux restent exacts |
+| `--count` | seulement le nombre de résultats de chaque règle |
+| `--fields A,B`, `--full` | règles d'entrée : champs affichés, ou entrée entière (pile d'appels) |
+| `--details`, `--no-incomplete` | règles de fenêtre et de séquence, comme dans `anomalies` |
+| `--format csv` | un seul CSV : colonnes `regle`, `type` (`entree`, `rafale`, `manque`, `suivi`...), dates, fichier et ligne, puis les champs |
+
+À savoir : une entrée est « retenue » comme le moteur évalue la règle, alors que `search --rule` réévalue la
+condition en fin de traitement ; les deux diffèrent seulement si le `match` d'une règle utilise un champ extrait
+par une règle placée après elle. Avec plusieurs règles, le disque temporaire reçoit environ deux fois les
+événements ; `--count` n'écrit rien pour les règles d'entrée, et une seule règle ne répartit rien.
+
+### 4.3 `search` : chercher des entrées
 
 ```
 ./analyseur-logs search profil.json app-*.log --regex ERROR --from 2026-10-28 --to 2026-10-29
@@ -314,7 +342,7 @@ Quelques usages :
   tout afficher, seulement les 100 premiers, ou annuler. `--yes` évite la question ; elle n'est jamais posée
   quand la sortie est redirigée.
 
-### 4.3 `stats` : compter et résumer
+### 4.4 `stats` : compter et résumer
 
 ```
 ./analyseur-logs stats profil.json app-*.log --count-by level,host --summary duree --by 15min
@@ -335,7 +363,7 @@ sont exacts à 1 % près et marqués `≈` ; min, max et moyenne sont exacts. Un
 de valeurs (identifiants...) passe en comptage approché, signalé `≈ n (± e)` : les valeurs vraiment fréquentes
 restent présentes.
 
-### 4.4 `anomalies` : rafales et séquences
+### 4.5 `anomalies` : rafales et séquences
 
 ```
 ./analyseur-logs anomalies profil.json app-*.log
@@ -356,7 +384,7 @@ Un **incomplet** est un A dont le délai est encore ouvert à la fin des fichier
 venu. Il est affiché à part et ne compte pas comme une détection (avec `--to`, un délai qui dépasse la période
 est lui aussi « incomplet », pas un manque).
 
-### 4.5 `pre-analyse` : un verdict par contrôle
+### 4.6 `pre-analyse` : un verdict par contrôle
 
 ```
 ./analyseur-logs pre-analyse profil.json app-*.log
@@ -419,7 +447,7 @@ externe, à ouvrir dans un navigateur ou à envoyer), avec `-o FICHIER` pour éc
 
 Les exports ajoutent la **provenance** : profil et son empreinte, commande complète, fichiers lus.
 
-### 4.6 `report` : tout dans un rapport
+### 4.7 `report` : tout dans un rapport
 
 ```
 ./analyseur-logs report profil.json /mnt/partage/logs --format html -o rapport.html
@@ -557,6 +585,7 @@ laissé à moitié écrit, et un log d'entrée n'est jamais écrasé.
 
 ```
 analyseur-logs check       PROFIL
+analyseur-logs run         PROFIL FICHIERS [--rule N]... [--limit N] [--count] [--fields A,B] [--full] [--format csv]
 analyseur-logs search      PROFIL FICHIERS [--regex M] [--rule N] [--match J] [--fields A,B] [--full] [--limit N] [--count]
 analyseur-logs stats       PROFIL FICHIERS [--count-by A,B] [--summary A,B] [--by 15min] [--top N]
 analyseur-logs anomalies   PROFIL FICHIERS [--rule N] [--details] [--count] [--fail-on-detection]
