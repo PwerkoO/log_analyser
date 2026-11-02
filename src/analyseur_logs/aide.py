@@ -51,6 +51,7 @@ AIDE_COMMANDES = {
     "check": "vérifie qu'un profil JSON est valide, avant de s'en servir",
     "profils": "liste les profils retrouvables par leur nom (dossiers de ANALYSEUR_LOGS_PROFILS)",
     "search": "cherche des entrées (regex, règle du profil...) et les affiche, triées par date",
+    "run": "exécute des règles du profil (toutes, ou --rule) : un résultat par règle, quel que soit son type",
     "stats": "compte les valeurs d'un champ, résume des durées ou des nombres, série par heure",
     "anomalies": "repère les rafales d'erreurs et les requêtes sans réponse (règles du profil)",
     "pre-analyse": "applique les contrôles « interdit » / « attendu » du profil et donne un verdict OK ou KO par contrôle",
@@ -69,6 +70,31 @@ Les dossiers cherchés sont ceux de la variable d'environnement ANALYSEUR_LOGS_P
   export ANALYSEUR_LOGS_PROFILS=/chemin/vers/profils
 À nom égal, le premier dossier de la variable l'emporte. Un chemin (profiles/exemple.json, ./mon.json)
 marche toujours, avec ou sans cette variable."""
+
+# ------------------------------------------------------------------------ run
+
+DESCRIPTION_RUN = """\
+Exécute des règles du profil sans qu'il faille savoir de quel type elles sont : une règle d'entrée liste les
+entrées qu'elle retient (comme « search --rule »), une règle de fenêtre ou de séquence liste ses détections
+(comme « anomalies »). Le résultat est groupé par règle, avec son total en pied de section. Les fichiers
+sont lus une seule fois. Sans --rule, toutes les règles du profil sont exécutées."""
+
+EPILOGUE_RUN = """\
+Exemples
+  Toutes les règles du profil :
+    analyseur-logs run profil.json app-*.log
+  Une règle (ou plusieurs : --rule est répétable), les 20 premiers résultats de chacune :
+    analyseur-logs run profil.json app.log --rule ping-sans-pong --rule erreur --limit 20
+  Nombre de résultats par règle :
+    analyseur-logs run profil.json app.log --count
+  Pour un tableur :
+    analyseur-logs run profil.json app.log --format csv > resultat.csv
+
+À savoir
+  - --limit, --fields et --full portent sur les règles d'entrée ; --details et --no-incomplete sur les autres.
+  - Avec plusieurs règles, le disque temporaire reçoit environ deux fois les événements (une suite par règle).
+    --count n'écrit rien pour les règles d'entrée ; une seule règle ne répartit rien.
+  - Une règle d'entrée est « retenue » comme le moteur l'évalue ; pour une réévaluation à la fin, voir « search »."""
 
 # ------------------------------------------------------------------------ check
 
@@ -341,6 +367,7 @@ class ParseurFr(argparse.ArgumentParser):
 DESCRIPTIONS = {
     "check": (DESCRIPTION_CHECK, EPILOGUE_CHECK),
     "profils": (DESCRIPTION_PROFILS, EPILOGUE_PROFILS),
+    "run": (DESCRIPTION_RUN, EPILOGUE_RUN),
     "search": (DESCRIPTION_SEARCH, EPILOGUE_SEARCH),
     "stats": (DESCRIPTION_STATS, EPILOGUE_STATS),
     "anomalies": (DESCRIPTION_ANOMALIES, EPILOGUE_ANOMALIES),

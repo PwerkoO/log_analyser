@@ -315,17 +315,93 @@ def ecrire_csv_detections(detections: Iterable[Detection], sortie: TextIO, cles:
         ecrivain.writerow(colonnes + (["entrees"] if details else []))
     n = 0
     for d in detections:
-        premiere, derniere = d.entrees[0], d.entrees[-1]
-        ligne = [d.genre, _texte_csv(d.regle), formater_date(horodatage_de(d.debut), avec_ms),
-                 formater_date(horodatage_de(d.fin), avec_ms), "%.3f" % ((d.fin - d.debut) / 1e6),
-                 _texte_csv(_cle_texte(d, cles, avec_ms)), d.nb_entrees,
-                 _texte_csv(fichiers_courts[premiere[1]]), premiere[2],
-                 _texte_csv(fichiers_courts[derniere[1]]), derniere[2]]
+        ligne = _colonnes_detection(d, cles, fichiers_courts, avec_ms)
         if details:
             ligne.append(_texte_csv(_localisation(d, fichiers_courts, True)))
         ecrivain.writerow(ligne)
         n += 1
     return n
+
+
+def _colonnes_detection(d: Detection, cles: ClesRegles, fichiers_courts: Sequence[str], avec_ms: bool) -> List[Any]:
+    """Les 11 premières colonnes du CSV d'une détection (voir `ecrire_csv_detections`)."""
+    premiere, derniere = d.entrees[0], d.entrees[-1]
+    return [d.genre, _texte_csv(d.regle), formater_date(horodatage_de(d.debut), avec_ms),
+            formater_date(horodatage_de(d.fin), avec_ms), "%.3f" % ((d.fin - d.debut) / 1e6),
+            _texte_csv(_cle_texte(d, cles, avec_ms)), d.nb_entrees,
+            _texte_csv(fichiers_courts[premiere[1]]), premiere[2],
+            _texte_csv(fichiers_courts[derniere[1]]), derniere[2]]
+
+
+# ------------------------------------------------------------------ run (résultat par règle)
+
+GENRES_REGLE = {"entry": "règle d'entrée", "window": "fenêtre", "sequence": "séquence"}
+
+
+def ligne_entete_section(section: Any) -> str:
+    return "== %s (%s) ==" % (_nettoyer(section.regle), GENRES_REGLE.get(section.genre, section.genre))
+
+
+def ligne_pied_section(section: Any, affichees: int) -> str:
+    """`→ N entrée(s) retenue(s)` ou `→ N détection(s)`, avec ce que `--limit` a coupé et ce qui n'est pas listé."""
+    if section.genre == "entry":
+        texte = "→ %d entrée(s) retenue(s)" % section.total
+        if section.sans_date:
+            texte += " ; %d autre(s) sans date valide, non affichée(s)" % section.sans_date
+    else:
+        texte = "→ %d détection(s)" % section.total
+        if section.incomplets:
+            texte += " ; %d incomplet(s) (délai encore ouvert à la fin des fichiers), non comptés" % section.incomplets
+        if section.pertes:
+            texte += " ; %d perte(s) d'état (augmenter max_groups ou max_pending)" % section.pertes
+    if section.limite_atteinte:
+        texte += " ; limite atteinte : %d affichée(s)" % affichees
+    return texte
+
+
+def lignes_bilan_run(bilan: Bilan, sections: Sequence[Any]) -> List[str]:
+    """Bilan de `run` (sortie d'erreur) : règles exécutées, ce qui a été perdu ou non listé, diagnostic de lecture."""
+    total = bilan.total
+    lignes = ["%d règle(s) exécutée(s) dans %d fichier(s) — %d entrée(s) lue(s)"
+              % (len(sections), len(bilan.fichiers), total.entrees)]
+    for section in sections:
+        if section.genre == "entry" and section.sans_date:
+            lignes.append("%s : %d résultat(s) sans date valide, non affiché(s)" % (_nettoyer(section.regle), section.sans_date))
+        if section.pertes:
+            lignes.append("%s : %d perte(s) d'état, détections possiblement incomplètes (augmenter max_groups ou max_pending)"
+                          % (_nettoyer(section.regle), section.pertes))
+    sans_cle = {nom: c for nom, c in total.sans_cle.items() if c}
+    if sans_cle:
+        lignes.append("%d entrée(s) sans clé, ignorée(s) par la règle : %s"
+                      % (sum(sans_cle.values()), ", ".join(["%s : %d" % kv for kv in sans_cle.items()])))
+    return lignes + lignes_diagnostic(bilan)
+
+
+COLONNES_EXECUTION = ["regle", "type", "debut", "fin", "duree_s", "cle", "nb_entrees", "fichier_debut", "ligne_debut",
+                      "fichier_fin", "ligne_fin", "entrees"]
+
+
+def colonnes_csv_execution(champs: Sequence[str], avec_entree: bool) -> List[str]:
+    return list(COLONNES_EXECUTION) + list(champs) + (["entree"] if avec_entree else [])
+
+
+def ligne_csv_execution(section: Any, element: Any, cles: ClesRegles, fichiers_courts: Sequence[str],
+                        champs: Sequence[str], types: Sequence[str], avec_ms: bool, details: bool,
+                        entree: Optional[str] = None) -> List[Any]:
+    """Une ligne du CSV de `run` : colonnes des détections (type `entree` pour une entrée retenue), puis les
+    champs affichés (vides pour une détection), puis l'entrée complète (`--full`)."""
+    supplement = [""] * len(champs)
+    if section.genre == "entry":
+        date = formater_date(element.horodatage, avec_ms)
+        nom = _texte_csv(fichiers_courts[element.fichier])
+        ligne = [_texte_csv(section.regle), "entree", date, date, "0.000", "", 1, nom, element.lineno, nom,
+                 element.lineno, ""]   # type: List[Any]
+        supplement = [_cellule(type_, v, avec_ms) for type_, v in zip(types, element.valeurs)]
+    else:
+        colonnes = _colonnes_detection(element, cles, fichiers_courts, avec_ms)   # type, règle, début...
+        ligne = [colonnes[1], colonnes[0]] + colonnes[2:] + [
+            _texte_csv(_localisation(element, fichiers_courts, True)) if details else ""]
+    return ligne + supplement + ([_texte_csv(entree)] if entree is not None else [])
 
 
 def lignes_bilan_anomalies(bilan: Bilan, detections: Mapping[str, int], incomplets: Mapping[str, int],

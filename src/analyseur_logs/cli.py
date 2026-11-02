@@ -6,6 +6,7 @@ et anomalies en texte, CSV ou HTML autonome).
 """
 import argparse
 import contextlib
+import csv
 import datetime
 import errno
 import itertools
@@ -33,13 +34,16 @@ from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossier
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
 from analyseur_logs.relecture import Relecteur
+from analyseur_logs.execution import DemandeExecution, regles_voulues
+from analyseur_logs.sections import compter, sections
 from analyseur_logs.preanalyse import KO, DemandePreanalyse, SynthesePreanalyse
 from analyseur_logs.verification import bornes_periode, verifier
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
                                    ecrire_csv_detections, ecrire_csv_preanalyse, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
                                    ligne_detection, lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
                                    lignes_diagnostic, lignes_entree_complete, lignes_rapport, lignes_stats, noms_fichiers_courts,
-                                   _nettoyer)
+                                   _nettoyer, colonnes_csv_execution, ligne_csv_execution, ligne_entete_section,
+                                   ligne_pied_section, lignes_bilan_run)
 from analyseur_logs.journal import configurer_journal, fermer_journal, journal as _journal, secondes
 from analyseur_logs.provenance import construire_provenance, date_generation, ligne_commande
 from analyseur_logs.rendu_html import page_html, page_html_preanalyse
@@ -64,6 +68,7 @@ SOURCE_ANOMALIES = "anomalies"
 SOURCE_STATS = "stats"
 SOURCE_REPORT = "report"
 SOURCE_PREANALYSE = "pre-analyse"
+SOURCE_RUN = "run"
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]{1,6})?)?)?")
 _TAILLE = re.compile(r"([0-9]+)([KMG]?)", re.IGNORECASE)
 _MULTIPLES = {"": 1, "K": 2 ** 10, "M": 2 ** 20, "G": 2 ** 30}
@@ -279,6 +284,27 @@ def construire_parseur() -> argparse.ArgumentParser:
 
     profils = _sous_commande(sous, "profils", [])
     profils.set_defaults(fonction=commande_profils)
+
+    run = _sous_commande(sous, "run", [_parent()])
+    g = run.add_argument_group("règles")
+    g.add_argument("--rule", action="append", metavar="NOM",
+                   help="règle du profil à exécuter, de n'importe quel type ; répétable ; les sections suivent cet "
+                        "ordre (défaut : toutes, dans l'ordre du profil)")
+    g.add_argument("--fields", metavar="A,B,C",
+                   help="champs affichés pour les règles d'entrée (défaut : ceux de la clé « search » du profil, "
+                        "sinon la première ligne de l'entrée)")
+    g.add_argument("--full", action="store_true", help="règles d'entrée : affiche l'entrée entière (pile d'appels...)")
+    g.add_argument("--limit", type=_entier_min(1), metavar="N",
+                   help="n'affiche que les N premiers résultats de chaque règle (les totaux restent exacts)")
+    g.add_argument("--details", action="store_true",
+                   help="rafales : toutes les lignes (défaut : la première et la dernière)")
+    g.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
+                   help="n'affiche pas les « incomplets » des séquences")
+    g.add_argument("--count", action="store_true", help="affiche seulement le nombre de résultats de chaque règle")
+    g.add_argument("-y", "--yes", action="store_true",
+                   help="n'interroge pas avant d'afficher un très grand nombre de résultats dans le terminal")
+    g.add_argument("--format", choices=("texte", "csv"), default="texte", help="texte (défaut) ou csv pour un tableur")
+    run.set_defaults(fonction=commande_run)
 
     search = _sous_commande(sous, "search", [_parent(), _critere()])
     g = search.add_argument_group("résultat")
@@ -753,6 +779,117 @@ def _anomalies(args: argparse.Namespace) -> int:
                                             not args.sans_incomplets):
             print(ligne, file=sys.stderr)
     return CODE_DETECTION if args.fail_on_detection and total and complet else CODE_OK
+
+
+def commande_run(args: argparse.Namespace) -> int:
+    return executer_analyse(lambda: _run(args))
+
+
+def _run(args: argparse.Namespace) -> int:
+    texte = lire_texte_profil(args.profil)
+    profil = charger_profil_texte(texte, args.profil)
+    if args.full and args.count:
+        raise _erreur_option("--full", "incompatible avec --count (rien n'est affiché)", SOURCE_RUN)
+    regles = regles_voulues(profil, args.rule, SOURCE_RUN)
+    depuis = lire_date(args.depuis, "--from", SOURCE_RUN) if args.depuis is not None else None
+    jusqua = lire_date(args.jusqua, "--to", SOURCE_RUN) if args.jusqua is not None else None
+    if depuis is not None and jusqua is not None and depuis >= jusqua:
+        raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_RUN)
+    champs = tuple(c.strip() for c in args.fields.split(",") if c.strip()) if args.fields else ()
+    demande = DemandeExecution(regles, champs, depuis, jusqua, args.count)
+    reglages = Reglages(args.processes, args.memory, args.tmp_dir)
+    _sortie_tolerante()
+    with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
+                 execution=demande) as a:
+        bilan = a.lire()
+        calcul = a.calcul_execution
+        if calcul is None or a.retenues is None:
+            raise RuntimeError("analyse créée sans exécution de règles")
+        _effacer_progression(args.quiet)
+        if not args.count and not args.yes and interaction.est_interactif():
+            seuil = interaction.SEUIL_ENTREES_COMPLETES if args.full else interaction.SEUIL_RESULTATS
+            a_afficher = sum(min(n, args.limit) if args.limit is not None else n for n in a.retenues.par_regle.values())
+            if a_afficher > seuil:
+                choix = interaction.demander_affichage(a_afficher)
+                if choix == interaction.ANNULER:
+                    print("affichage annulé : %s résultats trouvés (--limit N pour n'en voir que N par règle, --count "
+                          "pour les compter, > fichier pour les enregistrer)" % interaction.espaces(a_afficher),
+                          file=sys.stderr)
+                    return CODE_OK
+                if choix == interaction.PREMIERS_SEULS:
+                    args.limit = interaction.PREMIERS
+        noms = noms_fichiers_courts(a.fichiers)
+        avec_ms = date_a_millisecondes(a.profil)
+        cles = cles_des_regles(a.profil)
+        resumes = []  # type: List[Any]
+        arrete = [False]
+        if args.count:
+            for section in compter(a, calcul, jusqua, args.sans_incomplets):
+                print("%s : %d" % (section.regle, section.total))
+                resumes.append(section)
+        else:
+            _afficher_run(args, a, calcul, noms, avec_ms, cles, jusqua, resumes, arrete)
+        sys.stdout.flush()
+    if arrete[0]:
+        print("affichage arrêté à votre demande après %s résultats ; le bilan ci-dessous est partiel (--yes pour tout "
+              "afficher sans question, > fichier pour les enregistrer)" % interaction.espaces(interaction.SEUIL_RESULTATS),
+              file=sys.stderr)
+    if not args.quiet:
+        for ligne in lignes_bilan_run(bilan, resumes):
+            print(ligne, file=sys.stderr)
+    return CODE_OK
+
+
+def _afficher_run(args: argparse.Namespace, a: Analyse, calcul: Any, noms: List[str], avec_ms: bool, cles: Any,
+                  jusqua: Optional[int], resumes: List[Any], arrete: List[bool]) -> None:
+    """Écrit les sections de `run` (texte ou CSV) au fil de leur lecture ; `resumes` reçoit chaque section."""
+    csv_ecrivain = None
+    relecteur = Relecteur(a.profil) if args.full else None
+    couleur = couleur_active(args.color, sys.stdout, os.environ)
+    champs, types = calcul.champs, calcul.types
+    if args.format == "csv":
+        csv_ecrivain = csv.writer(sys.stdout, lineterminator="\n")
+        csv_ecrivain.writerow(colonnes_csv_execution(champs, relecteur is not None))
+    affiches = 0
+    interactif = not args.yes and interaction.est_interactif()
+    garder = GARDER_TOUT if args.details else GARDER_EXTREMITES
+    for section in sections(a, calcul, jusqua, args.limit, garder, args.sans_incomplets):
+        resumes.append(section)
+        if csv_ecrivain is None:
+            print(ligne_entete_section(section))
+        rendus = 0
+        incomplets_separes = False
+        for element in section.elements:
+            if section.genre != "entry" and interactif and affiches == interaction.SEUIL_RESULTATS \
+                    and not interaction.continuer_apres(interaction.SEUIL_RESULTATS):
+                arrete[0] = True
+                break
+            rendus += 1
+            affiches += 1
+            if csv_ecrivain is not None:
+                texte_entree = None
+                if relecteur is not None and section.genre == "entry":
+                    texte_entree = "\n".join(relecteur.entree(a.fichiers[element.fichier], element.lineno)[0])
+                csv_ecrivain.writerow(ligne_csv_execution(section, element, cles, noms, champs, types, avec_ms,
+                                                          args.details, texte_entree))
+            elif section.genre == "entry":
+                if relecteur is None:
+                    print(ligne_condensee(element, champs, types, noms[element.fichier], avec_ms, couleur))
+                else:
+                    lignes, tronquee = relecteur.entree(a.fichiers[element.fichier], element.lineno)
+                    for ligne in lignes_entree_complete(element, champs, types, noms[element.fichier], lignes,
+                                                        tronquee, avec_ms, couleur, a.profil.max_entry_lines):
+                        print(ligne)
+            else:
+                if element.genre == INCOMPLET and not incomplets_separes:
+                    print("--- incomplets : délai encore ouvert à la fin des fichiers ---")
+                    incomplets_separes = True
+                print(ligne_detection(element, cles, noms, avec_ms, couleur, args.details))
+        if arrete[0]:
+            break
+        if csv_ecrivain is None:
+            print(ligne_pied_section(section, rendus))
+            print()
 
 
 def commande_preanalyse(args: argparse.Namespace) -> int:

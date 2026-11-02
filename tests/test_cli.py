@@ -1587,7 +1587,7 @@ class TestAide(unittest.TestCase):
     def test_commande_manquante_liste_les_commandes(self) -> None:
         texte = self.erreur()
         self.assertIn("arguments obligatoires manquants : COMMANDE", texte)
-        self.assertIn("Commandes disponibles : check, profils, search, stats, anomalies, pre-analyse, report", texte)
+        self.assertIn("Commandes disponibles : check, profils, run, search, stats, anomalies, pre-analyse, report", texte)
         self.assertIn("Aide : analyseur-logs -h", texte)
 
     def test_aide_indiquee_pour_la_sous_commande(self) -> None:
