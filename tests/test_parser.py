@@ -480,6 +480,24 @@ class TestHorodatageMax(unittest.TestCase):
         self.assertEqual(self.maximum([horo(2), horo(7)]), datetime.datetime(2026, 1, 1, 10, 0, 7))
 
 
+class TestHorodatageMin(unittest.TestCase):
+    def minimum(self, lignes: List[str]) -> Any:
+        return lire(profil(), lignes)[1].horodatage_min
+
+    def test_plus_ancien_meme_si_pas_le_premier(self) -> None:
+        self.assertEqual(self.minimum([horo(5), horo(2), horo(9)]), datetime.datetime(2026, 1, 1, 10, 0, 2))
+
+    def test_vide_et_sans_date_valide(self) -> None:
+        self.assertIsNone(self.minimum([]))
+        self.assertIsNone(self.minimum(["2026-02-30 10:00:00 [INFO] x"]))
+
+    def test_date_invalide_ignoree(self) -> None:
+        self.assertEqual(self.minimum(["2026-13-01 10:00:00 [INFO] x", horo(4)]), datetime.datetime(2026, 1, 1, 10, 0, 4))
+
+    def test_derniere_entree_sans_fin_de_ligne_comptee(self) -> None:
+        self.assertEqual(self.minimum([horo(7), horo(2)]), datetime.datetime(2026, 1, 1, 10, 0, 2))
+
+
 class TestDecoupageLimites(unittest.TestCase):
     def test_retour_chariot_au_milieu_conserve(self) -> None:
         entrees, _ = lire(profil(), [horo(1, suite="a\rb") + "\n"])

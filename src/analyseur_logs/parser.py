@@ -85,6 +85,7 @@ class Statistiques:
     cles_coupees: int = 0                                      # valeurs de group_by / correlate coupées à max_key_length
     sans_date: int = 0                                         # recherche : entrées qui correspondent mais sans date valide
     horodatage_max: Optional[datetime.datetime] = None         # date valide la plus récente lue (fin de flux des séquences)
+    horodatage_min: Optional[datetime.datetime] = None         # date valide la plus ancienne lue (début de période des contrôles)
 
 
 @dataclass
@@ -246,6 +247,7 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
     invalides = stats.invalides
     courante = None  # type: Optional[Entree]
     plus_recent = None  # type: Optional[datetime.datetime]
+    plus_ancien = None  # type: Optional[datetime.datetime]
 
     def signaler(numero: int, raison: str, detail: str, ligne: str) -> None:
         extrait = ligne[:LONGUEUR_EXTRAIT]
@@ -317,6 +319,8 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
 
         stats.entrees += 1  # entrée lue, même si elle arrête l'analyse en mode strict
         if horodatage is not None:
+            if plus_ancien is None or horodatage < plus_ancien:
+                plus_ancien = horodatage
             if plus_recent is None or horodatage >= plus_recent:
                 plus_recent = horodatage
             else:
@@ -334,6 +338,7 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
             stats.tronquees += 1
 
     stats.horodatage_max = plus_recent
+    stats.horodatage_min = plus_ancien
     if courante is not None:
         yield courante
 

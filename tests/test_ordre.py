@@ -343,6 +343,14 @@ class TestAgreger(unittest.TestCase):
         total, _ = agreger([stats("a"), stats("b")], 10)
         self.assertIsNone(total.horodatage_max)
 
+    def test_horodatage_min_est_le_plus_petit(self) -> None:
+        petit, grand = datetime.datetime(2026, 1, 1), datetime.datetime(2026, 1, 2)
+        total, _ = agreger([stats("a", horodatage_min=grand), stats("b"), stats("c", horodatage_min=petit),
+                            stats("d", horodatage_min=grand)], 10)
+        self.assertEqual(total.horodatage_min, petit)
+        total, _ = agreger([stats("a"), stats("b")], 10)
+        self.assertIsNone(total.horodatage_min)
+
     def test_entrees_non_modifiees(self) -> None:
         a = stats("a", selections={"r": 1})
         agreger([a, a], 10)
