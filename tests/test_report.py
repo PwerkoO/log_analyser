@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Tuple
 
 from analyseur_logs.config import valider_profil
 from analyseur_logs.ordre import Bilan
-from analyseur_logs.parser import Statistiques
+from analyseur_logs.parser import NonReconnu, Statistiques
 from analyseur_logs.recherche import Trouvaille
 from analyseur_logs.moteur import microsecondes
 from analyseur_logs.config import ParamStats, RegleFenetre
@@ -519,6 +519,69 @@ class TestStatsRendu(unittest.TestCase):
         self.assertIn("2 entrée(s) retenue(s) sans date valide : comptées, mais hors de la série", lignes)
         self.assertIn("valeurs invalides (devenues « sans valeur », sur toutes les entrées lues) : code : 3", lignes)
         self.assertIn("exclues de la période", lignes_bilan_stats(bilan, a, periode=True)[1])
+
+
+class TestExemplesBilan(unittest.TestCase):
+    def bilan(self, exemples: List[Dict[str, NonReconnu]], fichiers: Tuple[str, ...] = ("/x/a.log", "/x/b.log")) -> Bilan:
+        par_fichier = []
+        for nom, ex in zip(fichiers, exemples):
+            st = Statistiques(nom)
+            st.exemples = dict(ex)
+            for raison in ex:
+                st.non_reconnus[raison] += 1
+            par_fichier.append(st)
+        total = Statistiques("(total)")
+        for st in par_fichier:
+            for raison, n in st.non_reconnus.items():
+                total.non_reconnus[raison] += n
+        return Bilan(fichiers, par_fichier, total, [], 0, [], True, [])
+
+    def test_aucun_exemple_sans_non_reconnu(self) -> None:
+        b = self.bilan([{}, {}])
+        self.assertEqual(lignes_diagnostic(b), [])
+
+    def test_orpheline_ligne_vide(self) -> None:
+        b = self.bilan([{"orpheline": NonReconnu(1, "orpheline", "avant toute entrée", "  \n")}])
+        lignes = lignes_diagnostic(b)
+        self.assertEqual(lignes[0], "1 élément(s) non reconnu(s) (1 orpheline)")
+        self.assertEqual(lignes[1], "  orpheline : a.log:1 (ligne vide) (avant toute entrée)")
+
+    def test_date_et_deux_fichiers(self) -> None:
+        ex_a = {"date": NonReconnu(7, "date", "horodatage invalide", "2026-13-01 [INFO] x")}
+        ex_b = {"date": NonReconnu(2, "date", "autre", "2026-13-02 [INFO] y")}
+        lignes = lignes_diagnostic(self.bilan([ex_a, ex_b]))
+        self.assertEqual(len(lignes), 2)
+        self.assertIn("a.log:7 « 2026-13-01 [INFO] x »", lignes[1])
+        self.assertNotIn("2026-13-02", lignes[1])
+        self.assertTrue(lignes[1].endswith(" — aussi dans 1 autre(s) fichier(s)"))
+
+    def test_exemple_du_premier_fichier_qui_en_a_un(self) -> None:
+        ex_b = {"niveau": NonReconnu(4, "niveau", "d", "ligne b")}
+        lignes = lignes_diagnostic(self.bilan([{}, ex_b]))
+        self.assertIn("b.log:4", lignes[1])
+        self.assertNotIn("aussi dans", lignes[1])
+
+    def test_ordre_des_raisons(self) -> None:
+        ex = {"niveau": NonReconnu(1, "niveau", "d", "n"), "orpheline": NonReconnu(2, "orpheline", "d", "o")}
+        lignes = lignes_diagnostic(self.bilan([ex]))
+        self.assertTrue(lignes[1].startswith("  orpheline"))
+        self.assertTrue(lignes[2].startswith("  niveau"))
+
+    def test_sequence_ansi_nettoyee(self) -> None:
+        ex = {"orpheline": NonReconnu(3, "orpheline", "d", "\x1b[31mrouge\x1b[0m")}
+        lignes = lignes_diagnostic(self.bilan([ex]))
+        self.assertNotIn("\x1b", lignes[1])
+        self.assertIn("rouge", lignes[1])
+
+    def test_extrait_long_coupe_a_120(self) -> None:
+        ex = {"orpheline": NonReconnu(1, "orpheline", "d", "z" * 200)}
+        ligne = lignes_diagnostic(self.bilan([ex]))[1]
+        self.assertIn("« " + "z" * 120 + "… »", ligne)
+        self.assertNotIn("z" * 121, ligne)
+
+    def test_extrait_de_120_exactement_non_coupe(self) -> None:
+        ex = {"orpheline": NonReconnu(1, "orpheline", "d", "z" * 120)}
+        self.assertNotIn("…", lignes_diagnostic(self.bilan([ex]))[1])
 
 
 if __name__ == "__main__":

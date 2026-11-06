@@ -1085,5 +1085,44 @@ class TestProgression(Base):
             self.flux([fixture("rafale.log")])
 
 
+class TestExemplesBilan(Base):
+    def deux_fichiers(self) -> List[str]:
+        a = self.copie("a.log", "orphelines.log")
+        b = self.copie("b.log", "niveaux.log")
+        c = self.ecrire("c.log", ["orpheline finale"])
+        return [c, b, a]
+
+    def test_exemple_du_premier_fichier_dans_l_ordre(self) -> None:
+        chemins = self.deux_fichiers()
+        with self.analyse(chemins) as an:
+            bilan = an.lire()
+        self.assertEqual([s.source for s in bilan.par_fichier], sorted(chemins))
+        self.assertEqual(bilan.par_fichier[0].exemples["orpheline"].ligne, 1)
+        self.assertEqual(bilan.par_fichier[2].exemples["orpheline"].extrait, "orpheline finale")
+        self.assertEqual(bilan.par_fichier[2].exemples["orpheline"].ligne, 1)
+        self.assertEqual(bilan.par_fichier[1].exemples["niveau"].ligne, 2)
+
+    def test_equivalence_sequentiel_et_parallele(self) -> None:
+        chemins = self.deux_fichiers()
+        resultats = []
+        for reglages in (SEQ, Reglages(processus=2)):
+            with self.analyse(chemins, reglages) as an:
+                bilan = an.lire()
+            resultats.append([s.exemples for s in bilan.par_fichier])
+        self.assertTrue(resultats[0][0])
+        self.assertEqual(resultats[0], resultats[1])
+
+    def test_strict_ne_plante_pas_sur_l_exemple(self) -> None:
+        a = self.copie("a.log", "orphelines.log")
+        with self.assertRaises(ArretStrict):
+            with self.analyse([a], texte=self.strict()) as an:
+                an.lire()
+
+    def test_fichier_vide_sans_exemple(self) -> None:
+        with self.analyse([self.copie("v.log", "vide.log")]) as an:
+            bilan = an.lire()
+        self.assertEqual(bilan.par_fichier[0].exemples, {})
+
+
 if __name__ == "__main__":
     unittest.main()

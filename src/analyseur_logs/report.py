@@ -12,6 +12,7 @@ from analyseur_logs.config import ParamStats, Profil, RegleFenetre, RegleSequenc
 from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.ordre import Bilan
+from analyseur_logs.parser import RAISONS
 from analyseur_logs.preanalyse import INCERTAIN, KO, OK, SynthesePreanalyse, Verdict, resume
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.stats import PERCENTILES, Agregat, Frequences, Resume, Serie
@@ -198,6 +199,31 @@ def lignes_bilan(bilan: Bilan, trouvees: int, limite_atteinte: bool = False) -> 
     return lignes + lignes_diagnostic(bilan)
 
 
+LONGUEUR_EXEMPLE = 120   # caractères de la ligne fautive montrés dans le bilan
+
+
+def _lignes_exemples(bilan: Bilan) -> List[str]:
+    """Une ligne par raison de non-reconnaissance : le premier exemple (dans l'ordre des fichiers), avec
+    `fichier:ligne`, et le nombre d'autres fichiers touchés."""
+    noms = noms_fichiers_courts(bilan.fichiers)
+    lignes = []  # type: List[str]
+    for raison in RAISONS:
+        concernes = [(i, s.exemples[raison]) for i, s in enumerate(bilan.par_fichier) if raison in s.exemples]
+        if not concernes:
+            continue
+        index, exemple = concernes[0]
+        extrait = _nettoyer(exemple.extrait)
+        if len(extrait) > LONGUEUR_EXEMPLE:
+            extrait = extrait[:LONGUEUR_EXEMPLE] + "…"
+        nom = noms[index] if index < len(noms) else bilan.par_fichier[index].source
+        extrait = "« %s »" % extrait if extrait.strip() else "(ligne vide)"
+        texte = "  %s : %s:%d %s (%s)" % (raison, _nettoyer(nom), exemple.ligne, extrait, _nettoyer(exemple.detail))
+        if len(concernes) > 1:
+            texte += " — aussi dans %d autre(s) fichier(s)" % (len(concernes) - 1)
+        lignes.append(texte)
+    return lignes
+
+
 def lignes_diagnostic(bilan: Bilan) -> List[str]:
     """Ce qui concerne la qualité de la lecture, commun à toutes les commandes : non reconnus, désordre,
     analyse annulée, avertissements."""
@@ -207,6 +233,7 @@ def lignes_diagnostic(bilan: Bilan) -> List[str]:
     if non_reconnus:
         detail = ", ".join(["%d %s" % (n, raison) for raison, n in total.non_reconnus.items() if n])
         lignes.append("%d élément(s) non reconnu(s) (%s)" % (non_reconnus, detail))
+        lignes.extend(_lignes_exemples(bilan))
     if total.desordre:
         lignes.append("%d entrée(s) plus ancienne(s) que la précédente (fichier dans le désordre)" % total.desordre)
     if total.lignes_coupees:

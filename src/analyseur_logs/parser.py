@@ -78,6 +78,7 @@ class Statistiques:
     modifie_ns: Optional[int] = None        # date de modification du fichier à l'ouverture (nanosecondes)
     non_reconnus: Dict[str, int] = field(default_factory=lambda: {r: 0 for r in RAISONS})
     elements: List[NonReconnu] = field(default_factory=list)   # mode `liste` seulement
+    exemples: Dict[str, NonReconnu] = field(default_factory=dict)   # première ligne de chaque raison (bilan)
     invalides: Dict[str, int] = field(default_factory=dict)    # champs de start_line et d'`extract` (moteur)
     selections: Dict[str, int] = field(default_factory=dict)   # par règle d'entrée (rempli par le moteur)
     sans_cle: Dict[str, int] = field(default_factory=dict)     # entrées sans clé group_by / correlate
@@ -252,6 +253,8 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
     def signaler(numero: int, raison: str, detail: str, ligne: str) -> None:
         extrait = ligne[:LONGUEUR_EXTRAIT]
         non_reconnus[raison] += 1
+        if raison not in stats.exemples:
+            stats.exemples[raison] = NonReconnu(numero, raison, detail, extrait)
         if mode == "strict":
             raise ArretStrict(source, numero, raison, detail, extrait)
         if mode == "liste" and len(stats.elements) < limite:

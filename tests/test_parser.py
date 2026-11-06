@@ -966,5 +966,54 @@ class TestPickle(unittest.TestCase):
         self.assertEqual(str(e2), str(e))
 
 
+class TestExemplesNonReconnus(unittest.TestCase):
+    def test_fichier_vide_aucun_exemple(self) -> None:
+        _, stats = lire(profil(), [])
+        self.assertEqual(stats.exemples, {})
+
+    def test_orpheline_ligne_un_extrait_vide(self) -> None:
+        _, stats = lire(profil(), ["\n", horo(1) + "\n"])
+        ex = stats.exemples["orpheline"]
+        self.assertEqual((ex.ligne, ex.raison, ex.extrait.strip()), (1, "orpheline", ""))
+
+    def test_premiere_ligne_par_raison(self) -> None:
+        _, stats = lire(profil(), ["a\n", "b\n", horo(1, "DEBUG") + "\n", horo(2, "TRACE") + "\n",
+                                   "2026-13-01 10:00:00 [INFO] x\n", "2026-13-02 10:00:00 [INFO] y\n"])
+        self.assertEqual(set(stats.exemples), {"orpheline", "niveau", "date"})
+        self.assertEqual(stats.exemples["orpheline"].ligne, 1)
+        self.assertEqual(stats.exemples["niveau"].ligne, 3)
+        self.assertIn("DEBUG", stats.exemples["niveau"].extrait)
+        self.assertEqual(stats.exemples["date"].ligne, 5)
+        self.assertIn("horodatage invalide", stats.exemples["date"].detail)
+        self.assertEqual(stats.non_reconnus["orpheline"], 2)
+
+    def test_derniere_ligne_sans_saut_de_ligne(self) -> None:
+        _, stats = lire(profil(), [horo(1) + "\n", horo(2, "DEBUG")])
+        self.assertEqual(stats.exemples["niveau"].extrait, horo(2, "DEBUG"))
+        self.assertEqual(stats.exemples["niveau"].ligne, 2)
+
+    def test_exemple_en_modes_liste_et_ignore(self) -> None:
+        for mode in ("liste", "ignore"):
+            with self.subTest(mode=mode):
+                _, stats = lire(profil(unmatched=mode), ["x\n", horo(1) + "\n"])
+                self.assertEqual(stats.exemples["orpheline"].ligne, 1)
+
+    def test_exemple_en_mode_strict_avant_arret(self) -> None:
+        stats = Statistiques("t")
+        with self.assertRaises(ArretStrict):
+            list(lire_entrees(profil(unmatched="strict"), ["x\n"], stats))
+        self.assertEqual(stats.exemples["orpheline"].extrait.strip(), "x")
+
+    def test_exemple_sur_fixtures(self) -> None:
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+        p = profil(unmatched="ignore")
+        stats = Statistiques("orphelines.log")
+        list(lire_fichier(os.path.join(d, "orphelines.log"), p, stats))
+        self.assertEqual(stats.exemples["orpheline"].ligne, 1)
+        stats = Statistiques("niveaux.log")
+        list(lire_fichier(os.path.join(d, "niveaux.log"), p, stats))
+        self.assertEqual(stats.exemples["niveau"].ligne, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
