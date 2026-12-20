@@ -30,11 +30,12 @@ from analyseur_logs.detection import INCOMPLET, Detection
 from analyseur_logs.moteur import FiltreMulti
 from analyseur_logs import interaction
 from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossiers
-from analyseur_logs.parser import ArretStrict, ErreurLecture
+from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
 from analyseur_logs.demandes import (NOMS_CLI, demande_recherche, erreur_option as _erreur_option, lire_date,
                                      traduire_chemins)
 from analyseur_logs.relecture import Relecteur
+from analyseur_logs.travaux import classer_erreur
 from analyseur_logs.execution import DemandeExecution, regles_voulues
 from analyseur_logs.sections import compter, sections
 from analyseur_logs.preanalyse import KO, DemandePreanalyse, SynthesePreanalyse
@@ -51,7 +52,6 @@ from analyseur_logs.rendu_html import page_html, page_html_preanalyse
 from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import construire_synthese
 from analyseur_logs.signaux import ArretSignal, arret_sur_signal
-from analyseur_logs.suites import ErreurProcessus, ErreurTri
 from analyseur_logs.windows import GARDER_EXTREMITES, GARDER_TOUT
 
 journal = _journal()
@@ -1006,47 +1006,26 @@ def _preanalyse(args: argparse.Namespace) -> int:
 def executer_analyse(travail: Callable[[], int]) -> int:
     """Exécute une analyse et traduit ses erreurs en message français + code de sortie (jamais de trace).
 
-    Partagé par `search`, `stats`, `anomalies` et `report`. Le dossier temporaire est nettoyé par
-    le `with Analyse(...)` de `travail`.
+    Partagé par `search`, `stats`, `anomalies` et `report` ; la traduction (`classer_erreur`) est celle des
+    travaux de l'interface. Le dossier temporaire est nettoyé par le `with Analyse(...)` de `travail`.
     """
     try:
         return travail()
-    except ErreurConfig as erreur:
-        for ligne in erreur.lignes():
-            print(ligne, file=sys.stderr)
-            journal.error("%s", ligne)
-        return CODE_CONFIG_INVALIDE
-    except ArretStrict as erreur:
-        journal.error("arrêt (mode strict) : %s", erreur)
-        print("arrêt (mode strict) : %s" % erreur, file=sys.stderr)
-        return CODE_ARRET_STRICT
-    except ErreurLecture as erreur:
-        journal.error("lecture impossible : %s", erreur)
-        print("lecture impossible : %s" % erreur, file=sys.stderr)
-        return CODE_LECTURE
-    except ErreurProcessus as erreur:
-        journal.error("processus de lecture : %s", erreur)
-        print("erreur de processus de lecture : %s (essayez --processes 1)" % erreur, file=sys.stderr)
-        return CODE_ECRITURE
-    except ErreurTri as erreur:
-        journal.error("fichier temporaire : %s", erreur)
-        print("erreur de fichier temporaire : %s (essayez --tmp-dir sur un disque avec plus de place)"
-              % erreur, file=sys.stderr)
-        return CODE_ECRITURE
-    except KeyboardInterrupt:
-        journal.error("interrompu (Ctrl+C)")
-        print("analyse annulée", file=sys.stderr)
-        return CODE_INTERROMPU
     except BrokenPipeError:   # sortie fermée (`| head`) : fin normale, sans trace à la fermeture
         try:
             os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         except (OSError, ValueError):
             pass
         return CODE_OK
-    except OSError as erreur:   # écriture du rapport impossible (dossier, droits, disque plein)
-        journal.error("fichier : %s", erreur)
-        print("erreur de fichier : %s" % erreur, file=sys.stderr)
-        return CODE_ECRITURE
+    except (Exception, KeyboardInterrupt) as erreur:
+        classement = classer_erreur(erreur)
+        if classement is None:
+            raise   # inattendue : le filet de `_executer` (code 70, --debug)
+        for ligne in classement.journal:
+            journal.error("%s", ligne)
+        for ligne in classement.lignes:
+            print(ligne, file=sys.stderr)
+        return classement.code
 
 
 def main(argv: Optional[List[str]] = None) -> int:
