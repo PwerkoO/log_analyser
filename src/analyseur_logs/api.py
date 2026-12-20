@@ -15,6 +15,8 @@ Routes :
   GET  /api/resultats/date?quand=    rang du premier résultat à cette date ou après
   GET  /api/entree?index=            entrée complète d'un résultat, relue dans le log
   GET  /api/export.csv               tous les résultats en CSV (téléchargement)
+  POST /api/trajectoires             profil, fichiers, période -> lecture des trajectoires et cônes lancée (202)
+  GET  /api/scene                    scène du dernier travail de trajectoires (points réduits, cônes, types)
 """
 import dataclasses
 import io
@@ -26,14 +28,16 @@ from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
 
 from analyseur_logs import __version__
 from analyseur_logs.config import ErreurConfig, charger_profil_texte, lire_profil
-from analyseur_logs.demandes import SOURCE_FORMULAIRE, formulaire_recherche, lire_date
+from analyseur_logs.demandes import SOURCE_FORMULAIRE, formulaire_fichiers, formulaire_recherche, lire_date
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.profils import lister_profils, resoudre_profil
-from analyseur_logs.report import date_a_millisecondes, ecrire_csv, noms_fichiers_courts, texte_progression
+from analyseur_logs.report import (date_a_millisecondes, ecrire_csv, lignes_bilan_trajectoires, noms_fichiers_courts,
+                                   texte_progression)
 from analyseur_logs.relecture import RelectureAnnulee
-from analyseur_logs.travaux import Occupe, ResultatFerme, ResultatRecherche, Travail, Travaux, tache_recherche
-from analyseur_logs.vues_json import vue_entree, vue_page, vue_profil, vue_resultat_recherche
+from analyseur_logs.travaux import (Occupe, ResultatFerme, ResultatRecherche, ResultatTrajectoires, Travail, Travaux,
+                                    tache_recherche, tache_trajectoires)
+from analyseur_logs.vues_json import vue_entree, vue_page, vue_profil, vue_resultat_recherche, vue_scene
 
 TAILLE_PAGE_MAX = 1000      # lignes au plus par page demandée
 ENTREES_DOSSIER_MAX = 5000  # éléments listés au plus par dossier (le reste est signalé)
@@ -104,6 +108,8 @@ class Api:
             ("GET", "/api/resultats/date"): self.resultats_date,
             ("GET", "/api/entree"): self.entree,
             ("GET", "/api/export.csv"): self.export_csv,
+            ("POST", "/api/trajectoires"): self.trajectoires,
+            ("GET", "/api/scene"): self.scene,
         }  # type: Dict[Tuple[str, str], Callable[..., Reponse]]
 
     def connait(self, chemin: str) -> bool:
@@ -205,7 +211,14 @@ class Api:
         etat = travail.etat()
         etat["progression_texte"], etat["pourcent"] = _texte_progression(etat["progression"], etat["ecoule"])
         resultat = travail.resultat if travail.fini.is_set() else None
-        etat["resultat"] = vue_resultat_recherche(resultat) if isinstance(resultat, ResultatRecherche) else None
+        if isinstance(resultat, ResultatRecherche):
+            etat["resultat"] = vue_resultat_recherche(resultat)
+        elif isinstance(resultat, ResultatTrajectoires):
+            s = resultat.scene
+            etat["resultat"] = {"entites": len(s.entites), "cones": len(s.cones), "complet": s.complet,
+                                "bilan": lignes_bilan_trajectoires(s, resultat.bilan)}
+        else:
+            etat["resultat"] = None
         return etat
 
     def travail(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
@@ -250,6 +263,34 @@ class Api:
         except ErreurLecture as erreur:   # fichier déplacé ou illisible depuis la recherche
             return _message(409, "relecture impossible : %s" % erreur)
         return Reponse(200, vue_entree(resultat, index, t, lignes, tronquee, resultat.profil.max_entry_lines))
+
+    def trajectoires(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        try:
+            formulaire = formulaire_fichiers(corps)
+        except ErreurConfig as erreur:
+            return _erreurs(erreur)
+        try:
+            chemin = resoudre_profil(formulaire.profil, self.env)
+            profil = charger_profil_texte(lire_profil(chemin).texte, chemin)
+            if profil.trajectoires is None:
+                return Reponse(400, {"message": "profil sans trajectoires", "erreurs": [
+                    {"champ": "profile", "message": "ce profil n'a pas de section « trajectories »"}]})
+        except ErreurConfig as erreur:
+            return Reponse(400, {"message": "profil refusé", "lignes": list(erreur.lignes()),
+                                 "erreurs": [{"champ": "profile", "message": " ; ".join(erreur.lignes())}]})
+        formulaire = dataclasses.replace(formulaire, profil=chemin)
+        reglages = self.reglages
+        try:
+            travail = self.travaux.lancer("trajectoires", lambda ctx: tache_trajectoires(formulaire, reglages, ctx))
+        except Occupe as erreur:
+            return _message(409, str(erreur))
+        return Reponse(202, {"travail": self._etat_travail(travail)})
+
+    def scene(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        travail = self.travaux.courant
+        if travail is None or not travail.fini.is_set() or not isinstance(travail.resultat, ResultatTrajectoires):
+            raise ErreurParametre(409, "aucune trajectoire lue : lancez d'abord la lecture des trajectoires")
+        return Reponse(200, vue_scene(travail.resultat.scene))
 
     def export_csv(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         resultat = self._resultat()

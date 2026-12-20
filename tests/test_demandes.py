@@ -3,6 +3,7 @@ import unittest
 
 from analyseur_logs.config import ErreurConfig, ErreurValidation
 from analyseur_logs.demandes import (NOMS_CLI, NOMS_FORMULAIRE, SOURCE_FORMULAIRE, bornes_periode, critere,
+                                     formulaire_fichiers,
                                      demande_recherche, formulaire_recherche, lire_date, traduire_chemins)
 
 
@@ -130,6 +131,21 @@ class TestFormulaire(unittest.TestCase):
         for donnees in (None, [], "x"):
             with self.assertRaises(ErreurConfig):
                 formulaire_recherche(donnees)
+
+
+class TestFormulaireFichiers(unittest.TestCase):
+    def test_valide(self) -> None:
+        f = formulaire_fichiers({"profile": " p.json ", "files": "a.log, b.log", "from": "2026-10-28", "regex": "x"})
+        self.assertEqual((f.profil, f.fichiers, f.recursif), ("p.json", ("a.log", "b.log"), False))
+        self.assertEqual(f.depuis, lire_date("2026-10-28", "from"))
+        self.assertIsNone(f.jusqua)
+
+    def test_erreurs(self) -> None:
+        with self.assertRaises(ErreurConfig) as e:
+            formulaire_fichiers({"files": [], "recursive": "oui"})
+        self.assertEqual(sorted(chemins(e.exception)), ["files", "profile", "recursive"])
+        with self.assertRaises(ErreurConfig):
+            formulaire_fichiers([])
 
 
 if __name__ == "__main__":

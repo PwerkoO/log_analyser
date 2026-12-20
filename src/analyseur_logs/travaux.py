@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from analyseur_logs.config import ErreurConfig, Profil, lire_texte_profil
-from analyseur_logs.demandes import NOMS_FORMULAIRE, SOURCE_RECHERCHE, FormulaireRecherche, traduire_chemins
+from analyseur_logs.demandes import (NOMS_FORMULAIRE, SOURCE_RECHERCHE, FormulaireFichiers, FormulaireRecherche,
+                                     traduire_chemins)
 from analyseur_logs.journal import journal as _journal
 from analyseur_logs.ordre import Analyse, Bilan, Progression, Reglages, elargir_dossiers
 from analyseur_logs.pagination import Cahier
@@ -381,3 +382,23 @@ def tache_recherche(formulaire: FormulaireRecherche, reglages: Reglages, ctx: Co
             session.fermer()
             raise
         return resultat
+
+
+# ------------------------------------------------------------------ trajectoires
+
+class ResultatTrajectoires:
+    """Scène des trajectoires (déjà réduite : tient en mémoire) et bilan de lecture."""
+
+    def __init__(self, scene: Any, bilan: Bilan) -> None:
+        self.scene = scene
+        self.bilan = bilan
+
+
+def tache_trajectoires(formulaire: FormulaireFichiers, reglages: Reglages, ctx: Contexte) -> ResultatTrajectoires:
+    from analyseur_logs import trajectoires   # import différé : seule cette tâche en a besoin
+    texte = lire_texte_profil(formulaire.profil)
+    fichiers = elargir_dossiers(list(formulaire.fichiers), None, formulaire.recursif)
+    scene, bilan = trajectoires.analyser(fichiers, texte, formulaire.profil, reglages, formulaire.depuis,
+                                         formulaire.jusqua, arret=ctx.arret, progression=ctx.progression,
+                                         avertir=ctx.avertir)
+    return ResultatTrajectoires(scene, bilan)

@@ -194,6 +194,46 @@ class TestRecherche(Base):
         self.assertEqual(self.appeler("GET", "/api/travail").donnees["travail"]["statut"], "annule")
 
 
+class TestTrajectoires(Base):
+    TRAJ = os.path.join(FIXTURES, "trajectoires")
+
+    def lancer(self, **formulaire: Any) -> Reponse:
+        return self.appeler("POST", "/api/trajectoires", dict({
+            "profile": os.path.join(PROFILS, "trajectoires-exemple.json"),
+            "files": [os.path.join(self.TRAJ, "*.log")]}, **formulaire))
+
+    def test_parcours(self) -> None:
+        self.assertEqual(self.appeler("GET", "/api/scene").code, 409)
+        reponse = self.lancer(regex="ignoré")   # les champs propres à la recherche sont ignorés
+        self.assertEqual(reponse.code, 202, reponse.donnees)
+        self.api.travaux.courant.join(10)
+        travail = self.appeler("GET", "/api/travail").donnees["travail"]
+        self.assertEqual((travail["statut"], travail["nature"]), ("termine", "trajectoires"))
+        self.assertEqual((travail["resultat"]["entites"], travail["resultat"]["cones"]), (3, 3))
+        self.assertIn("3 entité(s)", travail["resultat"]["bilan"][0])
+        scene = self.appeler("GET", "/api/scene").donnees
+        self.assertEqual([e["nom"] for e in scene["entites"]], ["OBJ-1", "OBJ-2", "OBJ-3"])
+        self.assertEqual(scene["noms_fichiers"], ["a.log", "b.log"])
+        self.assertEqual(self.appeler("GET", "/api/resultats").code, 409)   # pas une recherche
+
+    def test_periode(self) -> None:
+        self.lancer(**{"from": "2026-10-28 08:00:03"})
+        self.api.travaux.courant.join(10)
+        scene = self.appeler("GET", "/api/scene").donnees
+        self.assertNotIn("OBJ-2", [e["nom"] for e in scene["entites"]])
+
+    def test_refus(self) -> None:
+        reponse = self.lancer(files=[], to="hier")
+        self.assertEqual(reponse.code, 400)
+        self.assertEqual(sorted(e["champ"] for e in reponse.donnees["erreurs"]), ["files"])
+        reponse = self.lancer(profile="exemple")
+        self.assertEqual(reponse.code, 400)
+        self.assertIn("trajectories", reponse.donnees["erreurs"][0]["message"])
+        self.assertEqual(self.lancer(profile="inconnu").donnees["erreurs"][0]["champ"], "profile")
+        reponse = self.lancer(**{"from": "2026-10-29", "to": "2026-10-28"})
+        self.assertEqual(reponse.donnees["erreurs"][0]["champ"], "from")
+
+
 class TestHttp(unittest.TestCase):
     """Parcours de la page par HTTP réel : ouverture, recherche, attente, page, export."""
 

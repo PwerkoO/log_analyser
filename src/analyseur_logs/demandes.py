@@ -202,3 +202,40 @@ def formulaire_recherche(donnees: Any) -> FormulaireRecherche:
     assert profil is not None
     return FormulaireRecherche(profil.strip(), fichiers, recursif, demande, limite, regex is not None,
                                match is not None)
+
+
+@dataclass(frozen=True)
+class FormulaireFichiers:
+    """Profil, fichiers et période d'une analyse lancée par l'interface (trajectoires...)."""
+    profil: str
+    fichiers: Tuple[str, ...]
+    recursif: bool
+    depuis: Optional[int]   # µs, inclus
+    jusqua: Optional[int]   # µs, exclu
+
+
+def formulaire_fichiers(donnees: Any) -> FormulaireFichiers:
+    """Partie commune du formulaire (`profile`, `files`, `recursive`, `from`, `to`) ; les autres clés sont ignorées.
+    `ErreurConfig` (source « formulaire ») qui nomme chaque champ fautif."""
+    if not isinstance(donnees, dict):
+        raise erreur_option("(formulaire)", "objet JSON attendu", SOURCE_FORMULAIRE)
+    erreurs = []  # type: List[ErreurValidation]
+    profil = _texte(donnees, "profile", erreurs)
+    if profil is None and not erreurs:
+        erreurs.append(ErreurValidation("profile", "choisissez un profil JSON"))
+    fichiers = _textes(donnees, "files", erreurs)
+    if not fichiers and not any(e.chemin == "files" for e in erreurs):
+        erreurs.append(ErreurValidation("files", "ajoutez au moins un fichier ou un dossier"))
+    recursif = _booleen(donnees, "recursive", erreurs)
+    depuis, jusqua = _texte(donnees, "from", erreurs), _texte(donnees, "to", erreurs)
+    debut = fin = None  # type: Optional[int]
+    if not erreurs:
+        try:
+            debut, fin = bornes_periode(depuis.strip() if depuis else None, jusqua.strip() if jusqua else None,
+                                        NOMS_FORMULAIRE, SOURCE_FORMULAIRE)
+        except ErreurConfig as erreur:
+            erreurs.extend(erreur.erreurs)
+    if erreurs:
+        raise ErreurConfig(SOURCE_FORMULAIRE, erreurs)
+    assert profil is not None
+    return FormulaireFichiers(profil.strip(), fichiers, recursif, debut, fin)
