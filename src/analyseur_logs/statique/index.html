@@ -12,14 +12,143 @@
   <h1>analyseur-logs</h1>
   <span id="version" class="discret"></span>
   <span class="espace"></span>
+  <span id="connexion" class="discret">connexion…</span>
   <button id="quitter" type="button">Quitter</button>
 </header>
+
 <main>
-  <section class="carte">
-    <h2>Interface locale</h2>
-    <p>Le serveur tourne sur cette machine seulement (127.0.0.1). Les pages arrivent une à une :
-      Trajectoires, puis Recherche, Run, Anomalies, Stats, Pré-analyse et Rapport.</p>
-    <p id="etat" class="discret">connexion…</p>
+  <section class="carte" aria-labelledby="titre-jeu">
+    <h2 id="titre-jeu">Jeu de fichiers</h2>
+    <div class="ligne">
+      <label for="profil">Profil</label>
+      <input id="profil" list="liste-profils" autocomplete="off" spellcheck="false"
+             placeholder="nom d'un profil, ou chemin d'un fichier .json">
+      <datalist id="liste-profils"></datalist>
+      <button id="verifier" type="button">Vérifier</button>
+    </div>
+    <p id="etat-profil" class="aide" data-champ="profile"></p>
+
+    <div class="ligne haut">
+      <label for="fichiers">Fichiers</label>
+      <textarea id="fichiers" rows="3" spellcheck="false"
+                placeholder="un chemin, un dossier ou un motif par ligne (exemple : /partage/logs/app-*.log)"></textarea>
+      <div class="pile">
+        <button id="parcourir" type="button">Parcourir…</button>
+        <label class="case"><input id="recursif" type="checkbox"> sous-dossiers</label>
+      </div>
+    </div>
+    <p class="aide" data-champ="files"></p>
+
+    <div id="explorateur" class="explorateur" hidden>
+      <div class="ligne">
+        <button id="dossier-parent" type="button" title="dossier parent">↑</button>
+        <input id="dossier-chemin" spellcheck="false" aria-label="dossier affiché">
+        <button id="dossier-aller" type="button">Aller</button>
+      </div>
+      <p id="dossier-message" class="aide"></p>
+      <div class="liste-dossier">
+        <table>
+          <thead><tr><th></th><th>Nom</th><th class="nombre">Taille</th><th>Modifié</th></tr></thead>
+          <tbody id="dossier-elements"></tbody>
+        </table>
+      </div>
+      <div class="ligne">
+        <button id="ajouter-selection" type="button">Ajouter les fichiers cochés</button>
+        <button id="ajouter-dossier" type="button">Ajouter ce dossier</button>
+        <span class="espace"></span>
+        <button id="fermer-explorateur" type="button">Fermer</button>
+      </div>
+    </div>
+
+    <div class="ligne">
+      <label for="depuis">Du</label>
+      <input id="depuis" class="date" placeholder="AAAA-MM-JJ HH:MM:SS" spellcheck="false">
+      <label for="jusqua" class="court">au</label>
+      <input id="jusqua" class="date" placeholder="AAAA-MM-JJ HH:MM:SS" spellcheck="false">
+      <span class="discret">heure du log ; vide = tout</span>
+    </div>
+    <p class="aide" data-champ="from"></p>
+    <p class="aide" data-champ="to"></p>
+  </section>
+
+  <nav class="onglets" role="tablist">
+    <button class="onglet actif" type="button" role="tab" aria-selected="true">Recherche</button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" disabled
+            title="arrive dès que la forme des lignes de position est connue">Trajectoires</button>
+  </nav>
+
+  <section class="carte" aria-label="Recherche">
+    <div class="grille">
+      <label for="regex">Expression régulière</label>
+      <div class="ligne serree">
+        <input id="regex" spellcheck="false" placeholder="exemple : ERROR|Timeout">
+        <label class="case"><input id="ignorer-casse" type="checkbox"> sans casse</label>
+      </div>
+      <span></span><p class="aide" data-champ="regex"></p>
+
+      <label for="dans">Dans le champ</label>
+      <input id="dans" list="liste-champs" spellcheck="false" placeholder="vide = toute l'entrée">
+      <span></span><p class="aide" data-champ="in"></p>
+
+      <label for="regles">Règles</label>
+      <input id="regles" spellcheck="false" placeholder="noms séparés par des virgules (l'une OU l'autre)">
+      <span></span><p class="aide" data-champ="rules"></p>
+
+      <label for="condition">Condition JSON</label>
+      <input id="condition" spellcheck="false" placeholder='{"field": "code", "gte": 500}'>
+      <span></span><p class="aide" data-champ="match"></p>
+
+      <label for="colonnes">Colonnes</label>
+      <input id="colonnes" spellcheck="false" placeholder="champs séparés par des virgules (défaut : ceux du profil)">
+      <span></span><p class="aide" data-champ="fields"></p>
+
+      <label for="limite">Limite</label>
+      <input id="limite" class="nombre-court" inputmode="numeric" placeholder="tout">
+      <span></span><p class="aide" data-champ="limit"></p>
+    </div>
+    <datalist id="liste-champs"></datalist>
+
+    <div class="ligne actions">
+      <button id="lancer" class="principal" type="button">Rechercher</button>
+      <button id="compter" type="button">Compter</button>
+      <button id="annuler" type="button" disabled>Annuler</button>
+      <progress id="barre" max="100" hidden></progress>
+      <span id="progression" class="discret"></span>
+    </div>
+    <div id="messages" class="messages" role="status"></div>
+  </section>
+
+  <section id="resultats" class="carte" aria-label="Résultats" hidden>
+    <div class="ligne">
+      <strong id="bilan"></strong>
+      <span class="espace"></span>
+      <a id="exporter" class="bouton" href="/api/export.csv" download="recherche.csv">Exporter en CSV</a>
+    </div>
+    <div class="ligne">
+      <button id="premiere" type="button" title="première page">«</button>
+      <button id="precedente" type="button">‹ Précédente</button>
+      <span id="position" class="discret"></span>
+      <button id="suivante" type="button">Suivante ›</button>
+      <button id="derniere" type="button" title="dernière page">»</button>
+      <span class="espace"></span>
+      <label for="aller-date" class="court">Aller à</label>
+      <input id="aller-date" class="date" placeholder="AAAA-MM-JJ HH:MM" spellcheck="false">
+      <button id="aller" type="button">Aller</button>
+    </div>
+    <div class="tableau">
+      <table>
+        <thead><tr id="entetes"></tr></thead>
+        <tbody id="lignes"></tbody>
+      </table>
+    </div>
+    <div id="detail" class="detail" hidden>
+      <div class="ligne">
+        <strong id="detail-titre"></strong>
+        <span class="espace"></span>
+        <button id="fermer-detail" type="button">Fermer</button>
+      </div>
+      <pre id="detail-texte"></pre>
+    </div>
   </section>
 </main>
 </body>

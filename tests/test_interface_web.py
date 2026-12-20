@@ -61,6 +61,37 @@ class TestStatiques(unittest.TestCase):
             self.assertNotIn(interdit, script)
 
 
+class TestCoherencePage(unittest.TestCase):
+    """Contrôles statiques de la page (aucun moteur JavaScript dans la suite de tests)."""
+
+    def setUp(self) -> None:
+        self.page = lire_statique("index.html").decode("utf-8")
+        self.script = lire_statique("app.js").decode("utf-8")
+
+    def test_chaque_identifiant_du_script_existe(self) -> None:
+        import re
+        ids = set(re.findall(r'id="([^"]+)"', self.page))
+        utilises = set(re.findall(r'\$\("([^"]+)"\)', self.script))
+        self.assertTrue(utilises)
+        self.assertEqual(utilises - ids, set())
+        self.assertEqual(len(re.findall(r'id="', self.page)), len(ids), "identifiant en double")
+
+    def test_champs_d_erreur_relies_aux_saisies(self) -> None:
+        import re
+        ids = set(re.findall(r'id="([^"]+)"', self.page))
+        champs = set(re.findall(r'data-champ="([^"]+)"', self.page))
+        table = dict(re.findall(r'"?([a-z_]+)"?: "([a-z-]+)"', self.script.split("CHAMP_VERS_SAISIE = ")[1].split("};")[0]))
+        self.assertEqual(champs - set(table), set())
+        self.assertEqual(set(table.values()) - ids, set())
+
+    def test_delimiteurs_equilibres(self) -> None:
+        import re
+        sans_commentaires = re.sub(r"//[^\n]*", "", self.script)
+        sans_chaines = re.sub(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|/\^[^/\n]*/', '""', sans_commentaires)
+        for ouvrant, fermant in ("()", "[]", "{}"):
+            self.assertEqual(sans_chaines.count(ouvrant), sans_chaines.count(fermant), ouvrant + fermant)
+
+
 class TestGardien(unittest.TestCase):
     def setUp(self) -> None:
         self.g = Gardien(8765, cle=CLE, jeton=JETON)
