@@ -710,5 +710,61 @@
       "nombre": 50,
       "plafond": true
     }
+  },
+  "trajectoires": {
+    "profil": "profiles/trajectoires-exemple.json",
+    "fichiers": [
+      "trajectoires/a.log",
+      "trajectoires/b.log"
+    ],
+    "entites": {
+      "OBJ-1": {
+        "positions": 7,
+        "segments": 2,
+        "debut": "08:00:00",
+        "fin": "08:00:21"
+      },
+      "OBJ-2": {
+        "positions": 2,
+        "segments": 1,
+        "debut": "08:00:00",
+        "fin": "08:00:01"
+      },
+      "OBJ-3": {
+        "positions": 3,
+        "segments": 1,
+        "debut": "08:00:01",
+        "fin": "08:00:02.500"
+      }
+    },
+    "ordre_entites": [
+      "OBJ-1",
+      "OBJ-2",
+      "OBJ-3"
+    ],
+    "positions_incompletes": 2,
+    "cones": [
+      [
+        "08:00:02.500",
+        "suivi"
+      ],
+      [
+        "08:00:03",
+        "recherche"
+      ],
+      [
+        "08:00:04.500",
+        "balayage"
+      ]
+    ],
+    "cones_incomplets": 1,
+    "types_cones": [
+      "suivi",
+      "recherche",
+      "balayage"
+    ],
+    "desordre": {
+      "trajectoires/b.log": 1
+    }
   }
 }

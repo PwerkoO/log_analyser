@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "name": "trajectoires-fictif",
+  "start_line": "^(?P<date>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}) (?P<level>[A-Z]+)\\s+\\[(?P<thread>[^\\]]+)\\] (?P<message>.*)$",
+  "fields": {"date": {"type": "date", "format": "%Y-%m-%d %H:%M:%S.%f"}},
+  "levels": ["TRACE", "DEBUG", "INFO", "WARN", "ERROR"],
+  "rules": [
+    {
+      "name": "position",
+      "match": {"field": "message", "starts_with": "POS "},
+      "action": "extract",
+      "fields": {
+        "objet": {"source": "message", "regex": "\\bid=(?P<v>\\S+)", "type": "str"},
+        "x": {"source": "message", "regex": "\\bx=(?P<v>\\S+)", "type": "float"},
+        "y": {"source": "message", "regex": "\\by=(?P<v>\\S+)", "type": "float"},
+        "z": {"source": "message", "regex": "\\bz=(?P<v>\\S+)", "type": "float"}
+      }
+    },
+    {
+      "name": "cone",
+      "match": {"field": "message", "starts_with": "joue le cone "},
+      "action": "extract",
+      "fields": {
+        "type_cone": {"source": "message", "regex": "^joue le cone (?P<v>\\w+)", "type": "str"},
+        "az_debut": {"source": "message", "regex": "azimuth : (?P<v>\\S+) ->", "type": "float"},
+        "az_fin": {"source": "message", "regex": "azimuth : \\S+ -> (?P<v>\\S+)", "type": "float"},
+        "el_debut": {"source": "message", "regex": "elevation : (?P<v>\\S+) ->", "type": "float"},
+        "el_fin": {"source": "message", "regex": "elevation : \\S+ -> (?P<v>\\S+)", "type": "float"}
+      }
+    }
+  ],
+  "trajectories": {
+    "unit": "km",
+    "max_points": 20000,
+    "positions": {"rule": "position", "entity": "objet", "x": "x", "y": "y", "z": "z", "break_after": "5s"},
+    "cones": {
+      "rule": "cone",
+      "type": "type_cone",
+      "azimuth_start": "az_debut", "azimuth_end": "az_fin",
+      "elevation_start": "el_debut", "elevation_end": "el_fin",
+      "range": 300,
+      "display": "1s",
+      "types": {
+        "suivi": {"label": "Suivi", "color": "#ffb547"},
+        "recherche": {"label": "Recherche", "color": "#4fd1c5"}
+      }
+    }
+  }
+}

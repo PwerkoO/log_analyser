@@ -1,0 +1,12 @@
+2026-10-28 08:00:00.000 INFO  [radar] POS id=OBJ-1 x=10.000 y=0.000 z=1.000
+2026-10-28 08:00:00.000 INFO  [radar] POS id=OBJ-2 x=-5.000 y=5.000 z=2.000
+2026-10-28 08:00:01.000 INFO  [radar] POS id=OBJ-1 x=11.000 y=0.000 z=1.000
+2026-10-28 08:00:01.000 INFO  [radar] POS id=OBJ-2 x=-6.000 y=5.000 z=2.000
+2026-10-28 08:00:02.000 INFO  [radar] POS id=OBJ-1 x=12.000 y=1.000 z=1.500
+2026-10-28 08:00:02.500 INFO  [radar] joue le cone suivi azimuth : 80.0 -> 95.0 elevation : 0.0 -> 10.0
+2026-10-28 08:00:03.000 INFO  [radar] POS id=OBJ-1 x=abc y=1.000 z=1.000
+2026-10-28 08:00:03.000 INFO  [radar] POS id=OBJ-2 x=-7.000 y=6.000
+2026-10-28 08:00:04.000 INFO  [radar] POS id=OBJ-1 x=13.000 y=2.000 z=2.000
+2026-10-28 08:00:04.500 INFO  [radar] joue le cone balayage azimuth : 350.0 -> 20.0 elevation : 0.0 -> 5.0
+2026-10-28 08:00:05.000 INFO  [radar] joue le cone suivi azimuth : 10.0 -> abc elevation : 0.0 -> 5.0
+2026-10-28 08:00:05.000 INFO  [main] heartbeat

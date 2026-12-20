@@ -319,3 +319,62 @@ Exemple (`profiles/java-logback.json`) :
   ]
 }
 ```
+
+## 13. Trajectoires et cônes (`trajectories`)
+
+Section racine facultative : des entités dont les entrées donnent une position (x, y, z), et des cônes partant de l'origine du repère, pour la vue 3D de l'interface et la commande `trajectoires`. Elle ne décrit aucun format de ligne : elle désigne des **règles d'entrée** du profil et les **champs** qu'elles extraient (action `extract`, §3). Pour un autre format de log, on change les regex des règles, pas cette section. Exige un `timestamp_field` (une position sans date ne se place pas dans le temps).
+
+Repère : X vers l'est, Y vers le nord, Z vers le haut, origine (0, 0, 0) au centre. Les angles des cônes sont en **degrés** : azimut compté depuis le nord (+Y) dans le sens horaire (90 = est), élévation depuis l'horizontale (0) jusqu'à la verticale (90). Un secteur dont l'azimut de fin est plus petit que celui de début passe par le nord (350 → 20).
+
+| Clé | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `unit` | `"m"` \| `"km"` | non | `"km"` | Unité des coordonnées et de la portée des cônes. |
+| `max_points` | entier ≥ 100 | non | `20000` | Points gardés au plus par entité pour l'affichage (réduction, voir plus bas). |
+| `max_entities` | entier ≥ 1 | non | `100` | Entités suivies au plus ; les suivantes sont comptées, jamais gardées. |
+| `max_cones` | entier ≥ 1 | non | `100000` | Cônes gardés au plus ; les suivants sont comptés. |
+| `positions` | objet | oui | — | Règle et champs des positions (ci-dessous). |
+| `cones` | objet | non | — | Règle et champs des cônes (ci-dessous). |
+
+`max_points × max_entities` ne peut dépasser 5 000 000 (mémoire de la réduction) : refusé au chargement.
+
+`positions` :
+
+| Clé | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `rule` | nom d'une règle d'entrée | oui | Entrées qui portent une position. |
+| `entity` | champ `str` ou `int` | oui | Identifiant de l'entité (une entité par entrée). |
+| `x`, `y` | champ `int` ou `float` | oui | Coordonnées. |
+| `z` | champ `int` ou `float` | non | Altitude ; sans `z`, les trajectoires sont à plat (z = 0). |
+| `break_after` | durée | non | Silence d'une entité au-delà duquel sa trajectoire est coupée (pas de trait entre les deux morceaux). |
+
+`cones` :
+
+| Clé | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `rule` | nom d'une règle d'entrée | oui | — | Entrées qui jouent un cône. |
+| `azimuth_start`, `azimuth_end` | champ `int` ou `float` | oui | — | Azimut de début et de fin, en degrés. |
+| `elevation_start`, `elevation_end` | champ `int` ou `float` | oui | — | Élévation de début et de fin, en degrés. |
+| `range` | nombre > 0 | oui | — | Portée des cônes, dans l'unité `unit` (ex. `300`). |
+| `display` | durée | non | `"1s"` | Durée d'affichage d'un cône pendant la lecture (temps du log). |
+| `type` | champ `str` ou `int` | non | — | Type du cône (filtre et couleur dans l'interface). |
+| `types` | objet `valeur -> {"label", "color"}` | non | — | Libellé et couleur (`"#rrggbb"`) de types connus ; exige `type`. Un type lu mais absent de `types` est gardé, sans couleur imposée. |
+
+Une position dont l'identifiant ou une coordonnée lue est absent ou invalide (`null`, §3) est ignorée et comptée (« positions incomplètes ») ; de même pour un cône (« cônes incomplets »). Les entrées sont lues dans l'ordre des dates sur l'ensemble des fichiers (tri global, désordre rattrapé), avec `--from` / `--to`.
+
+Réduction : pour chaque entité, des cases de temps dont on garde le premier point, le dernier et les extrêmes de x, y et z (toujours des **points réels**, jamais des moyennes) ; quand une entité dépasse `max_points`, la largeur des cases double et les cases voisines fusionnent. Une coupure (`break_after`) n'est jamais effacée. Mémoire bornée quel que soit le volume lu.
+
+Exemple (`profiles/trajectoires-exemple.json`, format de ligne inventé) :
+
+```json
+"trajectories": {
+  "unit": "km",
+  "positions": {"rule": "position", "entity": "objet", "x": "x", "y": "y", "z": "z", "break_after": "5s"},
+  "cones": {
+    "rule": "cone", "type": "type_cone",
+    "azimuth_start": "az_debut", "azimuth_end": "az_fin",
+    "elevation_start": "el_debut", "elevation_end": "el_fin",
+    "range": 300, "display": "1s",
+    "types": {"suivi": {"label": "Suivi", "color": "#ffb547"}}
+  }
+}
+```

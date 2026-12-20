@@ -1,0 +1,7 @@
+2026-10-28 08:00:01.500 INFO  [radar] POS id=OBJ-3 x=100.000 y=-50.000 z=5.000
+2026-10-28 08:00:02.500 INFO  [radar] POS id=OBJ-3 x=101.000 y=-50.000 z=5.000
+2026-10-28 08:00:01.000 INFO  [radar] POS id=OBJ-3 x=99.000 y=-50.000 z=5.000
+2026-10-28 08:00:03.000 INFO  [radar] joue le cone recherche azimuth : 100.0 -> 150.0 elevation : 0.0 -> 20.0
+2026-10-28 08:00:05.000 INFO  [radar] POS id=OBJ-1 x=14.000 y=2.000 z=2.000
+2026-10-28 08:00:20.000 INFO  [radar] POS id=OBJ-1 x=30.000 y=5.000 z=3.000
+2026-10-28 08:00:21.000 INFO  [radar] POS id=OBJ-1 x=31.000 y=5.000 z=3.000

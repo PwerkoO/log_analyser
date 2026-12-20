@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 *.log
 !tests/fixtures/*.log
+!tests/fixtures/trajectoires/*.log
 out/
 .idea/
 dist/

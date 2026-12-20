@@ -483,6 +483,69 @@ def profils() -> Dict[str, Tuple[bytes, Dict[str, Any]]]:
     return res
 
 
+# ------------------------------------------------------------------- trajectoires
+# Profil `profiles/trajectoires-exemple.json` ; format de lignes inventé (positions en km, cônes en degrés).
+
+def ligne_traj(hms: str, message: str, fil: str = "radar") -> str:
+    return "%s %s.000 INFO  [%s] %s" % (DATE, hms, fil, message) if "." not in hms else \
+        "%s %s INFO  [%s] %s" % (DATE, hms, fil, message)
+
+
+def pos(hms: str, objet: str, x: str, y: str, z: Optional[str]) -> str:
+    return ligne_traj(hms, "POS id=%s x=%s y=%s%s" % (objet, x, y, "" if z is None else " z=" + z))
+
+
+def cone(hms: str, type_: str, az1: str, az2: str, el1: str, el2: str) -> str:
+    return ligne_traj(hms, "joue le cone %s azimuth : %s -> %s elevation : %s -> %s" % (type_, az1, az2, el1, el2))
+
+
+def log_trajectoires_a() -> bytes:
+    return texte([
+        pos("08:00:00", "OBJ-1", "10.000", "0.000", "1.000"),
+        pos("08:00:00", "OBJ-2", "-5.000", "5.000", "2.000"),
+        pos("08:00:01", "OBJ-1", "11.000", "0.000", "1.000"),
+        pos("08:00:01", "OBJ-2", "-6.000", "5.000", "2.000"),
+        pos("08:00:02", "OBJ-1", "12.000", "1.000", "1.500"),
+        cone("08:00:02.500", "suivi", "80.0", "95.0", "0.0", "10.0"),
+        pos("08:00:03", "OBJ-1", "abc", "1.000", "1.000"),        # x invalide : position incomplète
+        pos("08:00:03", "OBJ-2", "-7.000", "6.000", None),        # sans z : position incomplète
+        pos("08:00:04", "OBJ-1", "13.000", "2.000", "2.000"),
+        cone("08:00:04.500", "balayage", "350.0", "20.0", "0.0", "5.0"),   # type absent du profil, passe par le nord
+        cone("08:00:05", "suivi", "10.0", "abc", "0.0", "5.0"),   # angle invalide : cône incomplet
+        ligne_traj("08:00:05", "heartbeat", "main"),
+    ])
+
+
+def log_trajectoires_b() -> bytes:
+    return texte([
+        pos("08:00:01.500", "OBJ-3", "100.000", "-50.000", "5.000"),
+        pos("08:00:02.500", "OBJ-3", "101.000", "-50.000", "5.000"),
+        pos("08:00:01", "OBJ-3", "99.000", "-50.000", "5.000"),   # écrite en retard (désordre)
+        cone("08:00:03", "recherche", "100.0", "150.0", "0.0", "20.0"),
+        pos("08:00:05", "OBJ-1", "14.000", "2.000", "2.000"),
+        pos("08:00:20", "OBJ-1", "30.000", "5.000", "3.000"),     # 15 s de silence > break_after : nouveau segment
+        pos("08:00:21", "OBJ-1", "31.000", "5.000", "3.000"),
+    ])
+
+
+def attentes_trajectoires() -> Dict[str, Any]:
+    return {
+        "profil": "profiles/trajectoires-exemple.json",
+        "fichiers": ["trajectoires/a.log", "trajectoires/b.log"],
+        "entites": {
+            "OBJ-1": {"positions": 7, "segments": 2, "debut": "08:00:00", "fin": "08:00:21"},
+            "OBJ-2": {"positions": 2, "segments": 1, "debut": "08:00:00", "fin": "08:00:01"},
+            "OBJ-3": {"positions": 3, "segments": 1, "debut": "08:00:01", "fin": "08:00:02.500"},
+        },
+        "ordre_entites": ["OBJ-1", "OBJ-2", "OBJ-3"],
+        "positions_incompletes": 2,
+        "cones": [["08:00:02.500", "suivi"], ["08:00:03", "recherche"], ["08:00:04.500", "balayage"]],
+        "cones_incomplets": 1,
+        "types_cones": ["suivi", "recherche", "balayage"],
+        "desordre": {"trajectoires/b.log": 1},
+    }
+
+
 # -------------------------------------------------------------------------- sortie
 
 def fichiers() -> Dict[str, bytes]:
@@ -490,6 +553,8 @@ def fichiers() -> Dict[str, bytes]:
     res = {}  # type: Dict[str, bytes]
     for nom, fabrique in LOGS.items():
         res["tests/fixtures/" + nom] = fabrique()
+    res["tests/fixtures/trajectoires/a.log"] = log_trajectoires_a()
+    res["tests/fixtures/trajectoires/b.log"] = log_trajectoires_b()
     prof = profils()
     for nom, (octets, _) in prof.items():
         res["tests/fixtures/profils/" + nom] = octets
@@ -497,6 +562,7 @@ def fichiers() -> Dict[str, bytes]:
         "profil": "profiles/exemple.json",
         "logs": attentes_logs(),
         "profils": {nom: attendu for nom, (_, attendu) in prof.items()},
+        "trajectoires": attentes_trajectoires(),
     }
     res["tests/fixtures/attentes.json"] = (
         json.dumps(attentes, indent=2, ensure_ascii=False) + "\n").encode("utf-8")

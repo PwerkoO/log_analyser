@@ -53,8 +53,21 @@ CLES_RACINE = (
     "version", "name", "start_line", "encoding", "fields", "timestamp_field", "date_format",
     "level_field", "levels", "unmatched", "unmatched_limit", "max_entry_lines", "max_line_length", "max_entry_length",
     "max_key_length",
-    "rules", "search", "stats", "preanalyse",
+    "rules", "search", "stats", "preanalyse", "trajectories",
 )
+# Section `trajectories` : positions d'entités (x, y, z) et cônes depuis l'origine, lus dans des champs extraits.
+CLES_TRAJECTOIRES = ("unit", "max_points", "max_entities", "max_cones", "positions", "cones")
+CLES_POSITIONS = ("rule", "entity", "x", "y", "z", "break_after")
+CLES_CONES = ("rule", "type", "azimuth_start", "azimuth_end", "elevation_start", "elevation_end", "range", "display",
+              "types")
+CLES_TYPE_CONE = ("label", "color")
+UNITES_DISTANCE = ("m", "km")
+MAX_POINTS_DEFAUT = 20000          # points d'une entité envoyés à l'affichage (après réduction)
+MAX_ENTITES_DEFAUT = 100
+MAX_CONES_DEFAUT = 100000
+PLAFOND_POINTS = 5 * 10 ** 6       # max_points × max_entities : borne de la mémoire de la réduction
+AFFICHAGE_CONE_DEFAUT = datetime.timedelta(seconds=1)
+_COULEUR = re.compile(r"#[0-9A-Fa-f]{6}\Z")
 CLES_PREANALYSE = ("checks", "max_details")
 CLES_CONTROLE = ("name", "kind", "description", "rule", "match", "max", "min", "max_gap")
 KINDS_CONTROLE = ("forbidden", "required")
@@ -243,6 +256,48 @@ class ParamPreanalyse:
 
 
 @dataclass(frozen=True)
+class ParamPositions:
+    """`trajectories.positions` : règle d'entrée qui porte les positions et champs à lire."""
+    regle: str
+    entite: str                         # champ str ou int : identifiant de l'entité
+    x: str
+    y: str
+    z: Optional[str]                    # None : trajectoires à plat (z = 0)
+    coupure: Optional[datetime.timedelta]   # silence au-delà duquel la trajectoire est coupée
+
+
+@dataclass(frozen=True)
+class TypeCone:
+    cle: str                            # valeur du champ `type`
+    libelle: str
+    couleur: Optional[str]              # « #rrggbb » ; None : couleur choisie par l'affichage
+
+
+@dataclass(frozen=True)
+class ParamCones:
+    """`trajectories.cones` : secteurs partant de l'origine, bornés en azimut et en élévation (degrés)."""
+    regle: str
+    type: Optional[str]                 # champ du type de cône ; None : un seul type
+    azimut_debut: str
+    azimut_fin: str
+    elevation_debut: str
+    elevation_fin: str
+    portee: float                       # dans l'unité des positions
+    affichage: datetime.timedelta       # durée d'affichage d'un cône (temps du log)
+    types: Tuple[TypeCone, ...]
+
+
+@dataclass(frozen=True)
+class ParamTrajectoires:
+    unite: str                          # unité des coordonnées et de la portée : « m » ou « km »
+    max_points: int
+    max_entites: int
+    max_cones: int
+    positions: ParamPositions
+    cones: Optional[ParamCones]
+
+
+@dataclass(frozen=True)
 class Profil:
     source: str
     version: int
@@ -271,6 +326,7 @@ class Profil:
     max_key_length: int = MAX_CLE_DEFAUT     # valeurs texte de group_by / correlate : coupées à cette longueur
     avertissements: Tuple["ErreurValidation", ...] = ()   # regex à risque de lenteur extrême : le profil reste valide
     preanalyse: Optional["ParamPreanalyse"] = None   # section `preanalyse` (None : le profil ne définit aucun contrôle)
+    trajectoires: Optional["ParamTrajectoires"] = None   # section `trajectories` (None : absente)
 
 
 @dataclass(frozen=True)
@@ -618,6 +674,7 @@ class _Validateur:
         self.timestamp_field = timestamp_field
         stats = self.stats_racine(d)
         preanalyse = self.preanalyse(d, regles, timestamp_field)
+        trajectoires = self.trajectoires(d, regles, timestamp_field)
         if self.erreurs or regles is None or start_line is None:
             return None
         return Profil(
@@ -634,7 +691,7 @@ class _Validateur:
             search_fields=search_fields, stats=MappingProxyType(stats),
             max_line_length=max_line_length or MAX_LIGNE_DEFAUT, max_key_length=max_key_length or MAX_CLE_DEFAUT,
             max_entry_length=max(max_entry_length or MAX_ENTREE_DEFAUT, max_line_length or MAX_LIGNE_DEFAUT),
-            avertissements=tuple(self.avertissements), preanalyse=preanalyse,
+            avertissements=tuple(self.avertissements), preanalyse=preanalyse, trajectoires=trajectoires,
         )
 
     def version(self, d: Dict[str, Any]) -> Optional[int]:
@@ -1276,6 +1333,161 @@ class _Validateur:
         if len(self.erreurs) != avant or not isinstance(name, str) or kind is None:
             return None
         return Controle(name, i, chemin, kind, description, regle, match, seuil, max_gap)
+
+    # -- trajectoires
+
+    def trajectoires(self, d: Dict[str, Any], regles: Optional[Tuple[Regle, ...]],
+                     timestamp_field: Optional[str]) -> Optional[ParamTrajectoires]:
+        """Section `trajectories` : positions d'entités et cônes, lus dans des champs extraits par des règles d'entrée."""
+        v = d.get("trajectories", _MANQUANT)
+        if v is _MANQUANT:
+            return None
+        if not isinstance(v, dict):
+            self.err("trajectories", "objet attendu")
+            return None
+        avant = len(self.erreurs)
+        for cle in v:
+            if cle not in CLES_TRAJECTOIRES:
+                self.err(_cle("trajectories", cle), "clé inconnue" + _suggestion(cle, CLES_TRAJECTOIRES))
+        if timestamp_field is None and not self.horodatage_en_erreur and self.groupes_connus:
+            self.err("trajectories", "exige un timestamp_field de type date (une position sans date ne se place pas "
+                                     "dans le temps)")
+        unite = v.get("unit", "km")
+        if not isinstance(unite, str) or unite not in UNITES_DISTANCE:
+            self.err("trajectories.unit", "unité inconnue %s (attendu : %s)" % (_montrer(unite), ", ".join(UNITES_DISTANCE)))
+        max_points = self.entier(v, "max_points", "trajectories", MAX_POINTS_DEFAUT, 100)
+        max_entites = self.entier(v, "max_entities", "trajectories", MAX_ENTITES_DEFAUT, 1)
+        max_cones = self.entier(v, "max_cones", "trajectories", MAX_CONES_DEFAUT, 1)
+        if max_points is not None and max_entites is not None and max_points * max_entites > PLAFOND_POINTS:
+            self.err("trajectories.max_points", "max_points × max_entities = %d dépasse %d (mémoire de l'affichage) : "
+                                                "réduire l'un des deux" % (max_points * max_entites, PLAFOND_POINTS))
+        self.definis_plus_loin = {}   # les règles sont toutes lues : tous les champs extraits sont visibles
+        self.regle_courante = -1
+        par_nom = {r.name: r for r in regles or ()}
+        positions = None  # type: Optional[ParamPositions]
+        if "positions" not in v:
+            self.err("trajectories.positions", "obligatoire (règle et champs des positions)")
+        else:
+            positions = self.positions(v["positions"], par_nom)
+        cones = self.cones(v["cones"], par_nom) if "cones" in v else None
+        if len(self.erreurs) != avant or positions is None or ("cones" in v and cones is None):
+            return None
+        return ParamTrajectoires(unite, max_points or MAX_POINTS_DEFAUT, max_entites or MAX_ENTITES_DEFAUT,
+                                 max_cones or MAX_CONES_DEFAUT, positions, cones)
+
+    def regle_d_entree(self, v: Dict[str, Any], chemin: str, par_nom: Dict[str, Regle]) -> Optional[str]:
+        nom = v.get("rule", _MANQUANT)
+        c = _cle(chemin, "rule")
+        if nom is _MANQUANT:
+            self.err(c, "obligatoire (nom d'une règle d'entrée du profil)")
+            return None
+        if not isinstance(nom, str) or nom not in par_nom:
+            if isinstance(nom, str) and self.erreurs_dans_regles():
+                return None   # la règle est peut-être invalide, déjà signalée
+            self.err(c, "règle inconnue %s%s" % (_montrer(nom), _suggestion(nom, list(par_nom))))
+            return None
+        if not isinstance(par_nom[nom], RegleEntree):
+            self.err(c, "« %s » n'est pas une règle d'entrée (kind « entry » attendu)" % nom)
+            return None
+        return nom
+
+    def erreurs_dans_regles(self) -> bool:
+        return any(e.chemin.startswith("rules") for e in self.erreurs)
+
+    def champ_lu(self, v: Dict[str, Any], cle: str, chemin: str, types: Tuple[str, ...],
+                 obligatoire: bool = True) -> Optional[str]:
+        """Nom d'un champ connu (de start_line ou extrait par une règle), d'un des `types`."""
+        c = _cle(chemin, cle)
+        if cle not in v:
+            if obligatoire:
+                self.err(c, "obligatoire (nom d'un champ)")
+            return None
+        nom = v[cle]
+        if not isinstance(nom, str) or not nom:
+            self.err(c, "nom de champ (texte) attendu")
+            return None
+        if nom.startswith("_"):
+            self.err(c, "pseudo-champ « %s » interdit ici" % nom)
+            return None
+        connu = self.champs.get(nom)
+        if connu is None:
+            if self.groupes_connus and not self.erreurs_dans_regles():
+                self.err(c, "champ inconnu « %s »%s" % (nom, _suggestion(nom, [n for n in self.champs if not n.startswith("_")])))
+            return None
+        if connu.type.nom != INCONNU and connu.type.nom not in types:
+            self.err(c, "le champ « %s » est de type %s (attendu : %s)" % (nom, connu.type.nom, " ou ".join(types)))
+            return None
+        return nom
+
+    def positions(self, v: Any, par_nom: Dict[str, Regle]) -> Optional[ParamPositions]:
+        chemin = "trajectories.positions"
+        if not isinstance(v, dict):
+            self.err(chemin, "objet attendu")
+            return None
+        avant = len(self.erreurs)
+        for cle in v:
+            if cle not in CLES_POSITIONS:
+                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_POSITIONS))
+        regle = self.regle_d_entree(v, chemin, par_nom)
+        entite = self.champ_lu(v, "entity", chemin, ("str", "int"))
+        x = self.champ_lu(v, "x", chemin, ("int", "float"))
+        y = self.champ_lu(v, "y", chemin, ("int", "float"))
+        z = self.champ_lu(v, "z", chemin, ("int", "float"), obligatoire=False)
+        coupure = self.duree(v, "break_after", chemin) if "break_after" in v else None
+        if len(self.erreurs) != avant or None in (regle, entite, x, y):
+            return None
+        return ParamPositions(regle, entite, x, y, z, coupure)   # type: ignore[arg-type]
+
+    def cones(self, v: Any, par_nom: Dict[str, Regle]) -> Optional[ParamCones]:
+        chemin = "trajectories.cones"
+        if not isinstance(v, dict):
+            self.err(chemin, "objet attendu")
+            return None
+        avant = len(self.erreurs)
+        for cle in v:
+            if cle not in CLES_CONES:
+                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_CONES))
+        regle = self.regle_d_entree(v, chemin, par_nom)
+        type_ = self.champ_lu(v, "type", chemin, ("str", "int"), obligatoire=False)
+        angles = [self.champ_lu(v, cle, chemin, ("int", "float"))
+                  for cle in ("azimuth_start", "azimuth_end", "elevation_start", "elevation_end")]
+        portee = v.get("range", _MANQUANT)
+        if portee is _MANQUANT:
+            self.err(_cle(chemin, "range"), "obligatoire (portée des cônes, dans l'unité des positions)")
+        elif isinstance(portee, bool) or not isinstance(portee, (int, float)) or not math.isfinite(portee) or portee <= 0:
+            self.err(_cle(chemin, "range"), "nombre strictement positif attendu")
+        affichage = self.duree(v, "display", chemin) if "display" in v else AFFICHAGE_CONE_DEFAUT
+        types = self.types_cones(v.get("types", {}), _cle(chemin, "types"))
+        if "types" in v and type_ is None and "type" not in v:
+            self.err(_cle(chemin, "types"), "exige « type » (champ qui porte le type de chaque cône)")
+        if len(self.erreurs) != avant or regle is None or None in angles or affichage is None:
+            return None
+        return ParamCones(regle, type_, angles[0], angles[1], angles[2], angles[3], float(portee), affichage,  # type: ignore
+                          types)
+
+    def types_cones(self, v: Any, chemin: str) -> Tuple[TypeCone, ...]:
+        if not isinstance(v, dict):
+            self.err(chemin, "objet attendu (valeur du type -> libellé et couleur)")
+            return ()
+        types = []  # type: List[TypeCone]
+        for cle, d in v.items():
+            c = _cle(chemin, cle)
+            if not isinstance(d, dict):
+                self.err(c, "objet attendu (« label », « color »)")
+                continue
+            for k in d:
+                if k not in CLES_TYPE_CONE:
+                    self.err(_cle(c, k), "clé inconnue" + _suggestion(k, CLES_TYPE_CONE))
+            libelle = d.get("label", cle)
+            if not isinstance(libelle, str) or not libelle.strip():
+                self.err(_cle(c, "label"), "texte non vide attendu")
+                continue
+            couleur = d.get("color")
+            if couleur is not None and (not isinstance(couleur, str) or not _COULEUR.match(couleur)):
+                self.err(_cle(c, "color"), "couleur « #rrggbb » attendue (ex. « #ffb547 »)")
+                continue
+            types.append(TypeCone(cle, libelle, couleur))
+        return tuple(types)
 
     def duree(self, r: Dict[str, Any], cle: str, chemin: str) -> Optional[datetime.timedelta]:
         c = _cle(chemin, cle)
