@@ -8,6 +8,7 @@ import tempfile
 import unittest
 import threading
 import time
+import types
 from typing import Any, List, Optional, Tuple
 from unittest import mock
 
@@ -182,6 +183,36 @@ class TestParallele(unittest.TestCase):
         self.assertIn("démarrage", str(ctx.exception))
         self.assertIn("mémoire", str(ctx.exception))
         self.assertEqual(multiprocessing.active_children(), [])
+
+    def test_total_de_progression_connu_des_la_premiere_notification(self) -> None:
+        chemins = self.trois()[:3]
+        attendu = sum(os.path.getsize(c) for c in chemins)
+        recues = []  # type: List[Any]
+        dossier = tempfile.mkdtemp(dir=self.tmp.name)
+        self.addCleanup(shutil.rmtree, dossier, True)
+        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=dossier),
+                     progression=recues.append) as a:
+            a.lire()
+        lectures = [p for p in recues if p.phase == "lecture"]
+        self.assertTrue(lectures)
+        self.assertTrue(all(p.octets_total >= attendu for p in lectures), [p.octets_total for p in lectures])
+        self.assertEqual(lectures[0].octets_total, attendu)
+        self.assertEqual(lectures[0].fichiers_total, 3)
+
+    def test_notifier_utilise_la_taille_de_tous_les_fichiers(self) -> None:
+        recues = []  # type: List[Any]
+        faux = types.SimpleNamespace(suit_la_progression=True, fichiers=["a", "b", "c"], octets_total=lambda: 300,
+                                     notifier=recues.append)
+        parallele._notifier(faux, {0: (10, 100, 1, 2)}, 0)   # type: ignore[arg-type]
+        self.assertEqual((recues[0].octets_lus, recues[0].octets_total, recues[0].fichiers_total), (10, 300, 3))
+        parallele._notifier(faux, {0: (400, 400, 1, 2)}, 1)   # type: ignore[arg-type]
+        self.assertEqual(recues[1].octets_total, 300)   # total figé au départ : le texte le corrige si un fichier a grossi
+
+    def test_notifier_sans_suivi_ne_calcule_rien(self) -> None:
+        def interdit() -> int:
+            raise AssertionError("octets_total ne doit pas être appelé")
+        faux = types.SimpleNamespace(suit_la_progression=False, fichiers=[], octets_total=interdit)
+        parallele._notifier(faux, {}, 0)   # type: ignore[arg-type]
 
     def test_compter_en_parallele_sans_dossier_temporaire(self) -> None:
         chemins = self.trois()[:2]

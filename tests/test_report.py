@@ -19,7 +19,8 @@ from analyseur_logs.report import (attenuer, cles_des_regles, couleur_active, da
                                    ligne_condensee, ligne_detection, lignes_bilan, lignes_bilan_anomalies,
                                    lignes_bilan_stats, lignes_diagnostic, lignes_entree_complete, lignes_stats,
                                    ecrire_csv_stats,
-                                   noms_fichiers_courts)
+                                   noms_fichiers_courts, formater_octets, formater_reste, texte_progression)
+from analyseur_logs.ordre import Progression
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
@@ -582,6 +583,76 @@ class TestExemplesBilan(unittest.TestCase):
     def test_extrait_de_120_exactement_non_coupe(self) -> None:
         ex = {"orpheline": NonReconnu(1, "orpheline", "d", "z" * 120)}
         self.assertNotIn("…", lignes_diagnostic(self.bilan([ex]))[1])
+
+
+
+
+def prog(finis: int, total: int, lus: int, taille: int) -> Progression:
+    return Progression("lecture", finis, total, octets_lus=lus, octets_total=taille)
+
+
+class TestFormatsProgression(unittest.TestCase):
+    def test_octets(self) -> None:
+        self.assertEqual(formater_octets(0), "0 o")
+        self.assertEqual(formater_octets(1023), "1023 o")
+        self.assertEqual(formater_octets(1024), "1,0 Ko")
+        self.assertEqual(formater_octets(1536), "1,5 Ko")
+        self.assertEqual(formater_octets(3 << 20), "3,0 Mo")
+        self.assertEqual(formater_octets(5 * 2 ** 30 + 2 ** 29), "5,5 Go")
+
+    def test_reste(self) -> None:
+        self.assertEqual(formater_reste(0), "0 s")
+        self.assertEqual(formater_reste(44.6), "45 s")
+        self.assertEqual(formater_reste(59), "59 s")
+        self.assertEqual(formater_reste(60), "1 min 00")
+        self.assertEqual(formater_reste(160), "2 min 40")
+        self.assertEqual(formater_reste(3599), "59 min 59")
+        self.assertEqual(formater_reste(3600), "1 h 00")
+        self.assertEqual(formater_reste(3900), "1 h 05")
+
+
+class TestTexteProgression(unittest.TestCase):
+    def test_fichier_vide_sans_division_par_zero(self) -> None:
+        self.assertEqual(texte_progression(prog(1, 1, 0, 0), 5.0), "lecture : 1/1 fichier(s), 0 o")
+
+    def test_temps_ecoule_nul(self) -> None:
+        texte = texte_progression(prog(0, 2, 1 << 20, 10 << 20), 0.0)
+        self.assertEqual(texte, "lecture : 0/2 fichier(s), 1,0 Mo/10,0 Mo (10 %)")
+
+    def test_pas_de_debit_avant_le_seuil(self) -> None:
+        self.assertNotIn("/s", texte_progression(prog(0, 1, 1 << 20, 10 << 20), 0.49))
+        self.assertIn(", 2,0 Mo/s", texte_progression(prog(0, 1, 1 << 20, 10 << 20), 0.5))
+
+    def test_pas_de_debit_si_rien_lu(self) -> None:
+        self.assertNotIn("/s", texte_progression(prog(0, 1, 0, 10), 10.0))
+
+    def test_pas_de_reste_avant_2_secondes(self) -> None:
+        self.assertNotIn("reste", texte_progression(prog(0, 1, 5 << 20, 10 << 20), 1.99))
+        self.assertIn(", reste ≈ 2 s", texte_progression(prog(0, 1, 5 << 20, 10 << 20), 2.0))
+
+    def test_pas_de_reste_sous_1_pourcent(self) -> None:
+        self.assertNotIn("reste", texte_progression(prog(0, 1, 9, 1000), 10.0))
+        self.assertIn("reste ≈ 16 min 30", texte_progression(prog(0, 1, 10, 1000), 10.0))
+
+    def test_reste_en_heures(self) -> None:
+        self.assertIn("reste ≈ 2 h 45", texte_progression(prog(0, 1, 1, 100), 100.0))
+
+    def test_pourcentage_plafonne_a_99_tant_que_pas_fini(self) -> None:
+        self.assertIn("(99 %)", texte_progression(prog(0, 2, 999, 1000), 1.0))
+        self.assertIn("(99 %)", texte_progression(prog(1, 2, 1000, 1000), 1.0))
+
+    def test_octets_lus_au_dela_du_total(self) -> None:
+        texte = texte_progression(prog(0, 1, 2000, 1000), 1.0)
+        self.assertIn("2,0 Ko/2,0 Ko (99 %)", texte)   # un fichier a grossi : le total suit le lu
+        self.assertIn("reste ≈ 0 s", texte_progression(prog(0, 1, 2000, 1000), 3.0))
+
+    def test_cent_pourcent_quand_tout_est_fini_sans_reste(self) -> None:
+        texte = texte_progression(prog(2, 2, 1000, 1000), 10.0)
+        self.assertIn("(100 %)", texte)
+        self.assertNotIn("reste", texte)
+
+    def test_fini_avec_octets_lus_superieurs(self) -> None:
+        self.assertIn("(100 %)", texte_progression(prog(1, 1, 1500, 1000), 1.0))
 
 
 if __name__ == "__main__":

@@ -372,6 +372,34 @@ class TestAgreger(unittest.TestCase):
 
 # ------------------------------------------------------- réglages et capacités
 
+class TestOctetsTotal(Base):
+    def test_somme_des_tailles(self) -> None:
+        a = self.ecrire("a.log", ["x\n"])
+        b = self.ecrire("b.log", ["yyyy\n"])
+        with Analyse([a, b], self.texte, "exemple", SEQ) as analyse:
+            self.assertEqual(analyse.octets_total(), os.path.getsize(a) + os.path.getsize(b))
+
+    def test_calcule_une_seule_fois(self) -> None:
+        a = self.ecrire("a.log", ["x\n"])
+        with Analyse([a], self.texte, "exemple", SEQ) as analyse:
+            with mock.patch.object(ordre, "_taille", return_value=7) as taille:
+                self.assertEqual(analyse.octets_total(), 7)
+                self.assertEqual(analyse.octets_total(), 7)
+            self.assertEqual(taille.call_count, 1)
+
+    def test_fichier_disparu_vaut_zero(self) -> None:
+        a = self.ecrire("a.log", ["x\n"])
+        b = self.ecrire("b.log", ["yy\n"])
+        with Analyse([a, b], self.texte, "exemple", SEQ) as analyse:
+            os.remove(b)
+            self.assertEqual(analyse.octets_total(), os.path.getsize(a))
+
+    def test_fichier_vide(self) -> None:
+        a = self.ecrire("a.log", [])
+        with Analyse([a], self.texte, "exemple", SEQ) as analyse:
+            self.assertEqual(analyse.octets_total(), 0)
+
+
 class TestReglagesCalculs(unittest.TestCase):
     def test_capacite_minimum(self) -> None:
         self.assertEqual(capacite_tampon(1, 1), ordre.CAPACITE_MIN)

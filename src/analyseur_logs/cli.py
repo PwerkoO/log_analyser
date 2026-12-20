@@ -41,7 +41,7 @@ from analyseur_logs.verification import bornes_periode, verifier
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
                                    ecrire_csv_detections, ecrire_csv_preanalyse, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
                                    ligne_detection, lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
-                                   lignes_diagnostic, lignes_entree_complete, lignes_rapport, lignes_stats, noms_fichiers_courts,
+                                   lignes_diagnostic, lignes_entree_complete, texte_progression, lignes_rapport, lignes_stats, noms_fichiers_courts,
                                    _nettoyer, colonnes_csv_execution, ligne_csv_execution, ligne_entete_section,
                                    ligne_pied_section, lignes_bilan_run)
 from analyseur_logs.journal import configurer_journal, fermer_journal, journal as _journal, secondes
@@ -437,11 +437,17 @@ def _progression(quiet: bool) -> Optional[Callable[[Progression], None]]:
     if quiet or not sys.stderr.isatty():
         return None
 
+    depart = time.monotonic()
+    dernier = [0.0]   # heure de la dernière écriture : au plus 4 par seconde
+
     def afficher(p: Progression) -> None:
         if p.phase != "lecture":   # la fusion se déroule pendant l'affichage des résultats : pas de mélange
             return
-        sys.stderr.write("\r\x1b[K" + "lecture : %d/%d fichier(s), %d Mo"
-                         % (p.fichiers_finis, p.fichiers_total, p.octets_lus >> 20))
+        maintenant = time.monotonic()
+        if maintenant - dernier[0] < 0.25 and p.fichiers_finis < p.fichiers_total:
+            return
+        dernier[0] = maintenant
+        sys.stderr.write("\r\x1b[K" + texte_progression(p, maintenant - depart))
         sys.stderr.flush()
     return afficher
 

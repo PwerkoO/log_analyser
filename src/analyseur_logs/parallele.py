@@ -108,7 +108,7 @@ def _notifier(analyse: Analyse, etat: Dict[int, Tuple[int, int, int, int]], fini
         return
     valeurs = list(etat.values())
     analyse.notifier(Progression(
-        "lecture", finis, len(analyse.fichiers), sum(v[0] for v in valeurs), sum(v[1] for v in valeurs),
+        "lecture", finis, len(analyse.fichiers), sum(v[0] for v in valeurs), analyse.octets_total(),
         sum(v[2] for v in valeurs), sum(v[3] for v in valeurs)))
 
 

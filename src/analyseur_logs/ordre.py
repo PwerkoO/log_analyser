@@ -367,6 +367,7 @@ class Analyse:
         self.resultats = []  # type: List[ResultatFichier]
         self.complet = True
         self._lu = False
+        self._octets_total = None  # type: Optional[int]
         self._lecture_demandee = False
         self._flux_demande = False
 
@@ -386,6 +387,13 @@ class Analyse:
         """Transmet une progression à l'appelant (rien s'il n'en a pas demandé)."""
         if self._progression is not None:
             self._progression(progression)
+
+    def octets_total(self) -> int:
+        """Taille cumulée des fichiers (calculée une fois) : dénominateur du pourcentage de progression,
+        connu dès le départ même quand les fichiers sont lus en parallèle."""
+        if self._octets_total is None:
+            self._octets_total = sum(_taille(f) for f in self.fichiers)
+        return self._octets_total
 
     @property
     def suit_la_progression(self) -> bool:
@@ -411,7 +419,7 @@ class Analyse:
         debut = self._horloge()
         self._purger_orphelins()
         journal.info("fichiers : %d, %d octets ; processus : %s ; mémoire de tri : %d Mo ; dossier temporaire : %s",
-                     len(self.fichiers), sum(_taille(f) for f in self.fichiers),
+                     len(self.fichiers), self.octets_total(),
                      self.reglages.processus or "automatique", self.reglages.memoire >> 20,
                      self.reglages.dossier or "défaut")
         processus = processus_effectifs(self.reglages.processus, len(self.fichiers))
@@ -474,7 +482,7 @@ class Analyse:
         capacite = capacite_tampon(self.reglages.memoire, 1, self.octets_evenement)
         restant = capacite // 4   # événements que les fichiers peuvent garder en mémoire sans écrire sur disque
         resultats = []  # type: List[ResultatFichier]
-        octets_total = sum(_taille(f) for f in self.fichiers)
+        octets_total = self.octets_total()
         for index, chemin in enumerate(self.fichiers):
             if self._arret is not None and self._arret():
                 break

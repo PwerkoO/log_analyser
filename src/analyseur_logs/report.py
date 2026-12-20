@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 from analyseur_logs.config import ParamStats, Profil, RegleFenetre, RegleSequence
 from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.moteur import horodatage_de
-from analyseur_logs.ordre import Bilan
+from analyseur_logs.ordre import Bilan, Progression
 from analyseur_logs.parser import RAISONS
 from analyseur_logs.preanalyse import INCERTAIN, KO, OK, SynthesePreanalyse, Verdict, resume
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
@@ -49,6 +49,47 @@ def formater_duree(secondes: float) -> str:
         if abs(secondes) < limite:
             return "%s%s" % (_court(secondes / facteur), unite)
     return "%sh" % _court(secondes / 3600.0)
+
+
+def formater_octets(octets: float) -> str:
+    """`512 o`, `1,2 Mo`, `3,4 Go` (virgule décimale, comme le reste de l'affichage français)."""
+    for facteur, unite in ((2 ** 30, "Go"), (2 ** 20, "Mo"), (2 ** 10, "Ko")):
+        if octets >= facteur:
+            return ("%.1f %s" % (octets / facteur, unite)).replace(".", ",")
+    return "%d o" % octets
+
+
+def formater_reste(secondes: float) -> str:
+    """`45 s`, `2 min 40`, `1 h 05` : durée restante arrondie, pour la progression."""
+    secondes = int(round(secondes))
+    if secondes < 60:
+        return "%d s" % secondes
+    if secondes < 3600:
+        return "%d min %02d" % (secondes // 60, secondes % 60)
+    return "%d h %02d" % (secondes // 3600, secondes % 3600 // 60)
+
+
+SEUIL_DEBIT_S = 0.5            # pas de débit avant ce temps écoulé (valeur absurde sinon)
+SEUIL_ESTIMATION_S = 2.0       # pas d'estimation avant ce temps écoulé...
+SEUIL_ESTIMATION_PART = 0.01   # ... ni avant cette part lue
+
+
+def texte_progression(p: Progression, ecoule: float) -> str:
+    """Ligne de progression de la lecture : fichiers, volume, pourcentage, débit moyen, temps restant estimé.
+    Le pourcentage reste sous 100 tant que la lecture n'est pas finie (un fichier peut grossir en cours de lecture)."""
+    texte = "lecture : %d/%d fichier(s), %s" % (p.fichiers_finis, p.fichiers_total, formater_octets(p.octets_lus))
+    if p.octets_total <= 0:
+        return texte
+    total = max(p.octets_total, p.octets_lus)   # un fichier qui a grossi : jamais « 1,3 Go/1,2 Go »
+    part = p.octets_lus / total
+    fini = p.fichiers_finis >= p.fichiers_total > 0
+    pourcent = 100 if fini else min(99, int(part * 100))
+    texte += "/%s (%d %%)" % (formater_octets(total), pourcent)
+    if ecoule >= SEUIL_DEBIT_S and p.octets_lus > 0:
+        texte += ", %s/s" % formater_octets(p.octets_lus / ecoule)
+        if not fini and ecoule >= SEUIL_ESTIMATION_S and part >= SEUIL_ESTIMATION_PART:
+            texte += ", reste ≈ %s" % formater_reste(ecoule * (1.0 - part) / part)
+    return texte
 
 
 def _court(nombre: float) -> str:

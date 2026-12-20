@@ -1283,13 +1283,35 @@ class TestProgression(unittest.TestCase):
             afficher(Progression("fusion", 1, 1, evenements=10, fusionnes=5))   # type: ignore[misc]
             self.assertEqual(erreur.getvalue(), "")
             afficher(Progression("lecture", 1, 2, octets_lus=3 << 20, octets_total=9 << 20))   # type: ignore[misc]
-        self.assertIn("lecture : 1/2 fichier(s), 3 Mo", erreur.getvalue())
+        self.assertIn("lecture : 1/2 fichier(s), 3,0 Mo/9,0 Mo (33 %)", erreur.getvalue())
 
     def test_aucune_progression_si_quiet_ou_pas_de_terminal(self) -> None:
         with mock.patch.object(sys, "stderr", FauxTerminal()):
             self.assertIsNone(_progression(True))
         with mock.patch.object(sys, "stderr", io.StringIO()):
             self.assertIsNone(_progression(False))
+
+    def test_au_plus_une_ecriture_tous_les_quarts_de_seconde(self) -> None:
+        erreur = FauxTerminal()
+        horloge = iter([100.0, 100.1, 100.2, 100.4, 100.41, 100.5])
+        with mock.patch.object(sys, "stderr", erreur), mock.patch("time.monotonic", lambda: next(horloge)):
+            afficher = _progression(False)   # départ : 100.0
+            for lus in (1, 2, 3, 4, 5):
+                afficher(Progression("lecture", 0, 2, octets_lus=lus * 1000, octets_total=10000))   # type: ignore[misc]
+        sortie = erreur.getvalue()
+        self.assertEqual(sortie.count("\r"), 2)   # écrits à 100.1 et 100.4 ; 100.2, 100.41 et 100.5 ignorés
+        self.assertIn("lecture : 0/2 fichier(s), 2,9 Ko/9,8 Ko", sortie)
+        self.assertNotIn("3,9 Ko", sortie)
+
+    def test_la_fin_est_toujours_ecrite(self) -> None:
+        erreur = FauxTerminal()
+        horloge = iter([100.0, 100.3, 100.31])
+        with mock.patch.object(sys, "stderr", erreur), mock.patch("time.monotonic", lambda: next(horloge)):
+            afficher = _progression(False)
+            afficher(Progression("lecture", 1, 2, octets_lus=500, octets_total=1000))   # type: ignore[misc]
+            afficher(Progression("lecture", 2, 2, octets_lus=1000, octets_total=1000))   # type: ignore[misc]
+        self.assertEqual(erreur.getvalue().count("\r"), 2)
+        self.assertIn("(100 %)", erreur.getvalue())
 
 
 class TestDossiers(unittest.TestCase):
