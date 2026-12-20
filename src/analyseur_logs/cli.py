@@ -63,6 +63,7 @@ CODE_ECRITURE = 5         # écriture et ressources : tri temporaire, `report -o
 CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection ; pre-analyse --fail-on-ko : un contrôle KO
 CODE_INTERROMPU = 130     # Ctrl+C
 CODE_INTERNE = 70         # erreur interne inattendue (EX_SOFTWARE) : bug ou mémoire épuisée
+ATTENTE_FIN_TRAVAIL = 30       # `interface` : secondes accordées à l'analyse en cours pour s'arrêter à la fermeture
 GARDER_DETAILS_RAPPORT = 100   # `report --details` : lignes gardées par rafale (le rapport est tenu en mémoire)
 SOURCE_RECHERCHE = "recherche"
 SOURCE_ANOMALIES = "anomalies"
@@ -413,6 +414,9 @@ def commande_interface(args: argparse.Namespace) -> int:
         return CODE_OK
     finally:
         serveur.server_close()
+        if not serveur.api.fermer(ATTENTE_FIN_TRAVAIL):   # analyse en cours : annulée, fichiers temporaires nettoyés
+            _avertir("l'analyse en cours ne s'est pas arrêtée en %d s ; ses fichiers temporaires seront purgés au "
+                     "prochain lancement" % ATTENTE_FIN_TRAVAIL)
         navigateur.fermer_chrome(chrome_lance)
         if session is not None:
             shutil.rmtree(session, ignore_errors=True)

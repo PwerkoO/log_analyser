@@ -1,0 +1,266 @@
+"""API JSON de l'interface web : une requête (méthode, chemin, paramètres, corps) -> une réponse.
+
+Aucun réseau ici (`serveur` transmet, après le contrôle du `Gardien`) et aucune logique métier : chaque
+route appelle les modules du moteur (`profils`, `config`, `demandes`, `travaux`, `vues_json`).
+
+Routes :
+  GET  /api/etat                     version, travail courant
+  GET  /api/profils                  profils retrouvables par leur nom (ANALYSEUR_LOGS_PROFILS)
+  POST /api/profil                   {"profile": nom ou chemin} -> profil vérifié, ou erreurs
+  GET  /api/dossier?chemin=          contenu d'un dossier (dossiers puis fichiers, taille, date)
+  POST /api/recherche                formulaire de recherche -> travail lancé (202), ou erreurs (400), ou occupé (409)
+  GET  /api/travail                  état du travail courant (progression, messages, résultat)
+  POST /api/travail/annuler          demande l'arrêt du travail courant
+  GET  /api/resultats?debut=&n=      une page de résultats
+  GET  /api/resultats/date?quand=    rang du premier résultat à cette date ou après
+  GET  /api/entree?index=            entrée complète d'un résultat, relue dans le log
+  GET  /api/export.csv               tous les résultats en CSV (téléchargement)
+"""
+import dataclasses
+import io
+import os
+import stat
+import sys
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
+
+from analyseur_logs import __version__
+from analyseur_logs.config import ErreurConfig, charger_profil_texte, lire_profil
+from analyseur_logs.demandes import SOURCE_FORMULAIRE, formulaire_recherche, lire_date
+from analyseur_logs.ordre import Reglages
+from analyseur_logs.profils import lister_profils, resoudre_profil
+from analyseur_logs.report import date_a_millisecondes, ecrire_csv, noms_fichiers_courts
+from analyseur_logs.travaux import Occupe, ResultatRecherche, Travail, Travaux, tache_recherche
+from analyseur_logs.vues_json import vue_entree, vue_page, vue_profil, vue_resultat_recherche
+
+TAILLE_PAGE_MAX = 1000      # lignes au plus par page demandée
+ENTREES_DOSSIER_MAX = 5000  # éléments listés au plus par dossier (le reste est signalé)
+LOT_EXPORT = 1000           # enregistrements lus du cahier à la fois pendant l'export
+
+
+@dataclass
+class Reponse:
+    """Réponse JSON (`donnees`) ou flux d'octets (`flux`, téléchargement)."""
+    code: int
+    donnees: Any = None
+    flux: Optional[Iterator[bytes]] = None
+    type_contenu: str = "application/json; charset=utf-8"
+    en_tetes: List[Tuple[str, str]] = field(default_factory=list)
+
+
+def _erreurs(erreur: ErreurConfig, code: int = 400) -> Reponse:
+    return Reponse(code, {"message": "%s : valeur incorrecte" % erreur.source if erreur.erreurs else str(erreur),
+                          "erreurs": [{"champ": e.chemin, "message": e.message} for e in erreur.erreurs],
+                          "lignes": list(erreur.lignes())})
+
+
+def _message(code: int, texte: str) -> Reponse:
+    return Reponse(code, {"message": texte, "erreurs": []})
+
+
+def _entier(parametres: Mapping[str, List[str]], nom: str, defaut: Optional[int], minimum: int) -> int:
+    valeurs = parametres.get(nom)
+    if not valeurs:
+        if defaut is None:
+            raise ValueError("paramètre « %s » manquant" % nom)
+        return defaut
+    try:
+        valeur = int(valeurs[0])
+    except ValueError:
+        raise ValueError("paramètre « %s » : entier attendu" % nom)
+    if valeur < minimum:
+        raise ValueError("paramètre « %s » : au moins %d" % (nom, minimum))
+    return valeur
+
+
+class Api:
+    """Routes de l'interface ; un objet par serveur. `env` : variables d'environnement (profils, dossier
+    d'accueil) ; `reglages` : processus, mémoire et dossier temporaire des analyses."""
+
+    def __init__(self, env: Mapping[str, str], reglages: Reglages = Reglages(),
+                 travaux: Optional[Travaux] = None) -> None:
+        self.env = env
+        self.reglages = reglages
+        self.travaux = travaux if travaux is not None else Travaux()
+        self._routes = {
+            ("GET", "/api/etat"): self.etat,
+            ("GET", "/api/profils"): self.profils,
+            ("POST", "/api/profil"): self.profil,
+            ("GET", "/api/dossier"): self.dossier,
+            ("POST", "/api/recherche"): self.recherche,
+            ("GET", "/api/travail"): self.travail,
+            ("POST", "/api/travail/annuler"): self.annuler,
+            ("GET", "/api/resultats"): self.resultats,
+            ("GET", "/api/resultats/date"): self.resultats_date,
+            ("GET", "/api/entree"): self.entree,
+            ("GET", "/api/export.csv"): self.export_csv,
+        }  # type: Dict[Tuple[str, str], Callable[..., Reponse]]
+
+    def connait(self, chemin: str) -> bool:
+        return any(c == chemin for _, c in self._routes)
+
+    def traiter(self, methode: str, chemin: str, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        """`corps` : JSON déjà décodé (POST) ou None. 404 inconnu, 405 mauvaise méthode."""
+        route = self._routes.get((methode if methode != "HEAD" else "GET", chemin))
+        if route is None:
+            return _message(405 if self.connait(chemin) else 404,
+                            "méthode non permise" if self.connait(chemin) else "introuvable")
+        try:
+            return route(parametres, corps)
+        except ValueError as erreur:   # paramètre d'URL invalide
+            return _message(400, str(erreur))
+
+    def fermer(self, attente: Optional[float] = None) -> bool:
+        """Annule le travail en cours et nettoie ses fichiers (arrêt du serveur)."""
+        return self.travaux.fermer(attente)
+
+    # ------------------------------------------------------------ général
+
+    def etat(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        travail = self.travaux.courant
+        return Reponse(200, {"version": __version__, "python": ".".join(str(n) for n in sys.version_info[:3]),
+                             "accueil": self._accueil(), "travail": None if travail is None else self._etat_travail(travail)})
+
+    def profils(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        return Reponse(200, {"profils": [{"nom": nom, "chemin": chemin, "masque_par": masque}
+                                         for nom, chemin, masque in lister_profils(self.env)]})
+
+    def profil(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        argument = corps.get("profile") if isinstance(corps, dict) else None
+        if not isinstance(argument, str) or not argument.strip():
+            return Reponse(400, {"message": "profil manquant", "erreurs": [{"champ": "profile",
+                                                                              "message": "choisissez un profil JSON"}]})
+        try:
+            chemin = resoudre_profil(argument.strip(), self.env)
+            lu = lire_profil(chemin)
+            profil = charger_profil_texte(lu.texte, chemin)
+        except ErreurConfig as erreur:
+            return _erreurs(erreur, 422)
+        return Reponse(200, vue_profil(chemin, lu.sha256, profil))
+
+    def _accueil(self) -> str:
+        return self.env.get("HOME") or os.getcwd()
+
+    def dossier(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        demande = (parametres.get("chemin") or [""])[0].strip() or self._accueil()
+        chemin = os.path.abspath(os.path.expanduser(demande))
+        try:
+            noms = os.listdir(chemin)
+        except FileNotFoundError:
+            return _message(404, "dossier introuvable : %s" % chemin)
+        except NotADirectoryError:
+            return _message(400, "ce n'est pas un dossier : %s" % chemin)
+        except OSError as erreur:
+            return _message(403, "dossier illisible : %s (%s)" % (chemin, erreur.strerror or erreur))
+        elements = []  # type: List[Dict[str, Any]]
+        for nom in sorted(noms, key=lambda n: (n.lower(), n))[:ENTREES_DOSSIER_MAX]:
+            complet = os.path.join(chemin, nom)
+            try:
+                etat = os.stat(complet)
+            except OSError:
+                elements.append({"nom": nom, "chemin": complet, "dossier": False, "taille": None, "modifie": None,
+                                 "illisible": True})
+                continue
+            elements.append({"nom": nom, "chemin": complet, "dossier": stat.S_ISDIR(etat.st_mode),
+                             "taille": etat.st_size if stat.S_ISREG(etat.st_mode) else None,
+                             "modifie": time.strftime("%Y-%m-%d %H:%M", time.localtime(etat.st_mtime))})
+        elements.sort(key=lambda e: not e["dossier"])   # tri stable : dossiers d'abord, chacun par nom
+        parent = os.path.dirname(chemin)
+        return Reponse(200, {"chemin": chemin, "parent": parent if parent != chemin else None,
+                             "elements": elements, "tronque": len(noms) > ENTREES_DOSSIER_MAX, "total": len(noms)})
+
+    # ------------------------------------------------------------ travaux
+
+    def recherche(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        try:
+            formulaire = formulaire_recherche(corps)
+        except ErreurConfig as erreur:
+            return _erreurs(erreur)
+        try:
+            chemin = resoudre_profil(formulaire.profil, self.env)
+        except ErreurConfig as erreur:   # nom de profil qu'aucun dossier ne contient
+            return Reponse(400, {"message": "profil introuvable", "lignes": list(erreur.lignes()),
+                                 "erreurs": [{"champ": "profile", "message": " ".join(erreur.lignes())}]})
+        formulaire = dataclasses.replace(formulaire, profil=chemin)
+        reglages = self.reglages
+        try:
+            travail = self.travaux.lancer("recherche", lambda ctx: tache_recherche(formulaire, reglages, ctx))
+        except Occupe as erreur:
+            return _message(409, str(erreur))
+        return Reponse(202, {"travail": self._etat_travail(travail)})
+
+    def _etat_travail(self, travail: Travail) -> Dict[str, Any]:
+        etat = travail.etat()
+        resultat = travail.resultat if travail.fini.is_set() else None
+        etat["resultat"] = vue_resultat_recherche(resultat) if isinstance(resultat, ResultatRecherche) else None
+        return etat
+
+    def travail(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        travail = self.travaux.courant
+        return Reponse(200, {"travail": None if travail is None else self._etat_travail(travail)})
+
+    def annuler(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        return Reponse(200, {"annulation": self.travaux.annuler()})
+
+    # ------------------------------------------------------------ résultats
+
+    def _resultat(self) -> ResultatRecherche:
+        travail = self.travaux.courant
+        if travail is None or not travail.fini.is_set() or not isinstance(travail.resultat, ResultatRecherche):
+            raise ValueError("aucun résultat de recherche disponible")
+        return travail.resultat
+
+    def resultats(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        resultat = self._resultat()
+        debut = _entier(parametres, "debut", 0, 0)
+        n = min(_entier(parametres, "n", 200, 1), TAILLE_PAGE_MAX)
+        return Reponse(200, vue_page(resultat, debut, resultat.page(debut, n)))
+
+    def resultats_date(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        resultat = self._resultat()
+        texte = (parametres.get("quand") or [""])[0].strip()
+        try:
+            t = lire_date(texte, "quand", SOURCE_FORMULAIRE)
+        except ErreurConfig as erreur:
+            return _erreurs(erreur)
+        return Reponse(200, {"index": resultat.aller_a_date(t)})
+
+    def entree(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        resultat = self._resultat()
+        index = _entier(parametres, "index", None, 0)
+        trouvees = resultat.page(index, 1)
+        if not trouvees:
+            return _message(404, "résultat %d introuvable" % index)
+        t = trouvees[0]
+        try:
+            lignes, tronquee = resultat.entree_complete(t)
+        except Exception as erreur:   # noqa: BLE001 - fichier déplacé ou illisible depuis la recherche
+            return _message(409, "relecture impossible : %s" % erreur)
+        return Reponse(200, vue_entree(resultat, index, t, lignes, tronquee, resultat.profil.max_entry_lines))
+
+    def export_csv(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        resultat = self._resultat()
+        if resultat.cahier is None:
+            return _message(409, "recherche sans liste de résultats (comptage seulement)")
+        return Reponse(200, flux=_flux_csv(resultat), type_contenu="text/csv; charset=utf-8",
+                       en_tetes=[("Content-Disposition", 'attachment; filename="recherche.csv"')])
+
+
+def _flux_csv(resultat: ResultatRecherche) -> Iterator[bytes]:
+    """Le CSV par morceaux (`LOT_EXPORT` résultats), sans jamais tout garder en mémoire ; BOM pour les tableurs."""
+    noms = noms_fichiers_courts(resultat.fichiers)
+    avec_ms = date_a_millisecondes(resultat.profil)
+    yield "﻿".encode("utf-8")
+    debut, premier = 0, True
+    while True:
+        page = resultat.page(debut, LOT_EXPORT)
+        if not page and not premier:
+            return
+        tampon = io.StringIO()
+        ecrire_csv(page, tampon, noms, resultat.champs, resultat.types, avec_ms, entete=premier)
+        premier = False
+        yield tampon.getvalue().encode("utf-8")
+        if len(page) < LOT_EXPORT:
+            return
+        debut += len(page)

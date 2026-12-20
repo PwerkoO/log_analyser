@@ -10,16 +10,17 @@ aussi depuis le `.pyz`) et une API JSON réduite qui appelle les autres modules.
 import http.server
 import json
 import logging
+import os
 import pkgutil
 import socketserver
 import sys
 import threading
 import urllib.parse
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Iterator, List, Optional, Tuple
 
-from analyseur_logs import __version__
+from analyseur_logs.api import Api
 from analyseur_logs.journal import journal as _journal
-from analyseur_logs.securite_web import (CHEMIN_OUVERTURE, STATIQUES, TAILLE_MAX_CORPS, Gardien, Refus,
+from analyseur_logs.securite_web import (CHEMIN_OUVERTURE, EN_TETES_SECURITE, STATIQUES, TAILLE_MAX_CORPS, Gardien, Refus,
                                          chemin_statique, en_tetes_reponse)
 
 journal = _journal()
@@ -57,7 +58,8 @@ class ServeurLocal(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
     allow_reuse_port = False   # lu à partir de Python 3.11 seulement ; en 3.9, seul SO_REUSEADDR est posé
 
-    def __init__(self, port: int = 0, gardien: Optional[Gardien] = None) -> None:
+    def __init__(self, port: int = 0, gardien: Optional[Gardien] = None, api: Optional[Api] = None) -> None:
+        self.api = api if api is not None else Api(os.environ)
         http.server.HTTPServer.__init__(self, (ADRESSE, port), Gestionnaire)
         reel = self.server_address[1]
         self.gardien = gardien if gardien is not None else Gardien(reel)
@@ -151,8 +153,8 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
                 self._repondre(404, TYPE_TEXTE, b"introuvable\n", methode)
             else:
                 self._fichier(nom, methode)
-        elif chemin == "/api/etat":
-            self._json(200, etat(), methode)
+        elif chemin.startswith("/api/"):
+            self._api(methode, chemin, requete, None)
         else:
             self._repondre(404, TYPE_TEXTE, b"introuvable\n", methode)
 
@@ -164,8 +166,20 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
             self._json(200, {"arret": True}, "POST")
             self.close_connection = True
             self.server.demander_arret()
+            return
+        try:
+            donnees = json.loads(corps.decode("utf-8")) if corps.strip() else None
+        except (UnicodeDecodeError, ValueError):
+            self._json(400, {"message": "corps JSON invalide", "erreurs": []}, "POST")
+            return
+        self._api("POST", chemin, "", donnees)
+
+    def _api(self, methode: str, chemin: str, requete: str, donnees: Any) -> None:
+        reponse = self.server.api.traiter(methode, chemin, urllib.parse.parse_qs(requete), donnees)
+        if reponse.flux is None:
+            self._json(reponse.code, reponse.donnees, methode, reponse.en_tetes)
         else:
-            self._json(404, {"erreur": "introuvable"}, "POST")
+            self._flux(reponse.code, reponse.type_contenu, reponse.flux, methode, reponse.en_tetes)
 
     def _ouvrir(self, requete: str) -> None:
         """Échange le jeton d'ouverture contre le cookie, puis renvoie vers `/` (la clé ne reste pas dans l'URL)."""
@@ -197,8 +211,28 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
     def _fichier(self, nom: str, methode: str) -> None:
         self._repondre(200, STATIQUES[nom], lire_statique(nom), methode)
 
-    def _json(self, code: int, donnees: Any, methode: str) -> None:
-        self._repondre(code, TYPE_JSON, json.dumps(donnees, ensure_ascii=False).encode("utf-8"), methode)
+    def _json(self, code: int, donnees: Any, methode: str, autres: Optional[List[Tuple[str, str]]] = None) -> None:
+        self._repondre(code, TYPE_JSON, json.dumps(donnees, ensure_ascii=False).encode("utf-8"), methode, autres)
+
+    def _flux(self, code: int, type_contenu: str, morceaux: Iterator[bytes], methode: str,
+              autres: List[Tuple[str, str]]) -> None:
+        """Réponse de longueur inconnue (export) : la fin de la connexion marque la fin du corps."""
+        self.close_connection = True
+        self.send_response(code)
+        self.send_header("Content-Type", type_contenu)
+        for nom, valeur in EN_TETES_SECURITE + tuple(autres):
+            self.send_header(nom, valeur)
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if methode == "HEAD":
+            return
+        try:
+            for morceau in morceaux:
+                self.wfile.write(morceau)
+        except (BrokenPipeError, ConnectionResetError):   # téléchargement annulé dans Chrome
+            journal.info("interface : téléchargement interrompu par le navigateur")
+        except Exception as erreur:   # en-têtes déjà partis : on coupe, le fichier reçu est incomplet
+            journal.error("interface : export interrompu : %s : %s", type(erreur).__name__, erreur, exc_info=True)
 
     def _repondre(self, code: int, type_contenu: str, corps: bytes, methode: str,
                   autres: Optional[List[Tuple[str, str]]] = None) -> None:
@@ -210,8 +244,3 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if methode != "HEAD" and corps:
             self.wfile.write(corps)
-
-
-def etat() -> Dict[str, Any]:
-    """`/api/etat` : de quoi afficher l'en-tête de l'interface."""
-    return {"version": __version__, "python": ".".join(str(n) for n in sys.version_info[:3])}

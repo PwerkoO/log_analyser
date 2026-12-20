@@ -273,12 +273,12 @@ class TestServeur(unittest.TestCase):
 
     def test_erreur_interne_rend_500_et_le_serveur_continue(self) -> None:
         cookie = self.ouvrir()
-        with mock.patch("analyseur_logs.serveur.etat", side_effect=RuntimeError("panne")):
+        with mock.patch("analyseur_logs.api.lister_profils", side_effect=RuntimeError("panne")):
             with self.assertLogs("analyseur_logs", level="ERROR"):
-                reponse, corps = self.requete("GET", "/api/etat", {"Cookie": cookie})
+                reponse, corps = self.requete("GET", "/api/profils", {"Cookie": cookie})
         self.assertEqual(reponse.status, 500)
         self.assertNotIn(b"panne", corps)
-        reponse, _ = self.requete("GET", "/api/etat", {"Cookie": cookie})
+        reponse, _ = self.requete("GET", "/api/profils", {"Cookie": cookie})
         self.assertEqual(reponse.status, 200)
 
     def test_quitter(self) -> None:
