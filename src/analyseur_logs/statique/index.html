@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>analyseur-logs</title>
 <link rel="stylesheet" href="/statique/style.css">
+<script src="/statique/trajectoires.js" defer></script>
 <script src="/statique/app.js" defer></script>
 </head>
 <body>
@@ -71,12 +72,12 @@
     <p class="aide" data-champ="to"></p>
   </section>
 
-  <nav class="onglets" role="tablist">
-    <button class="onglet actif" type="button" role="tab" aria-selected="true">Recherche</button>
-    <button class="onglet" type="button" role="tab" aria-selected="false" disabled
-            title="arrive dès que la forme des lignes de position est connue">Trajectoires</button>
+  <nav class="onglets" role="tablist" id="onglets">
+    <button class="onglet actif" type="button" role="tab" aria-selected="true" data-onglet="recherche">Recherche</button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="trajectoires">Trajectoires</button>
   </nav>
 
+  <div id="onglet-recherche">
   <section class="carte" aria-label="Recherche">
     <div class="grille">
       <label for="regex">Expression régulière</label>
@@ -150,6 +151,84 @@
       <pre id="detail-texte"></pre>
     </div>
   </section>
+  </div>
+
+  <div id="onglet-trajectoires" hidden>
+  <section class="carte" aria-label="Trajectoires">
+    <div class="ligne actions">
+      <button id="traj-lancer" class="principal" type="button">Lire les trajectoires</button>
+      <button id="traj-annuler" type="button" disabled>Annuler</button>
+      <progress id="traj-barre" max="100" hidden></progress>
+      <span id="traj-progression" class="discret"></span>
+    </div>
+    <div id="traj-messages" class="messages" role="status"></div>
+    <p id="traj-vide" class="discret">Choisissez un profil qui a une section « trajectories », des fichiers et
+      éventuellement une période, puis « Lire les trajectoires ».</p>
+  </section>
+
+  <section id="vue3d" class="vue3d" aria-label="Vue 3D des trajectoires" hidden>
+    <aside id="v3-panneau" class="v3-panneau">
+      <fieldset>
+        <legend>Lecture du scénario</legend>
+        <div id="v3-date" class="v3-date"></div>
+        <input id="v3-temps" type="range" min="0" max="10000" value="0" aria-label="instant du scénario">
+        <div class="v3-boutons">
+          <button id="v3-lecture" class="principal" type="button">▶ Lecture</button>
+          <select id="v3-vitesse" aria-label="vitesse de lecture" title="Temps du log parcouru par seconde">
+            <option value="1">×1 (temps réel)</option><option value="2">×2</option><option value="5" selected>×5</option>
+            <option value="10">×10</option><option value="30">×30</option><option value="60">×60</option>
+            <option value="600">×600</option><option value="3600">×3600</option>
+          </select>
+        </div>
+        <label class="v3-ligne">Traînée
+          <select id="v3-trainee"><option value="60" selected>60 dernières s</option><option value="600">10 dernières min</option>
+            <option value="10">10 dernières s</option><option value="0">complète</option></select>
+        </label>
+      </fieldset>
+      <fieldset id="v3-bloc-cones">
+        <legend>Cônes joués</legend>
+        <label class="v3-ligne">Reste affiché
+          <select id="v3-duree-cone"><option value="log" selected>temps du log</option><option value="ecran">temps à l'écran</option></select>
+        </label>
+        <label class="case"><input id="v3-cercle" type="checkbox" checked> Cercle de portée</label>
+        <div id="v3-cone-actif" class="v3-cone-actif" aria-live="polite"></div>
+        <div id="v3-filtres" class="v3-filtres" role="group" aria-label="types de cônes affichés"></div>
+        <div class="v3-navigation">
+          <button id="v3-precedent" type="button">◀ Précédent</button>
+          <button id="v3-suivant" type="button">Suivant ▶</button>
+        </div>
+        <p id="v3-compte" class="v3-note"></p>
+        <div id="v3-evenements" class="v3-evenements" role="list" aria-label="cônes joués, cliquer pour y aller"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Affichage</legend>
+        <label class="case"><input id="v3-grille" type="checkbox" checked> Grille, axes et graduations</label>
+        <label class="case"><input id="v3-noms" type="checkbox" checked> Noms des entités</label>
+        <label class="case"><input id="v3-hors-champ" type="checkbox" checked> Flèches vers les entités hors champ</label>
+      </fieldset>
+      <fieldset>
+        <legend>Entités</legend>
+        <div id="v3-entites" class="v3-entites"></div>
+        <div class="v3-boutons"><button id="v3-cadrer" type="button">Cadrer</button></div>
+      </fieldset>
+    </aside>
+    <div id="v3-poignee" class="v3-poignee" role="separator" aria-orientation="vertical" tabindex="0"
+         aria-label="largeur du panneau (glisser, ou flèches gauche et droite)" title="Glisser pour redimensionner"></div>
+    <div class="v3-cadre">
+      <div id="v3-scene" class="v3-scene">
+        <canvas id="v3-gl"></canvas>
+        <canvas id="v3-c2d"></canvas>
+        <canvas id="v3-texte"></canvas>
+      </div>
+      <button id="v3-replier" class="v3-flottant v3-replier" type="button" title="Replier le panneau">‹‹</button>
+      <div id="v3-modes" class="v3-flottant v3-modes"><button data-mode="3d" class="actif" type="button">3D</button><button data-mode="2d" type="button">2D (dessus)</button></div>
+      <div id="v3-mesures" class="v3-flottant v3-mesures"></div>
+      <div id="v3-echelle" class="v3-flottant v3-echelle"></div>
+      <div id="v3-aide" class="v3-flottant v3-aide"></div>
+      <div id="v3-info" class="v3-flottant v3-info" hidden></div>
+    </div>
+  </section>
+  </div>
 </main>
 </body>
 </html>

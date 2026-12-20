@@ -133,3 +133,89 @@ tr.choisi { background: var(--choisi) !important; }
   border-radius: 4px;
   background: var(--fond);
 }
+
+/* ------------------------------------------------------------------ vue 3D des trajectoires
+   Un écran de suivi sombre (comme un radar) dans les deux thèmes : la scène garde ses propres couleurs. */
+.vue3d {
+  --v3-fond: #0b0f14; --v3-panneau: #121821; --v3-champ: #0d131b; --v3-bord: #243041;
+  --v3-texte: #d8dfe9; --v3-doux: #8592a6; --v3-accent: #4c9aff; --v3-cone: #ffb547;
+  display: flex; height: 78vh; min-height: 460px; margin-bottom: 12px;
+  border: 1px solid var(--bord); border-radius: 8px; overflow: hidden;
+  background: var(--v3-fond); color: var(--v3-texte); color-scheme: dark;
+}
+.v3-panneau {
+  width: var(--v3-largeur, 300px); flex: none; min-width: 0; overflow-y: auto; background: var(--v3-panneau);
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 10px;
+}
+.v3-panneau fieldset {
+  border: 1px solid var(--v3-bord); border-radius: 8px; margin: 0; padding: 6px 10px 10px;
+  display: flex; flex-direction: column; gap: 6px; min-width: 0; min-inline-size: 0;
+}
+.v3-panneau legend { color: var(--v3-doux); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; padding: 0 4px; }
+.v3-panneau select, .v3-panneau button {
+  background: #1c2533; color: var(--v3-texte); border: 1px solid var(--v3-bord); border-radius: 6px; padding: 4px 8px;
+}
+.v3-panneau button.principal { background: var(--v3-accent); border-color: var(--v3-accent); color: #07111f; font-weight: 600; }
+.v3-panneau input[type=range] { width: 100%; accent-color: var(--v3-accent); }
+.v3-panneau .case { color: var(--v3-texte); }
+.v3-ligne { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.v3-boutons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.v3-navigation { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.v3-navigation button { white-space: nowrap; }
+.v3-note { color: var(--v3-doux); font-size: 12px; margin: 0; font-variant-numeric: tabular-nums; }
+.v3-date { font: 600 14px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.v3-cone-actif { font: 12px/1.5 var(--mono); color: var(--v3-doux); white-space: pre-wrap; min-height: 3em; }
+.v3-cone-actif.actif { color: var(--v3-cone); }
+.v3-filtres { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--v3-bord); padding-bottom: 6px; }
+.v3-filtres button {
+  display: inline-flex; align-items: center; gap: 6px; border-radius: 6px 6px 0 0; padding: 3px 8px; font-size: 12px;
+  background: transparent; color: var(--v3-doux); border-bottom: 2px solid transparent;
+}
+.v3-filtres button[aria-pressed="true"] { color: var(--v3-texte); background: #18212d; border-bottom-color: var(--teinte, var(--v3-accent)); }
+.v3-pastille { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+.v3-filtres .v3-pastille { background: var(--teinte, var(--v3-doux)); }
+.v3-filtres button[aria-pressed="false"] .v3-pastille { background: transparent; box-shadow: inset 0 0 0 1px var(--teinte, var(--v3-doux)); }
+.v3-filtres .v3-compte-type { font: 11px var(--mono); color: var(--v3-doux); }
+.v3-evenements {
+  max-height: 240px; overflow-y: auto; border: 1px solid var(--v3-bord); border-radius: 6px; background: var(--v3-champ);
+  font: 12px/1.4 var(--mono); font-variant-numeric: tabular-nums;
+}
+.v3-evenements button {
+  display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; border: 0; border-radius: 0;
+  border-bottom: 1px solid var(--v3-bord); background: transparent; padding: 4px 8px 5px; font: inherit; color: var(--v3-texte);
+}
+.v3-evenements button:hover { background: #18212d; }
+.v3-evenements button.courant { background: #1d2633; box-shadow: inset 3px 0 0 var(--teinte, var(--v3-cone)); }
+.v3-evenements .v3-tete { display: flex; align-items: center; gap: 8px; }
+.v3-evenements .v3-angles { color: var(--v3-doux); }
+.v3-evenements .v3-vide { padding: 10px 8px; color: var(--v3-doux); font-family: var(--sans, system-ui); }
+.v3-badge {
+  font: 600 10px/1 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; padding: 3px 6px;
+  border-radius: 4px; border: 1px solid currentColor; white-space: nowrap;
+}
+.v3-entites { display: flex; flex-direction: column; gap: 2px; }
+.v3-entites label { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.v3-entites .v3-alt { margin-left: auto; color: var(--v3-doux); font: 12px var(--mono); }
+.v3-poignee { flex: none; width: 7px; cursor: col-resize; background: var(--v3-panneau); border-right: 1px solid var(--v3-bord); touch-action: none; }
+.v3-poignee:hover, .v3-poignee.glisse, .v3-poignee:focus-visible { background: var(--v3-accent); outline: none; }
+.vue3d.replie .v3-panneau, .vue3d.replie .v3-poignee { display: none; }
+.v3-cadre { flex: 1; position: relative; min-width: 0; }
+.v3-scene { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+.v3-scene.glisse { cursor: grabbing; }
+.v3-scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#v3-texte { pointer-events: none; }
+.v3-flottant { position: absolute; background: rgba(11, 15, 20, .82); border: 1px solid var(--v3-bord); border-radius: 8px; color: var(--v3-texte); }
+.v3-replier { top: 10px; left: 10px; padding: 5px 10px; font-weight: 600; }
+.v3-modes { top: 10px; left: 56px; display: flex; overflow: hidden; }
+.v3-modes button { border: 0; border-radius: 0; background: transparent; color: var(--v3-texte); padding: 5px 14px; font-weight: 600; }
+.v3-modes button.actif { background: var(--v3-accent); color: #07111f; }
+.v3-mesures { top: 10px; right: 10px; padding: 5px 10px; font: 12px/1.5 var(--mono); white-space: pre; pointer-events: none; }
+.v3-echelle { bottom: 38px; left: 10px; padding: 3px 8px; font-size: 12px; pointer-events: none; }
+.v3-aide { bottom: 10px; left: 10px; padding: 3px 8px; font-size: 12px; color: var(--v3-doux); pointer-events: none; }
+.v3-info { padding: 8px 10px; pointer-events: none; font: 12px/1.5 var(--mono); white-space: pre; box-shadow: 0 4px 16px rgba(0, 0, 0, .45); }
+@media (max-width: 760px) {
+  .vue3d { flex-direction: column; height: auto; }
+  .v3-panneau { width: 100%; max-height: 40vh; }
+  .v3-poignee { display: none; }
+  .v3-cadre { min-height: 60vh; }
+}

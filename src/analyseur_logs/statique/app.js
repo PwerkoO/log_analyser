@@ -8,7 +8,14 @@ var CLE_MEMOIRE = "analyseur-logs.formulaire";
 
 var ECHECS_SUIVI_MAX = 5;          // erreurs réseau tolérées d'affilée avant d'abandonner le suivi
 
-var etat = { total: 0, debut: 0, choisi: null, suivi: null, colonnes: [], echecs: 0, demandePage: 0 };
+var etat = { total: 0, debut: 0, choisi: null, suivi: null, colonnes: [], echecs: 0, demandePage: 0, sceneChargee: 0 };
+
+// Chaque nature de travail a sa zone d'affichage (bouton, barre, progression, messages) ; un seul travail à la fois.
+var ZONES = {
+  recherche: { barre: "barre", progression: "progression", messages: "messages" },
+  trajectoires: { barre: "traj-barre", progression: "traj-progression", messages: "traj-messages" }
+};
+function zone(nature) { return ZONES[nature] || ZONES.recherche; }
 
 function $(id) { return document.getElementById(id); }
 
@@ -73,6 +80,7 @@ function effacerErreurs() {
   });
   document.querySelectorAll(".champ-en-erreur").forEach(function (e) { e.classList.remove("champ-en-erreur"); });
   vider($("messages"));
+  vider($("traj-messages"));
 }
 
 function racineChamp(chemin) {
@@ -80,7 +88,7 @@ function racineChamp(chemin) {
   return m ? m[0] : "";
 }
 
-function montrerErreurs(donnees) {
+function montrerErreurs(donnees, idMessages) {
   var restantes = [];
   (donnees.erreurs || []).forEach(function (e) {
     var racine = racineChamp(e.champ);
@@ -97,7 +105,7 @@ function montrerErreurs(donnees) {
     }
   });
   if (!(donnees.erreurs || []).length) { restantes.push(donnees.message || "erreur"); }
-  restantes.forEach(function (texte) { $("messages").appendChild(element("p", texte, "erreur")); });
+  restantes.forEach(function (texte) { $(idMessages || "messages").appendChild(element("p", texte, "erreur")); });
 }
 
 // ------------------------------------------------------------------ profil
@@ -228,6 +236,7 @@ function lancer(compter) {
   effacerErreurs();
   memoriser();
   occupe(true);
+  etat.ongletLancement = "recherche";
   $("annuler").disabled = true;
   poster("/api/recherche", formulaire(compter)).then(function (d) {
     $("resultats").hidden = true;
@@ -235,11 +244,14 @@ function lancer(compter) {
   }).catch(function (e) { occupe(false); montrerErreurs(e.donnees || { message: e.message }); });
 }
 
-function occupe(oui) {
+function occupe(oui, nature) {
   $("lancer").disabled = oui;
   $("compter").disabled = oui;
+  $("traj-lancer").disabled = oui;
   $("annuler").disabled = !oui;
-  $("barre").hidden = !oui;
+  $("traj-annuler").disabled = !oui;
+  $("barre").hidden = !(oui && zone(nature) === ZONES.recherche);
+  $("traj-barre").hidden = !(oui && zone(nature) === ZONES.trajectoires);
 }
 
 function suivre(travail) {
@@ -251,7 +263,7 @@ function suivre(travail) {
         .catch(function (e) {
           etat.echecs += 1;
           if (etat.echecs < ECHECS_SUIVI_MAX) { suivre(travail); return; }   // l'analyse continue côté serveur
-          $("progression").textContent = "suivi impossible : " + e.message + " (rechargez la page pour le reprendre)";
+          $(zone(travail.nature).progression).textContent = "suivi impossible : " + e.message + " (rechargez la page pour le reprendre)";
           occupe(false);
         });
     }, INTERVALLE_SUIVI);
@@ -260,20 +272,53 @@ function suivre(travail) {
 
 function afficherTravail(travail) {
   if (!travail) { occupe(false); return; }
-  var enCours = travail.statut === "en_cours";
-  occupe(enCours);
-  var barre = $("barre");
+  var enCours = travail.statut === "en_cours", z = zone(travail.nature);
+  occupe(enCours, travail.nature);
+  var barre = $(z.barre);
   if (travail.pourcent === null || travail.pourcent === undefined) { barre.removeAttribute("value"); }
   else { barre.value = travail.pourcent; }
-  $("progression").textContent = enCours
+  $(z.progression).textContent = enCours
     ? (travail.annulation_demandee ? "annulation…" : (travail.progression_texte || "démarrage…"))
     : ({ termine: "terminé", annule: "annulé", erreur: "échec" }[travail.statut] || travail.statut) +
       " en " + travail.ecoule.toFixed(1).replace(".", ",") + " s";
-  var messages = $("messages");
+  var messages = $(z.messages);
   vider(messages);
   travail.messages.forEach(function (m) { messages.appendChild(element("p", m, "erreur")); });
   travail.avertissements.forEach(function (m) { messages.appendChild(element("p", m, "avertissement")); });
-  if (!enCours && travail.resultat) { montrerResultat(travail.resultat); }
+  if (enCours || !travail.resultat) { return; }
+  if (travail.nature === "trajectoires") { montrerTrajectoires(travail); } else { montrerResultat(travail.resultat); }
+}
+
+function montrerTrajectoires(travail) {
+  var messages = $("traj-messages");
+  travail.resultat.bilan.forEach(function (l, i) { messages.appendChild(element("p", l, i ? "avertissement" : "")); });
+  if (etat.sceneChargee === travail.numero || !window.Trajectoires) { return; }
+  etat.sceneChargee = travail.numero;
+  if (etat.ongletLancement === "trajectoires") { choisirOnglet("trajectoires"); }   // pas au rechargement de la page
+  window.Trajectoires.charger().catch(function (e) { messages.appendChild(element("p", "vue 3D impossible : " + e.message, "erreur")); });
+}
+
+function lancerTrajectoires() {
+  if ($("traj-lancer").disabled) { return; }
+  effacerErreurs();
+  memoriser();
+  occupe(true, "trajectoires");
+  etat.ongletLancement = "trajectoires";
+  $("traj-annuler").disabled = true;
+  poster("/api/trajectoires", formulaire(false)).then(function (d) { suivre(d.travail); })
+    .catch(function (e) { occupe(false); montrerErreurs(e.donnees || { message: e.message }, "traj-messages"); });
+}
+
+function choisirOnglet(nom) {
+  document.querySelectorAll("#onglets .onglet").forEach(function (b) {
+    var actif = b.dataset.onglet === nom;
+    b.classList.toggle("actif", actif);
+    b.setAttribute("aria-selected", String(actif));
+  });
+  $("onglet-recherche").hidden = nom !== "recherche";
+  $("onglet-trajectoires").hidden = nom !== "trajectoires";
+  if (nom === "trajectoires" && window.Trajectoires) { window.Trajectoires.rafraichir(); }
+  try { localStorage.setItem(CLE_MEMOIRE + ".onglet", nom); } catch (e) { /* rien */ }
 }
 
 function montrerResultat(resultat) {
@@ -387,6 +432,18 @@ document.addEventListener("DOMContentLoaded", function () {
   $("ajouter-dossier").addEventListener("click", function () { ajouterFichiers([$("dossier-chemin").value]); });
   $("lancer").addEventListener("click", function () { lancer(false); });
   $("compter").addEventListener("click", function () { lancer(true); });
+  $("traj-lancer").addEventListener("click", lancerTrajectoires);
+  $("traj-annuler").addEventListener("click", function () {
+    $("traj-annuler").disabled = true;
+    poster("/api/travail/annuler", {}).catch(function (e) { $("traj-progression").textContent = e.message; });
+  });
+  $("onglets").addEventListener("click", function (ev) {
+    var b = ev.target.closest(".onglet");
+    if (b) { choisirOnglet(b.dataset.onglet); }
+  });
+  var ongletRetenu = null;
+  try { ongletRetenu = localStorage.getItem(CLE_MEMOIRE + ".onglet"); } catch (e) { ongletRetenu = null; }
+  if (ongletRetenu === "trajectoires") { choisirOnglet("trajectoires"); }
   $("annuler").addEventListener("click", function () {
     $("annuler").disabled = true;
     poster("/api/travail/annuler", {}).catch(function (e) { $("progression").textContent = e.message; });

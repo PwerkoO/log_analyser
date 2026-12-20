@@ -67,13 +67,16 @@ class TestCoherencePage(unittest.TestCase):
     def setUp(self) -> None:
         self.page = lire_statique("index.html").decode("utf-8")
         self.script = lire_statique("app.js").decode("utf-8")
+        self.scripts = {nom: lire_statique(nom).decode("utf-8") for nom in STATIQUES if nom.endswith(".js")}
 
     def test_chaque_identifiant_du_script_existe(self) -> None:
         import re
         ids = set(re.findall(r'id="([^"]+)"', self.page))
-        utilises = set(re.findall(r'\$\("([^"]+)"\)', self.script))
-        self.assertTrue(utilises)
-        self.assertEqual(utilises - ids, set())
+        for nom, script in self.scripts.items():
+            utilises = set(re.findall(r'\$\("([^"]+)"\)', script))
+            self.assertTrue(utilises, nom)
+            self.assertEqual(utilises - ids, set(), nom)
+            self.assertIn('src="/statique/%s"' % nom, self.page)
         self.assertEqual(len(re.findall(r'id="', self.page)), len(ids), "identifiant en double")
 
     def test_champs_d_erreur_relies_aux_saisies(self) -> None:
@@ -84,9 +87,26 @@ class TestCoherencePage(unittest.TestCase):
         self.assertEqual(champs - set(table), set())
         self.assertEqual(set(table.values()) - ids, set())
 
-    def test_delimiteurs_equilibres(self) -> None:
+    def test_curseur_de_temps_a_l_echelle_du_script(self) -> None:
         import re
-        sans_commentaires = re.sub(r"//[^\n]*", "", self.script)
+        maximum = re.search(r'id="v3-temps"[^>]*max="(\d+)"', self.page).group(1)
+        echelle = re.search(r"ECHELLE_TEMPS = (\d+)", self.scripts["trajectoires.js"]).group(1)
+        self.assertEqual(maximum, echelle)
+
+    def test_tampons_dessines_sont_remplis(self) -> None:
+        import re
+        script = self.scripts["trajectoires.js"]   # un tampon lié puis dessiné sans bufferData ne trace rien
+        for tampon in set(re.findall(r"bindBuffer\(gl\.ARRAY_BUFFER, tampons\.(\w+)", script)):
+            liaisons = [m.end() for m in re.finditer(r"bindBuffer\(gl\.ARRAY_BUFFER, tampons\.%s\)" % tampon, script)]
+            self.assertTrue(any("bufferData(" in script[fin:fin + 600] for fin in liaisons), tampon)
+
+    def test_delimiteurs_equilibres(self) -> None:
+        for script in self.scripts.values():
+            self.verifier_delimiteurs(script)
+
+    def verifier_delimiteurs(self, script: str) -> None:
+        import re
+        sans_commentaires = re.sub(r"//[^\n]*", "", script)
         sans_chaines = re.sub(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|/\^[^/\n]*/', '""', sans_commentaires)
         for ouvrant, fermant in ("()", "[]", "{}"):
             self.assertEqual(sans_chaines.count(ouvrant), sans_chaines.count(fermant), ouvrant + fermant)
