@@ -69,7 +69,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [x] 🟢 M7 (S) — fait : `check` affiche `profil.name` sans `_nettoyer` (`cli.py:303`).
 - [x] 🟢 M8 (S) — fait : `report -o` peut écraser un log d'entrée (`cli.py:487`) : refuser si `samefile`.
 - [ ] 🟢 M9 (S) — `errors="replace"` cache un mauvais encodage (`parser.py:136`) : compter les `U+FFFD`, afficher dans le bilan.
-- [ ] 🟢 M10 (M) — `--full` en UTF-16 relit depuis le début (`relecture.py:31, 74`) ; l'index n'est pas annulable.
+- [ ] 🟢 M10 (M) — `--full` en UTF-16 relit depuis le début (`relecture.py:31, 74`). Fait : index et relecture annulables (`Relecteur(arret=...)`, `RelectureAnnulee`).
 - [ ] 🟢 M11 (S) — Dates naïves : faux désordre au changement d'heure, année 1900 sans `%Y` (`moteur.py:55`, `valeurs.py:65`) ; avertir au `check`, voir « Fuseaux horaires ».
 - [ ] 🟢 M13 (S) — `marshal.load` sur données forgées (`suites.py:13, 147`) : documenter `--tmp-dir` local ou vérifier propriétaire et droits.
 - [x] 🟢 M14 (S) — fait : `any([...])` sans court-circuit (`recherche.py:147`).
