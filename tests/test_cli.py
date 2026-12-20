@@ -434,8 +434,8 @@ class TestJournalCli(unittest.TestCase):
         code, _, err = lancer(["report", EXEMPLE, copie, "--quiet", "--log", copie])
         self.assertEqual(code, CODE_CONFIG_INVALIDE)
         self.assertIn("un log à analyser", err)
-        with open(copie, encoding="utf-8") as f:
-            self.assertEqual(f.read(), open(RAFALE, encoding="utf-8").read())   # rien n'y a été écrit
+        with open(copie, encoding="utf-8") as f, open(RAFALE, encoding="utf-8") as origine:
+            self.assertEqual(f.read(), origine.read())   # rien n'y a été écrit
         sortie = os.path.join(self.tmp.name, "rapport.txt")
         open(sortie, "w").close()
         code, _, err = lancer(["report", EXEMPLE, RAFALE, "--quiet", "-o", sortie, "--log", sortie])
