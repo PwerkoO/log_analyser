@@ -33,6 +33,8 @@ if __name__ == "__main__":  # garde indispensable : un processus fils (spawn) r�
     sys.exit(main())
 '''
 SHEBANG = b"#!/usr/bin/env python3\n"
+DOSSIER_STATIQUE = "statique"
+EXTENSIONS_STATIQUES = (".html", ".css", ".js")
 
 
 def version(racine: Path = RACINE) -> str:
@@ -44,13 +46,17 @@ def version(racine: Path = RACINE) -> str:
 
 
 def sources(racine: Path = RACINE) -> List[Tuple[str, bytes]]:
-    """(nom dans l'archive, contenu) de chaque fichier du paquet, triés, plus `__main__.py`."""
+    """(nom dans l'archive, contenu) de chaque fichier du paquet, triés, plus `__main__.py`.
+
+    Le paquet donne ses `*.py` et les fichiers de l'interface (`statique/*.html|css|js`, lus par `pkgutil.get_data`)."""
     fichiers = [("__main__.py", POINT_D_ENTREE.encode("utf-8"))]
     base = racine / "src"
-    for chemin in sorted((base / PAQUET).rglob("*.py")):
-        if "__pycache__" in chemin.parts:
+    for chemin in sorted((base / PAQUET).rglob("*")):
+        if "__pycache__" in chemin.parts or not chemin.is_file():
             continue
-        fichiers.append((chemin.relative_to(base).as_posix(), chemin.read_bytes()))
+        relatif = chemin.relative_to(base / PAQUET)
+        if chemin.suffix == ".py" or (relatif.parts[0] == DOSSIER_STATIQUE and chemin.suffix in EXTENSIONS_STATIQUES):
+            fichiers.append((chemin.relative_to(base).as_posix(), chemin.read_bytes()))
     return fichiers
 
 
@@ -75,7 +81,7 @@ def modules_stdlib(racine: Path = RACINE) -> List[str]:
     """Modules importés par le paquet qui ne sont pas le paquet lui-même (stdlib, d'après la règle du projet)."""
     noms = set()  # type: Set[str]
     for nom, contenu in sources(racine):
-        if nom == "__main__.py":
+        if nom == "__main__.py" or not nom.endswith(".py"):
             continue
         for noeud in ast.walk(ast.parse(contenu.decode("utf-8"), filename=nom)):
             if isinstance(noeud, ast.Import):

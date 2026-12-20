@@ -41,6 +41,8 @@ class TestLivraison(unittest.TestCase):
         self.assertEqual(noms[1:], sorted(noms[1:]))
         self.assertTrue(all(n == "__main__.py" or n.startswith("analyseur_logs/") for n in noms), noms)
         self.assertIn("analyseur_logs/cli.py", noms)
+        for fichier in ("index.html", "style.css", "app.js"):   # interface : lue par pkgutil.get_data dans le .pyz
+            self.assertIn("analyseur_logs/statique/" + fichier, noms)
         self.assertFalse([n for n in noms if "__pycache__" in n or n.endswith(".pyc")])
 
     def test_reproductible(self) -> None:
@@ -96,7 +98,10 @@ class TestModules(unittest.TestCase):
 
     def test_modules_interdits_absents(self) -> None:
         modules = set(construire_pyz.modules_stdlib())
-        self.assertEqual(modules & {"socket", "urllib", "http", "ssl", "sqlite3", "curses", "readline", "tkinter"}, set())
+        # `http` (http.server) et `urllib` (urllib.parse) sont permis : le détail par module est vérifié dans
+        # test_interface_web (TestImportsReseau)
+        self.assertEqual(modules & {"socket", "ssl", "sqlite3", "curses", "readline", "tkinter", "webbrowser", "ftplib",
+                                    "smtplib"}, set())
 
     def test_main_construit_et_verifie(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

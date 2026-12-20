@@ -71,7 +71,7 @@ Lire à la main des logs de plusieurs Go est impossible. Un outil sans installat
 - Fuseaux horaires dans les dates ?
 - Suivi en direct (`tail -f`) : hors périmètre pour l'instant.
 - Trajectoires : forme réelle des lignes de position (champs, une ou plusieurs entités par ligne), repère (cartésien m / km ou latitude-longitude), sens de Z, écriture des nombres (exposant, virgule), disparitions et retours d'une entité. Réponse de l'utilisateur attendue.
-- Interface : déplacement 3D horizontal comme une carte (recommandé) ou libre ; nom de la commande (`interface` recommandé) ; ordre de livraison (Trajectoires juste après le squelette du serveur, recommandé) ; export HTML autonome en 3D (plus tard, recommandé).
+- Interface (tranché le 2026-12-20) : commande `interface` ; Trajectoires livrée juste après le squelette du serveur ; en 3D, déplacement « comme une carte » (glisser = déplacer, clic droit = tourner, molette = zoom, jamais sous le sol). Reste ouvert : export HTML autonome en 3D (plus tard, recommandé).
 
 ## Prochaine étape
 Grammaire fixée (`docs/grammaire.md`), fixtures (`tests/fixtures/`, `profiles/exemple.json`), cœur, sous-commandes `check` et `search`. Étapes suivantes : `stats`, `anomalies`, `report`, puis l'interface graphique (voir `BACKLOG.md`).

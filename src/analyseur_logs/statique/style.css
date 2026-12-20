@@ -1,0 +1,59 @@
+:root {
+  --fond: #f6f7f9;
+  --carte: #ffffff;
+  --texte: #1d2330;
+  --discret: #5b6475;
+  --bord: #d9dde4;
+  --accent: #2f6fde;
+  --danger: #c0392b;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond: #14171d;
+    --carte: #1c2029;
+    --texte: #e4e7ec;
+    --discret: #98a1b3;
+    --bord: #2d3340;
+    --accent: #6a9bf4;
+    --danger: #e57366;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 15px/1.5 system-ui, "Segoe UI", "DejaVu Sans", sans-serif;
+  background: var(--fond);
+  color: var(--texte);
+}
+.barre {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  background: var(--carte);
+  border-bottom: 1px solid var(--bord);
+}
+.barre h1 { font-size: 17px; margin: 0; }
+.espace { flex: 1; }
+.discret { color: var(--discret); }
+main { max-width: 960px; margin: 24px auto; padding: 0 16px; }
+.carte {
+  background: var(--carte);
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  padding: 16px 20px;
+}
+.carte h2 { margin-top: 0; font-size: 16px; }
+button {
+  font: inherit;
+  padding: 5px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--bord);
+  background: var(--carte);
+  color: var(--texte);
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+#quitter:hover { border-color: var(--danger); color: var(--danger); }
+.erreur { color: var(--danger); }

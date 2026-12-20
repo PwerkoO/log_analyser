@@ -56,6 +56,7 @@ AIDE_COMMANDES = {
     "anomalies": "repère les rafales d'erreurs et les requêtes sans réponse (règles du profil)",
     "pre-analyse": "applique les contrôles « interdit » / « attendu » du profil et donne un verdict OK ou KO par contrôle",
     "report": "rapport complet (bilan, statistiques, anomalies) en texte, CSV ou page HTML",
+    "interface": "ouvre l'interface graphique dans Chrome (serveur local, sur cette machine seulement)",
 }
 
 # ------------------------------------------------------------------------ profils
@@ -70,6 +71,25 @@ Les dossiers cherchés sont ceux de la variable d'environnement ANALYSEUR_LOGS_P
   export ANALYSEUR_LOGS_PROFILS=/chemin/vers/profils
 À nom égal, le premier dossier de la variable l'emporte. Un chemin (profiles/exemple.json, ./mon.json)
 marche toujours, avec ou sans cette variable."""
+
+# ------------------------------------------------------------------ interface
+
+DESCRIPTION_INTERFACE = """\
+Démarre l'interface graphique : un petit serveur web qui n'écoute que sur cette machine (127.0.0.1),
+puis ouvre Chrome dessus, dans sa propre fenêtre. Le terminal reste occupé tant que l'interface tourne :
+on l'arrête par le bouton « Quitter » de la page, ou par Ctrl+C dans le terminal."""
+
+EPILOGUE_INTERFACE = """\
+Exemples
+  analyseur-logs interface                       port libre choisi au hasard, Chrome ouvert
+  analyseur-logs interface --port 8765           port fixe
+  analyseur-logs interface --no-browser          affiche l'adresse à ouvrir soi-même
+
+Sécurité
+  Le serveur refuse toute connexion qui ne vient pas de cette machine. L'adresse affichée porte une clé
+  à usage unique : elle n'ouvre l'interface qu'une fois ; ne la partagez pas. Aucune connexion sortante.
+
+Sans affichage (DISPLAY vide : X11 de MobaXterm désactivé) ou sans Chrome, l'adresse est affichée."""
 
 # ------------------------------------------------------------------------ run
 
@@ -373,4 +393,5 @@ DESCRIPTIONS = {
     "anomalies": (DESCRIPTION_ANOMALIES, EPILOGUE_ANOMALIES),
     "pre-analyse": (DESCRIPTION_PREANALYSE, EPILOGUE_PREANALYSE),
     "report": (DESCRIPTION_REPORT, EPILOGUE_REPORT),
+    "interface": (DESCRIPTION_INTERFACE, EPILOGUE_INTERFACE),
 }  # type: Dict[str, Any]

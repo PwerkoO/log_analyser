@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -379,9 +380,90 @@ def construire_parseur() -> argparse.ArgumentParser:
                    help="détections listées par règle ; le total reste exact (défaut 1000)")
     _options_stats(report)
     report.set_defaults(fonction=commande_report)
+
+    interface = _sous_commande(sous, "interface", [])
+    g = interface.add_argument_group("interface")
+    g.add_argument("--port", type=_port, default=0, metavar="N",
+                   help="port d'écoute sur 127.0.0.1 (défaut : un port libre choisi par le système)")
+    g.add_argument("--no-browser", dest="sans_navigateur", action="store_true",
+                   help="n'ouvre pas Chrome : affiche seulement l'adresse à ouvrir")
+    g.add_argument("--browser", dest="navigateur", metavar="CHROME",
+                   help="nom ou chemin de Chrome (défaut : google-chrome, google-chrome-stable, chromium...)")
+    g_affichage = interface.add_argument_group("affichage")
+    _option_debug(g_affichage)
+    _option_log(g_affichage)
+    interface.set_defaults(fonction=commande_interface)
     for sous_parseur in (check, search, stats, anomalies, preanalyse, report):
         _ordonner_groupes(sous_parseur)
     return parseur
+
+
+def _port(texte: str) -> int:
+    try:
+        valeur = int(texte)
+    except ValueError:
+        raise argparse.ArgumentTypeError("« %s » n'est pas un numéro de port" % texte)
+    if not 0 <= valeur <= 65535:
+        raise argparse.ArgumentTypeError("port hors de 0..65535 : %d" % valeur)
+    return valeur
+
+
+def commande_interface(args: argparse.Namespace) -> int:
+    """Serveur de l'interface sur 127.0.0.1 jusqu'à « Quitter », Ctrl+C ou un signal d'arrêt."""
+    from analyseur_logs import navigateur
+    from analyseur_logs.serveur import ServeurLocal   # import différé : seul module réseau du paquet
+    try:
+        serveur = ServeurLocal(args.port)
+    except OSError as erreur:
+        journal.error("interface : port %d indisponible : %s", args.port, erreur)
+        _ecrire_erreur("impossible d'écouter sur 127.0.0.1:%d : %s%s" % (
+            args.port, erreur.strerror or erreur, " (port déjà pris ? essayez sans --port)" if args.port else ""))
+        return CODE_ECRITURE
+    session = None   # type: Optional[str]   # dossier privé (0700) de la page d'ouverture
+    chrome_lance = None   # type: Any
+    try:
+        url_ouverture = serveur.gardien.url_ouverture
+        journal.info("interface : écoute sur %s", serveur.gardien.url)
+        raison = None   # type: Optional[str]
+        if not args.sans_navigateur:
+            raison = navigateur.raison_sans_affichage(os.environ)
+            chrome = navigateur.trouver_chrome(args.navigateur)
+            if raison is None and chrome is None:
+                raison = ("Chrome introuvable (%s)" % args.navigateur if args.navigateur
+                          else "Chrome introuvable (google-chrome, chromium) : précisez --browser")
+            if raison is None and chrome is not None:
+                try:
+                    session = tempfile.mkdtemp(prefix="analyseur-logs-interface-")
+                    page = navigateur.ecrire_page_ouverture(session, url_ouverture)
+                    chrome_lance = navigateur.lancer_chrome(chrome, page, os.environ)
+                    journal.info("interface : Chrome lancé (%s)", chrome)
+                except OSError as erreur:
+                    raison = "Chrome n'a pas pu être lancé (%s)" % (
+                        erreur if isinstance(erreur, navigateur.ErreurProfil) else erreur.strerror or erreur)
+            if raison is not None:
+                _avertir(raison)
+        if args.sans_navigateur or raison is not None:
+            _ecrire_erreur("ouvrez cette adresse dans Chrome, sur cette machine (valable une fois) :")
+            print(url_ouverture, flush=True)
+        _ecrire_erreur("interface sur %s ; arrêt : bouton « Quitter » de la page, ou Ctrl+C ici" % serveur.gardien.url)
+        try:
+            serveur.serve_forever(poll_interval=0.5)
+        except KeyboardInterrupt:
+            journal.info("interface : arrêtée par Ctrl+C")
+            _ecrire_erreur("interface arrêtée")
+            return CODE_INTERROMPU
+        except ArretSignal as arret:   # message propre à l'interface (pas de « fichiers temporaires »)
+            journal.info("interface : arrêtée par %s", arret.nom)
+            _ecrire_erreur("interface arrêtée (%s)" % arret.nom)
+            return arret.code
+        journal.info("interface : arrêtée par la page")
+        _ecrire_erreur("interface arrêtée")
+        return CODE_OK
+    finally:
+        serveur.server_close()
+        navigateur.fermer_chrome(chrome_lance)
+        if session is not None:
+            shutil.rmtree(session, ignore_errors=True)
 
 
 def commande_profils(args: argparse.Namespace) -> int:
