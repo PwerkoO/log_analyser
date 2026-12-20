@@ -140,7 +140,7 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
                 self._get(chemin, url.query, methode)
         except Exception as erreur:   # filet : une erreur de l'interface ne tue pas le serveur
             journal.error("interface : %s %s : %s : %s", methode, chemin, type(erreur).__name__, erreur, exc_info=True)
-            self._json(500, {"erreur": "erreur interne (voir le journal)"}, methode)
+            self._json(500, {"message": "erreur interne (voir le journal)", "erreurs": []}, methode)
 
     def _get(self, chemin: str, requete: str, methode: str) -> None:
         if chemin == CHEMIN_OUVERTURE and methode == "GET":   # HEAD ne consomme pas le jeton
@@ -233,6 +233,10 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
             journal.info("interface : téléchargement interrompu par le navigateur")
         except Exception as erreur:   # en-têtes déjà partis : on coupe, le fichier reçu est incomplet
             journal.error("interface : export interrompu : %s : %s", type(erreur).__name__, erreur, exc_info=True)
+        finally:
+            fermer = getattr(morceaux, "close", None)   # libère la lecture du résultat (cahier) sans attendre le ramasse-miettes
+            if fermer is not None:
+                fermer()
 
     def _repondre(self, code: int, type_contenu: str, corps: bytes, methode: str,
                   autres: Optional[List[Tuple[str, str]]] = None) -> None:

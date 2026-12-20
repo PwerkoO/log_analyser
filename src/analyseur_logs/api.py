@@ -22,16 +22,17 @@ import os
 import stat
 import sys
 import time
-from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
 
 from analyseur_logs import __version__
 from analyseur_logs.config import ErreurConfig, charger_profil_texte, lire_profil
 from analyseur_logs.demandes import SOURCE_FORMULAIRE, formulaire_recherche, lire_date
-from analyseur_logs.ordre import Reglages
+from analyseur_logs.ordre import Progression, Reglages
+from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.profils import lister_profils, resoudre_profil
-from analyseur_logs.report import date_a_millisecondes, ecrire_csv, noms_fichiers_courts
-from analyseur_logs.travaux import Occupe, ResultatRecherche, Travail, Travaux, tache_recherche
+from analyseur_logs.report import date_a_millisecondes, ecrire_csv, noms_fichiers_courts, texte_progression
+from analyseur_logs.relecture import RelectureAnnulee
+from analyseur_logs.travaux import Occupe, ResultatFerme, ResultatRecherche, Travail, Travaux, tache_recherche
 from analyseur_logs.vues_json import vue_entree, vue_page, vue_profil, vue_resultat_recherche
 
 TAILLE_PAGE_MAX = 1000      # lignes au plus par page demandée
@@ -39,14 +40,14 @@ ENTREES_DOSSIER_MAX = 5000  # éléments listés au plus par dossier (le reste e
 LOT_EXPORT = 1000           # enregistrements lus du cahier à la fois pendant l'export
 
 
-@dataclass
+@dataclasses.dataclass
 class Reponse:
     """Réponse JSON (`donnees`) ou flux d'octets (`flux`, téléchargement)."""
     code: int
     donnees: Any = None
     flux: Optional[Iterator[bytes]] = None
     type_contenu: str = "application/json; charset=utf-8"
-    en_tetes: List[Tuple[str, str]] = field(default_factory=list)
+    en_tetes: List[Tuple[str, str]] = dataclasses.field(default_factory=list)
 
 
 def _erreurs(erreur: ErreurConfig, code: int = 400) -> Reponse:
@@ -59,18 +60,26 @@ def _message(code: int, texte: str) -> Reponse:
     return Reponse(code, {"message": texte, "erreurs": []})
 
 
+class ErreurParametre(Exception):
+    """Requête inutilisable (paramètre d'URL, résultat absent) : `code` HTTP et message pour la page."""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 def _entier(parametres: Mapping[str, List[str]], nom: str, defaut: Optional[int], minimum: int) -> int:
     valeurs = parametres.get(nom)
     if not valeurs:
         if defaut is None:
-            raise ValueError("paramètre « %s » manquant" % nom)
+            raise ErreurParametre(400, "paramètre « %s » manquant" % nom)
         return defaut
     try:
         valeur = int(valeurs[0])
     except ValueError:
-        raise ValueError("paramètre « %s » : entier attendu" % nom)
+        raise ErreurParametre(400, "paramètre « %s » : entier attendu" % nom)
     if valeur < minimum:
-        raise ValueError("paramètre « %s » : au moins %d" % (nom, minimum))
+        raise ErreurParametre(400, "paramètre « %s » : au moins %d" % (nom, minimum))
     return valeur
 
 
@@ -108,8 +117,10 @@ class Api:
                             "méthode non permise" if self.connait(chemin) else "introuvable")
         try:
             return route(parametres, corps)
-        except ValueError as erreur:   # paramètre d'URL invalide
-            return _message(400, str(erreur))
+        except ErreurParametre as erreur:
+            return _message(erreur.code, str(erreur))
+        except (ResultatFerme, RelectureAnnulee):   # une nouvelle recherche a remplacé ce résultat
+            return _message(409, "résultat remplacé par une nouvelle recherche")
 
     def fermer(self, attente: Optional[float] = None) -> bool:
         """Annule le travail en cours et nettoie ses fichiers (arrêt du serveur)."""
@@ -192,6 +203,7 @@ class Api:
 
     def _etat_travail(self, travail: Travail) -> Dict[str, Any]:
         etat = travail.etat()
+        etat["progression_texte"], etat["pourcent"] = _texte_progression(etat["progression"], etat["ecoule"])
         resultat = travail.resultat if travail.fini.is_set() else None
         etat["resultat"] = vue_resultat_recherche(resultat) if isinstance(resultat, ResultatRecherche) else None
         return etat
@@ -208,7 +220,7 @@ class Api:
     def _resultat(self) -> ResultatRecherche:
         travail = self.travaux.courant
         if travail is None or not travail.fini.is_set() or not isinstance(travail.resultat, ResultatRecherche):
-            raise ValueError("aucun résultat de recherche disponible")
+            raise ErreurParametre(409, "aucun résultat de recherche disponible")
         return travail.resultat
 
     def resultats(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
@@ -235,7 +247,7 @@ class Api:
         t = trouvees[0]
         try:
             lignes, tronquee = resultat.entree_complete(t)
-        except Exception as erreur:   # noqa: BLE001 - fichier déplacé ou illisible depuis la recherche
+        except ErreurLecture as erreur:   # fichier déplacé ou illisible depuis la recherche
             return _message(409, "relecture impossible : %s" % erreur)
         return Reponse(200, vue_entree(resultat, index, t, lignes, tronquee, resultat.profil.max_entry_lines))
 
@@ -243,24 +255,47 @@ class Api:
         resultat = self._resultat()
         if resultat.cahier is None:
             return _message(409, "recherche sans liste de résultats (comptage seulement)")
-        return Reponse(200, flux=_flux_csv(resultat), type_contenu="text/csv; charset=utf-8",
+        flux = _flux_csv(resultat)
+        premier = next(flux)   # ouvre la lecture tout de suite : un résultat déjà remplacé donne un 409
+        return Reponse(200, flux=_reprendre(premier, flux), type_contenu="text/csv; charset=utf-8",
                        en_tetes=[("Content-Disposition", 'attachment; filename="recherche.csv"')])
 
 
+def _reprendre(premier: bytes, suite: Iterator[bytes]) -> Iterator[bytes]:
+    """`premier` puis `suite` ; fermer ce générateur ferme aussi `suite` (et libère sa lecture)."""
+    yield premier
+    yield from suite
+
+
+def _texte_progression(p: Optional[Dict[str, Any]], ecoule: float) -> Tuple[str, Optional[int]]:
+    """Ligne de progression (la même que dans le terminal) et pourcentage lu, pour la page."""
+    if p is None:
+        return "", None
+    if p["phase"] != "lecture":
+        return "tri et rangement des résultats : %d" % p["fusionnes"], None
+    pourcent = min(100, int(100 * p["octets_lus"] / p["octets_total"])) if p["octets_total"] > 0 else None
+    return texte_progression(Progression(**p), ecoule), pourcent
+
+
 def _flux_csv(resultat: ResultatRecherche) -> Iterator[bytes]:
-    """Le CSV par morceaux (`LOT_EXPORT` résultats), sans jamais tout garder en mémoire ; BOM pour les tableurs."""
+    """Le CSV par morceaux (`LOT_EXPORT` résultats), sans jamais tout garder en mémoire ; BOM pour les tableurs.
+
+    Tout l'export se fait dans une seule `lecture()` : une nouvelle recherche lancée pendant le téléchargement
+    attend sa fin pour supprimer le cahier (`export_csv` ouvre la lecture avant d'envoyer les en-têtes)."""
     noms = noms_fichiers_courts(resultat.fichiers)
     avec_ms = date_a_millisecondes(resultat.profil)
-    yield "﻿".encode("utf-8")
-    debut, premier = 0, True
-    while True:
-        page = resultat.page(debut, LOT_EXPORT)
-        if not page and not premier:
-            return
-        tampon = io.StringIO()
-        ecrire_csv(page, tampon, noms, resultat.champs, resultat.types, avec_ms, entete=premier)
-        premier = False
-        yield tampon.getvalue().encode("utf-8")
-        if len(page) < LOT_EXPORT:
-            return
-        debut += len(page)
+    decoder = resultat.decodeur()
+    with resultat.lecture():
+        yield "\ufeff".encode("utf-8")
+        debut, premier = 0, True
+        while True:
+            page = [decoder(e) for e in resultat.cahier.page(debut, LOT_EXPORT)]
+            if not page and not premier:
+                return
+            tampon = io.StringIO()
+            ecrire_csv(page, tampon, noms, resultat.champs, resultat.types, avec_ms, entete=premier)
+            premier = False
+            yield tampon.getvalue().encode("utf-8")
+            if len(page) < LOT_EXPORT:
+                return
+            debut += len(page)

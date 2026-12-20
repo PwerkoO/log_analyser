@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional, Tuple
 from unittest import mock
 
 from analyseur_logs.api import Api, Reponse
-from analyseur_logs.ordre import Reglages
+from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.serveur import ServeurLocal
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -95,9 +95,21 @@ class TestRoutes(Base):
             donnees = self.appeler("GET", "/api/dossier", chemin=self.tmp.name).donnees
         self.assertEqual((len(donnees["elements"]), donnees["tronque"], donnees["total"]), (3, True, 5))
 
+    def test_texte_de_progression(self) -> None:
+        def lecture(ctx: Any) -> None:
+            ctx.progression(Progression("lecture", 1, 2, 512, 2048))
+        self.api.travaux.lancer("essai", lecture).join(5)
+        etat = self.appeler("GET", "/api/travail").donnees["travail"]
+        self.assertTrue(etat["progression_texte"].startswith("lecture : 1/2 fichier(s), 512 o/2,0 Ko (25 %)"),
+                        etat["progression_texte"])
+        self.assertEqual(etat["pourcent"], 25)
+        self.api.travaux.lancer("essai", lambda ctx: ctx.progression(Progression("fusion", fusionnes=7))).join(5)
+        etat = self.appeler("GET", "/api/travail").donnees["travail"]
+        self.assertEqual((etat["progression_texte"], etat["pourcent"]), ("tri et rangement des résultats : 7", None))
+
     def test_sans_resultat(self) -> None:
         for chemin in ("/api/resultats", "/api/export.csv"):
-            self.assertEqual(self.appeler("GET", chemin).code, 400, chemin)
+            self.assertEqual(self.appeler("GET", chemin).code, 409, chemin)
 
 
 class TestRecherche(Base):
@@ -120,7 +132,7 @@ class TestRecherche(Base):
         self.assertEqual(self.appeler("GET", "/api/entree").code, 400)
         self.assertEqual(self.appeler("GET", "/api/resultats", n=0).code, 400)
         csv = b"".join(self.appeler("GET", "/api/export.csv").flux).decode("utf-8")
-        self.assertTrue(csv.startswith("﻿date,fichier,ligne,level,host\n"))
+        self.assertTrue(csv.startswith("\ufeffdate,fichier,ligne,level,host\n"))
         self.assertEqual(csv.count("\n"), 5)
 
     def test_export_par_lots(self) -> None:
@@ -128,6 +140,28 @@ class TestRecherche(Base):
         with mock.patch("analyseur_logs.api.LOT_EXPORT", 3):
             csv = b"".join(self.appeler("GET", "/api/export.csv").flux).decode("utf-8")
         self.assertEqual(csv.count("\n"), 11)   # en-tête + 10 entrées, une seule fois
+
+    def test_export_va_au_bout_si_une_recherche_le_remplace(self) -> None:
+        self.rechercher()
+        ancien = self.api.travaux.courant.resultat
+        with mock.patch("analyseur_logs.api.LOT_EXPORT", 2):
+            flux = self.appeler("GET", "/api/export.csv").flux
+            morceaux = [next(flux), next(flux)]
+            self.rechercher(regex="ERROR")   # remplace le résultat pendant le téléchargement
+            self.assertTrue(os.path.exists(ancien.cahier.chemin))   # suppression différée
+            morceaux.extend(flux)
+        self.assertEqual(b"".join(morceaux).decode("utf-8").count("\n"), 11)
+        self.assertFalse(os.path.exists(ancien.cahier.chemin))   # supprimé à la fin de l'export
+        self.assertEqual(self.api.travaux.courant.resultat.total, 4)
+
+    def test_export_abandonne_libere_le_resultat(self) -> None:
+        self.rechercher()
+        ancien = self.api.travaux.courant.resultat
+        flux = self.appeler("GET", "/api/export.csv").flux
+        next(flux)
+        flux.close()   # téléchargement annulé dans Chrome : le serveur ferme le flux
+        self.rechercher(regex="ERROR")
+        self.assertFalse(os.path.exists(ancien.cahier.chemin))
 
     def test_comptage(self) -> None:
         travail = self.rechercher(regex="ERROR", count=True)

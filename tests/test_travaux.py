@@ -10,8 +10,9 @@ from analyseur_logs.demandes import formulaire_recherche
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.suites import ErreurProcessus, ErreurTri
+from analyseur_logs.relecture import RelectureAnnulee
 from analyseur_logs.travaux import (ANNULE, CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERNE, CODE_LECTURE,
-                                    CODE_OK, ERREUR, MAX_AVERTISSEMENTS, TERMINE, Contexte, Occupe, Travaux,
+                                    CODE_OK, ERREUR, MAX_AVERTISSEMENTS, TERMINE, Contexte, Occupe, ResultatFerme, Travaux,
                                     classer_erreur, tache_recherche)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -164,6 +165,24 @@ class TestRecherche(unittest.TestCase):
         lignes, tronquee = r.entree_complete(page[0])
         self.assertIn("Timeout amont", lignes[0])
         self.assertFalse(tronquee)
+
+    def test_fermeture_differee_pendant_une_lecture(self) -> None:
+        r = self.rechercher(regex="ERROR").resultat
+        with r.lecture():
+            self.assertIsNone(r.fermer())
+            self.assertTrue(os.path.exists(r.cahier.chemin))
+            with self.assertRaises(ResultatFerme):   # plus de nouvelle lecture
+                r.page(0, 1)
+        self.assertFalse(os.path.exists(r.cahier.chemin))
+        self.assertIsNone(r.fermer())   # deuxième fermeture : rien à faire
+
+    def test_relecture_interrompue_par_la_fermeture(self) -> None:
+        r = self.rechercher(regex="ERROR").resultat
+        t = r.page(0, 1)[0]
+        with r.lecture():   # la relecture commencée avant la fermeture voit l'arrêt
+            r.fermer()
+            with self.assertRaises(RelectureAnnulee):
+                r._relecteur.entree(r.fichiers[t.fichier], t.lineno)
 
     def test_limite(self) -> None:
         r = self.rechercher(regex="ERROR", limit=2).resultat

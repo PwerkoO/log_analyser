@@ -10,11 +10,12 @@ intervalle régulier. Le serveur répond pendant que l'analyse tourne.
 - Une erreur attendue devient un message français et un code (`classer_erreur`, partagé avec la CLI) ;
   une erreur inattendue est journalisée avec sa trace, et la page reçoit un message court.
 """
+import contextlib
 import logging
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from analyseur_logs.config import ErreurConfig, Profil, lire_texte_profil
 from analyseur_logs.demandes import NOMS_FORMULAIRE, SOURCE_RECHERCHE, FormulaireRecherche, traduire_chemins
@@ -236,11 +237,17 @@ def _fermer_resultat(travail: Travail) -> None:
 
 # ------------------------------------------------------------------ recherche
 
+class ResultatFerme(Exception):
+    """Le résultat a été remplacé par une nouvelle recherche (ou le serveur s'arrête) : plus rien à lire."""
+
+
 class ResultatRecherche:
     """Résultats d'une recherche, rangés dans un cahier sur disque et lus par pages.
 
-    `fermer()` supprime le cahier (le travail suivant le fait). Les lectures (`page`, `entree_complete`) se
-    font depuis les threads des requêtes : le cahier le permet, et le relecteur est protégé par un verrou.
+    Les lectures (`page`, `entree_complete`, l'export) se font depuis les threads des requêtes, chacune dans
+    un bloc `lecture()`. `fermer()` (appelé quand une nouvelle recherche remplace celle-ci) refuse les
+    nouvelles lectures, interrompt une relecture en cours et **diffère** la suppression du cahier jusqu'à la
+    fin des lectures ouvertes : un export en cours va jusqu'au bout au lieu d'être coupé sans signal.
     """
 
     def __init__(self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan, recherche: Optional[Recherche],
@@ -256,28 +263,72 @@ class ResultatRecherche:
         self.cahier = cahier
         self._recherche = recherche
         self._session = session
-        self._relecteur = Relecteur(profil)
+        self._ferme = threading.Event()
+        self._relecteur = Relecteur(profil, arret=self._ferme.is_set)   # RelectureAnnulee dès la fermeture
         self._verrou_relecture = threading.Lock()
+        self._verrou = threading.Lock()
+        self._lecteurs = 0
+        self._supprime = False
+
+    @contextlib.contextmanager
+    def lecture(self) -> Iterator[None]:
+        """Garde le cahier en vie pendant le bloc ; `ResultatFerme` si le résultat est déjà fermé."""
+        with self._verrou:
+            if self._ferme.is_set():
+                raise ResultatFerme("résultat remplacé par une nouvelle recherche")
+            self._lecteurs += 1
+        try:
+            yield
+        finally:
+            with self._verrou:
+                self._lecteurs -= 1
+                a_supprimer = self._ferme.is_set() and self._lecteurs == 0
+            if a_supprimer:
+                message = self._supprimer()
+                if message:
+                    journal.warning("%s", message)
 
     def publies(self) -> int:
         return self.cahier.publies() if self.cahier is not None else 0
+
+    def decodeur(self) -> Callable[[Any], Trouvaille]:
+        """Événement du cahier -> `Trouvaille` (pour lire le cahier par lots dans une seule `lecture()`)."""
+        if self._recherche is None:
+            raise ResultatFerme("recherche sans résultats rangés")
+        return self._recherche.decoder
 
     def page(self, debut: int, n: int) -> List[Trouvaille]:
         if self.cahier is None or self._recherche is None:
             return []
         decoder = self._recherche.decoder
-        return [decoder(e) for e in self.cahier.page(debut, n)]
+        with self.lecture():
+            return [decoder(e) for e in self.cahier.page(debut, n)]
 
     def aller_a_date(self, t: int) -> int:
-        return self.cahier.aller_a_date(t) if self.cahier is not None else 0
+        if self.cahier is None:
+            return 0
+        with self.lecture():
+            return self.cahier.aller_a_date(t)
 
     def entree_complete(self, t: Trouvaille) -> Tuple[List[str], bool]:
         """Lignes de l'entrée relues dans le log (et si elle a été tronquée). L'index d'un gros fichier se
-        construit au premier appel."""
-        with self._verrou_relecture:
+        construit au premier appel ; `RelectureAnnulee` si le résultat est fermé entre-temps."""
+        with self.lecture(), self._verrou_relecture:
             return self._relecteur.entree(self.fichiers[t.fichier], t.lineno)
 
     def fermer(self) -> Optional[str]:
+        """Refuse les nouvelles lectures ; supprime le cahier tout de suite, ou à la fin de la dernière lecture."""
+        with self._verrou:
+            self._ferme.set()
+            if self._lecteurs > 0:
+                return None
+        return self._supprimer()
+
+    def _supprimer(self) -> Optional[str]:
+        with self._verrou:
+            if self._supprime:
+                return None
+            self._supprime = True
         if self.cahier is not None:
             self.cahier.supprimer()
         return self._session.fermer() if self._session is not None else None
