@@ -7,10 +7,8 @@ et anomalies en texte, CSV ou HTML autonome).
 import argparse
 import contextlib
 import csv
-import datetime
 import errno
 import itertools
-import json
 import logging
 import os
 import re
@@ -29,11 +27,13 @@ from analyseur_logs.profils import VARIABLE as VARIABLE_PROFILS, dossiers_profil
 from analyseur_logs.config import (VERSION_GRAMMAIRE, ErreurConfig, ErreurValidation, Profil,
                                    charger_profil_texte, lire_profil, lire_texte_profil)
 from analyseur_logs.detection import INCOMPLET, Detection
-from analyseur_logs.moteur import FiltreMulti, microsecondes
+from analyseur_logs.moteur import FiltreMulti
 from analyseur_logs import interaction
 from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossiers
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
+from analyseur_logs.demandes import (NOMS_CLI, demande_recherche, erreur_option as _erreur_option, lire_date,
+                                     traduire_chemins)
 from analyseur_logs.relecture import Relecteur
 from analyseur_logs.execution import DemandeExecution, regles_voulues
 from analyseur_logs.sections import compter, sections
@@ -70,24 +70,8 @@ SOURCE_STATS = "stats"
 SOURCE_REPORT = "report"
 SOURCE_PREANALYSE = "pre-analyse"
 SOURCE_RUN = "run"
-_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]{1,6})?)?)?")
 _TAILLE = re.compile(r"([0-9]+)([KMG]?)", re.IGNORECASE)
 _MULTIPLES = {"": 1, "K": 2 ** 10, "M": 2 ** 20, "G": 2 ** 30}
-
-
-def _erreur_option(option: str, message: str, source: str = SOURCE_RECHERCHE) -> ErreurConfig:
-    return ErreurConfig(source, [ErreurValidation(option, message)])
-
-
-def lire_date(texte: str, option: str, source: str = SOURCE_RECHERCHE) -> int:
-    """`AAAA-MM-JJ[ HH:MM[:SS]]` -> microsecondes depuis 1970 (même forme sur tous les Python 3.x)."""
-    if _DATE.fullmatch(texte):
-        entier, point, fraction = texte.partition(".")
-        try:   # Python 3.9 n'accepte que 3 ou 6 chiffres de fraction : on complète à 6
-            return microsecondes(datetime.datetime.fromisoformat(entier + point + fraction.ljust(6, "0") if point else texte))
-        except ValueError:
-            pass   # jour ou heure impossible : même message que pour une forme incorrecte
-    raise _erreur_option(option, "date invalide « %s » (attendu AAAA-MM-JJ[ HH:MM[:SS]])" % texte, source)
 
 
 def lire_taille(texte: str) -> int:
@@ -112,57 +96,25 @@ def _entier_min(minimum: int) -> Callable[[str], int]:
 
 def construire_demande(args: argparse.Namespace) -> DemandeRecherche:
     """Critère de `search` à partir des options ; `ErreurConfig` (source « recherche ») si incorrect."""
-    noeuds = []  # type: List[Dict[str, Any]]
-    if args.regex is not None:
-        noeud = {"regex": args.regex}   # type: Dict[str, Any]
-        if args.dans is not None:
-            noeud["field"] = args.dans
-        if args.ignorer_casse:
-            noeud["ignore_case"] = True
-        noeuds.append(noeud)
-    elif args.dans is not None or args.ignorer_casse:
-        raise _erreur_option("--in" if args.dans is not None else "-i", "exige --regex")
-    if args.match is not None:
-        try:
-            noeud_json = json.loads(args.match)
-        except json.JSONDecodeError as erreur:
-            raise _erreur_option("--match", "JSON mal formé (ligne %d, colonne %d)" % (erreur.lineno, erreur.colno))
-        if not isinstance(noeud_json, dict):
-            raise _erreur_option("--match", "objet JSON attendu (nœud de matcher)")
-        noeuds.append(noeud_json)
-    depuis = lire_date(args.depuis, "--from") if args.depuis is not None else None
-    jusqua = lire_date(args.jusqua, "--to") if args.jusqua is not None else None
-    if depuis is not None and jusqua is not None and depuis >= jusqua:
-        raise _erreur_option("--from", "doit être antérieure à --to")
     fields, limit = getattr(args, "fields", None), getattr(args, "limit", None)   # absents de `stats`
-    champs = tuple([c.strip() for c in fields.split(",") if c.strip()]) if fields else ()
-    return DemandeRecherche(
-        match=noeuds[0] if len(noeuds) == 1 else {"all": noeuds} if noeuds else None,
-        regles=tuple(args.rule or ()), champs=champs, depuis=depuis, jusqua=jusqua,
-        # un résultat de plus que demandé par fichier : savoir s'il en restait (« limite atteinte »)
-        limite=limit + 1 if limit is not None else None,
-        compter=bool(getattr(args, "count", False)))   # absent de `stats`
+    return demande_recherche(args.regex, args.ignorer_casse, args.dans, args.match, tuple(args.rule or ()),
+                             tuple(_liste(fields)) if fields else (), args.depuis, args.jusqua, limit,
+                             bool(getattr(args, "count", False)), NOMS_CLI)   # `count` absent de `stats`
 
 
 def _traduire_chemins(erreur: ErreurConfig, args: argparse.Namespace) -> ErreurConfig:
     """Chemins de `valider_selection` (`match.regex`, `rules[0]`) -> options de la ligne de commande."""
-    def option(chemin: str) -> str:
-        for cle in ("count_by", "summary", "by", "top", "max_keys", "max_buckets"):   # paramètres de `stats`
-            if chemin.startswith(cle):
-                return "--" + cle.replace("_", "-") + chemin[len(cle):]
-        if chemin.startswith("rules"):
-            return "--rule" + chemin[len("rules"):]
-        if chemin.startswith("fields"):
-            return "--fields" + chemin[len("fields"):]
-        if args.match is not None and args.regex is not None:   # critère = {"all": [regex, match]}
-            if chemin.startswith("match.all[1]"):
-                return "--match" + chemin[len("match.all[1]"):]
-            chemin = "match"   # all[0] : le nœud construit à partir de --regex
-        elif args.match is not None:
-            return "--match" + chemin[len("match"):]
-        return "--in" if chemin.endswith(".field") else "-i" if chemin.endswith(".ignore_case") else "--regex"
-    return ErreurConfig(erreur.source, [ErreurValidation(option(e.chemin), e.message) for e in erreur.erreurs],
-                        erreur.tronque)
+    stats = ("count_by", "summary", "by", "top", "max_keys", "max_buckets")   # paramètres de `stats`
+    a_traduire = [e for e in erreur.erreurs if not e.chemin.startswith(stats)]
+    traduites = iter(traduire_chemins(ErreurConfig(erreur.source, a_traduire), NOMS_CLI,
+                                      getattr(args, "match", None) is not None,   # absents de `report`
+                                      getattr(args, "regex", None) is not None).erreurs)
+    resultat = []  # type: List[ErreurValidation]
+    for e in erreur.erreurs:
+        cle = next((c for c in stats if e.chemin.startswith(c)), None)
+        resultat.append(ErreurValidation("--" + cle.replace("_", "-") + e.chemin[len(cle):], e.message)
+                        if cle is not None else next(traduites))
+    return ErreurConfig(erreur.source, resultat, erreur.tronque)
 
 
 def _critere() -> argparse.ArgumentParser:

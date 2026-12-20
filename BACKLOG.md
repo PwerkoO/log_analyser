@@ -58,7 +58,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 
 ### 6. Maintenabilité
 - [x] 🟢 M1 (S) — fait (`_sortie_tolerante`, `_effacer_progression`) : CLI : factoriser `reconfigure(errors="replace")`, lecture de `--from`/`--to`, effacement de la progression (`cli.py:348, 440, 526, 600`).
-- [ ] 🟢 M2 (M) — `_traduire_chemins` (`cli.py:123`) compare des préfixes de texte : fragile ; porter l'origine CLI dans `DemandeRecherche`.
+- [x] 🟢 M2 (M) — fait (`demandes.py` : `Noms` porte l'origine, CLI ou formulaire ; erreur sur le champ de la regex combinée à `--match` attribuée à `--in`) : `_traduire_chemins` (`cli.py:123`) compare des préfixes de texte : fragile ; porter l'origine CLI dans `DemandeRecherche`.
 - [ ] 🟢 M3 (M) — `config.py` (1 353 lignes, `_Validateur` ≈ 850) : séparer `modele.py` et `validation.py`.
 - [x] 🟢 M4 (M) — fait (`SpecAction.validateur`, test de parité) : la validation d'`extract` est en dur dans `_Validateur` (`config.py:265, 1035`) : `SpecAction` porte son validateur (le test de parité existe).
 - [x] 🟢 M5 (S) — fait (`Analyse.annulee/notifier/texte_profil`, `ParseurFr.options/trier_groupes`) : attributs privés d'`Analyse` (`_progression`, `_arret`, `_lire_sequentiel`) et d'argparse (`_action_groups`, `_option_string_actions`) : méthodes publiques, encapsuler dans `ParseurFr`.
