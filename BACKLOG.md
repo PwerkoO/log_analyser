@@ -97,7 +97,7 @@ Une dizaine d'entités, une position toutes les 250 ms, étendue de centaines de
 - [ ] 🟡 `points` : tous les points sur disque par entité (`struct`, index clairsemé), détail d'une période à la demande, encodage binaire pour le navigateur.
 - [ ] 🟡 `Collecteur` et commande CLI `trajectoires` (résumé par entité, `--format csv`, `--from`/`--to`, `--only`, `--max-points`).
 - [ ] 🟡 Cônes depuis l'origine dans la vue 3D : angles lus dans les lignes de log (champs du profil), portée 300 km, affichés 1 s (temps du log) pendant la lecture, azimut depuis le nord, degrés. Secteur borné (azimut début/fin, élévation début/fin), azimut horaire, Y = nord, élévation 0 à l'horizontale. Reste : forme exacte de la ligne (voir `docs/idee.md`).
-- [ ] 🟡 Journal des événements (demandé le 2026-12-20) : liste des cônes joués (heure, azimut, élévation), clic = aller à l'instant (lecture en pause), « cône précédent / suivant », ligne courante en surbrillance pendant la lecture. Maquette validée dans la démo hors dépôt (`/mnt/e/Users/matio/prototype-3d/scenario-cones.html`).
+- [ ] 🟡 Journal des événements (demandé le 2026-12-20) : liste des cônes joués (heure, azimut, élévation), clic = aller à l'instant (lecture en pause), « cône précédent / suivant », ligne courante en surbrillance pendant la lecture. Types de cônes (2026-12-20) : chaque ligne de cône a un type (défini par le profil), avec sa couleur ; onglets à bascule par type, plus « Tous », tous actifs au départ ; un type masqué disparaît de la vue, de la liste, du journal et de la navigation. Maquette validée dans la démo hors dépôt (`/mnt/e/Users/matio/prototype-3d/scenario-cones.html`).
 - [ ] 🟢 Coloration par un champ (`color_by`) ; export HTML autonome en 3D.
 
 ## Sorties
