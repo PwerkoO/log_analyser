@@ -47,7 +47,7 @@ analyseur-logs report profiles/exemple.json /mnt/partage/logs --format html -o r
 ```
 
 `COMMANDE --help` donne toutes les options, avec des exemples. Les résultats vont sur la sortie standard ; le
-bilan et la progression vont sur la sortie d'erreur (`--quiet` pour les masquer).
+bilan et la progression vont sur la sortie d'erreur (`--quiet` pour les masquer ; la progression n'apparaît que dans un terminal).
 
 ## Codes de sortie
 

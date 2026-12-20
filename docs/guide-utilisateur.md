@@ -504,6 +504,10 @@ quand même la date telle qu'elle apparaît dans le fichier.
   un `kill` normal font de même.
 - Ordre de grandeur mesuré (logs fictifs, Python 3.9) : environ 10 Mo/s pour un fichier, jusqu'à 32 Mo/s avec
   4 fichiers lus en parallèle. Les règles qui lisent tout le texte d'une entrée (`_raw`) coûtent davantage.
+- **Suivre l'avancement** : dans un terminal, la ligne de progression affiche le volume lu sur le total, le
+  pourcentage, le débit moyen et, après quelques secondes, le temps restant estimé, par exemple
+  `lecture : 1/4 fichier(s), 230,0 Mo/400,0 Mo (57 %), 32,1 Mo/s, reste ≈ 5 s`. Le pourcentage reste sous 100 %
+  tant que tout n'est pas lu ; l'estimation est indicative. Hors terminal (sortie redirigée), rien n'est affiché.
 - **Aller plus vite** : restreignez la période (`--from`/`--to`), n'appliquez que les règles utiles
   (`--rule`, `--only`), utilisez `--limit` pour `search`, et préférez `stats` (sans tri) quand vous n'avez
   besoin que de chiffres.

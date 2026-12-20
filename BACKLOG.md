@@ -81,7 +81,7 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 ## Interface graphique (objectif final, après le cœur et la CLI)
 - [x] 🟡 Technologie décidée : `tkinter` (stdlib, import différé, message clair s'il manque). Cible : VM Linux via MobaXterm (affichage X11).
 - [ ] 🟡 Vérifier sur une VM cible : `python3 -c "import tkinter; tkinter._test()"` (paquet `python3-tk` autorisé ? `DISPLAY` fourni par MobaXterm ?).
-- [ ] 🟡 Prévoir dès le cœur : une analyse annulable avec progression (octets lus, entrées), pour que CLI et interface partagent le même code.
+- [ ] 🟡 Prévoir dès le cœur : une analyse annulable avec progression (octets lus, entrées), pour que CLI et interface partagent le même code. Cœur en place : `Progression` (octets lus, octets totaux, entrées, fichiers), `Analyse.notifier`, l'annulation, `Analyse.octets_total()` (calculée une fois) ; la CLI affiche pourcentage, débit et reste estimé. Reste à vérifier avec la GUI (analyse dans un thread, annulation).
 - [ ] 🟡 `gui` : choix du profil et des fichiers, recherche par regex à affichage condensé, anomalies, séquences, export CSV / HTML ; analyse dans un thread, résultats paginés (jamais 11 Go dans un tableau).
 
 ## Sorties
