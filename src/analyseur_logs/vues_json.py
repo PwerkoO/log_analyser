@@ -74,3 +74,48 @@ def vue_entree(resultat: Any, index: int, t: Trouvaille, lignes: Sequence[str], 
         "tronquee": tronquee,
         "max_lignes": max_lignes,
     }
+
+
+def vue_scene(scene: Any) -> Dict[str, Any]:
+    """Scène des trajectoires (`trajectoires.Scene`) en colonnes, pour la vue 3D.
+
+    Les dates sont en millisecondes depuis `debut_ms` (date du log, sans fuseau) ; chaque entité donne ses points
+    en tableaux parallèles (t, x, y, z, fichier, ligne, segment), plus compacts qu'une liste d'objets."""
+    debut = scene.debut if scene.debut is not None else 0
+
+    def ms(t: int) -> int:
+        return (t - debut) // 1000
+
+    entites = []  # type: List[Dict[str, Any]]
+    for e in scene.entites:
+        points = e.reduction.points()
+        entites.append({
+            "nom": e.nom, "positions": e.positions, "gardes": len(points), "segments": e.segments,
+            "portee": round(e.portee, 3), "debut": ms(e.debut), "fin": ms(e.fin),
+            "t": [ms(p[0]) for p in points], "x": [round(p[1], 4) for p in points],
+            "y": [round(p[2], 4) for p in points], "z": [round(p[3], 4) for p in points],
+            "fichier": [p[4] for p in points], "ligne": [p[5] for p in points], "segment": [p[6] for p in points],
+        })
+    cones = scene.cones
+    return {
+        "unite": scene.unite,
+        "debut_ms": debut // 1000,
+        "duree_ms": ms(scene.fin) if scene.fin is not None else 0,
+        "fichiers": list(scene.fichiers),
+        "noms_fichiers": noms_fichiers_courts(scene.fichiers),
+        "entites": entites,
+        "cones": {
+            "portee": scene.portee_cones, "affichage_s": scene.affichage_cones,
+            "t": [ms(c.t) for c in cones], "type": [c.type for c in cones],
+            "az1": [c.az1 for c in cones], "az2": [c.az2 for c in cones],
+            "el1": [c.el1 for c in cones], "el2": [c.el2 for c in cones],
+            "fichier": [c.fichier for c in cones], "ligne": [c.ligne for c in cones],
+        },
+        "types_cones": [{"cle": cle, "libelle": libelle, "couleur": couleur} for cle, libelle, couleur in scene.types_cones],
+        "compteurs": {
+            "positions_incompletes": scene.positions_incompletes, "entites_ignorees": scene.entites_ignorees,
+            "positions_ignorees": scene.positions_ignorees, "cones_incomplets": scene.cones_incomplets,
+            "cones_ignores": scene.cones_ignores,
+        },
+        "complet": scene.complet,
+    }

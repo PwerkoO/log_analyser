@@ -9,6 +9,7 @@ import contextlib
 import csv
 import errno
 import itertools
+import json
 import logging
 import os
 import re
@@ -32,6 +33,8 @@ from analyseur_logs import interaction
 from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossiers
 from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
+from analyseur_logs.demandes import bornes_periode as bornes_periode_cli
+from analyseur_logs.vues_json import vue_scene
 from analyseur_logs.demandes import (NOMS_CLI, demande_recherche, erreur_option as _erreur_option, lire_date,
                                      traduire_chemins)
 from analyseur_logs.relecture import Relecteur
@@ -45,7 +48,8 @@ from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_milli
                                    ligne_detection, lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
                                    lignes_diagnostic, lignes_entree_complete, texte_progression, lignes_rapport, lignes_stats, noms_fichiers_courts,
                                    _nettoyer, colonnes_csv_execution, ligne_csv_execution, ligne_entete_section,
-                                   ligne_pied_section, lignes_bilan_run)
+                                   ligne_pied_section, lignes_bilan_run, lignes_trajectoires, lignes_bilan_trajectoires,
+                                   ecrire_csv_trajectoires)
 from analyseur_logs.journal import configurer_journal, fermer_journal, journal as _journal, secondes
 from analyseur_logs.provenance import construire_provenance, date_generation, ligne_commande
 from analyseur_logs.rendu_html import page_html, page_html_preanalyse
@@ -71,6 +75,7 @@ SOURCE_STATS = "stats"
 SOURCE_REPORT = "report"
 SOURCE_PREANALYSE = "pre-analyse"
 SOURCE_RUN = "run"
+SOURCE_TRAJECTOIRES = "trajectoires"
 _TAILLE = re.compile(r"([0-9]+)([KMG]?)", re.IGNORECASE)
 _MULTIPLES = {"": 1, "K": 2 ** 10, "M": 2 ** 20, "G": 2 ** 30}
 
@@ -334,6 +339,14 @@ def construire_parseur() -> argparse.ArgumentParser:
     _options_stats(report)
     report.set_defaults(fonction=commande_report)
 
+    trajectoires = _sous_commande(sous, "trajectoires", [_parent()])
+    g = trajectoires.add_argument_group("résultat")
+    g.add_argument("--format", choices=("texte", "csv", "json"), default="texte",
+                   help="texte (défaut), csv (une ligne par entité) ou json (la scène complète : points gardés et cônes)")
+    g.add_argument("-o", "--output", metavar="FICHIER",
+                   help="écrit le résultat dans ce fichier au lieu de la sortie standard (remplacé d'un bloc)")
+    trajectoires.set_defaults(fonction=commande_trajectoires)
+
     interface = _sous_commande(sous, "interface", [])
     g = interface.add_argument_group("interface")
     g.add_argument("--port", type=_port, default=0, metavar="N",
@@ -420,6 +433,41 @@ def commande_interface(args: argparse.Namespace) -> int:
         navigateur.fermer_chrome(chrome_lance)
         if session is not None:
             shutil.rmtree(session, ignore_errors=True)
+
+
+def commande_trajectoires(args: argparse.Namespace) -> int:
+    return executer_analyse(lambda: _trajectoires(args))
+
+
+def _trajectoires(args: argparse.Namespace) -> int:
+    from analyseur_logs import trajectoires
+    texte = lire_texte_profil(args.profil)
+    profil = charger_profil_texte(texte, args.profil)
+    trajectoires.parametres(profil)   # profil sans section : erreur avant toute lecture
+    depuis, jusqua = bornes_periode_cli(args.depuis, args.jusqua, NOMS_CLI, SOURCE_TRAJECTOIRES)
+    for chemin in _fichiers(args):
+        if args.output is not None and _meme_fichier(chemin, args.output):
+            raise _erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin,
+                                 SOURCE_TRAJECTOIRES)
+    reglages = Reglages(args.processes, args.memory, args.tmp_dir)
+    _sortie_tolerante()
+    scene, bilan = trajectoires.analyser(_fichiers(args), texte, args.profil, reglages, depuis, jusqua,
+                                         progression=_progression(args.quiet), avertir=_avertir)
+    _effacer_progression(args.quiet)
+    avec_ms = date_a_millisecondes(profil)
+    with _flux_sortie(args.output) as sortie:
+        if args.format == "json":
+            json.dump(vue_scene(scene), sortie, ensure_ascii=False)
+            sortie.write("\n")
+        elif args.format == "csv":
+            ecrire_csv_trajectoires(scene, sortie, avec_ms)
+        else:
+            for ligne in lignes_trajectoires(scene, avec_ms):
+                print(_nettoyer(ligne), file=sortie)
+    if not args.quiet:
+        for ligne in lignes_bilan_trajectoires(scene, bilan):
+            print(ligne, file=sys.stderr)
+    return CODE_OK
 
 
 def commande_profils(args: argparse.Namespace) -> int:

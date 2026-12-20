@@ -56,6 +56,7 @@ AIDE_COMMANDES = {
     "anomalies": "repère les rafales d'erreurs et les requêtes sans réponse (règles du profil)",
     "pre-analyse": "applique les contrôles « interdit » / « attendu » du profil et donne un verdict OK ou KO par contrôle",
     "report": "rapport complet (bilan, statistiques, anomalies) en texte, CSV ou page HTML",
+    "trajectoires": "positions des entités (x, y, z) et cônes : résumé par entité, ou la scène en JSON (section trajectories)",
     "interface": "ouvre l'interface graphique dans Chrome (serveur local, sur cette machine seulement)",
 }
 
@@ -71,6 +72,27 @@ Les dossiers cherchés sont ceux de la variable d'environnement ANALYSEUR_LOGS_P
   export ANALYSEUR_LOGS_PROFILS=/chemin/vers/profils
 À nom égal, le premier dossier de la variable l'emporte. Un chemin (profiles/exemple.json, ./mon.json)
 marche toujours, avec ou sans cette variable."""
+
+# ---------------------------------------------------------------- trajectoires
+
+DESCRIPTION_TRAJECTOIRES = """\
+Lit les positions des entités (x, y, z) et les cônes joués, décrits par la section « trajectories » du profil,
+sur l'ensemble des fichiers triés par date. Affiche un résumé par entité (période, nombre de positions,
+morceaux de trajectoire, portée) et les cônes par type. La vue 3D de l'interface (« interface ») montre les
+mêmes données ; --format json donne la scène complète, déjà réduite pour l'affichage."""
+
+EPILOGUE_TRAJECTOIRES = """\
+Exemples
+  analyseur-logs trajectoires profil.json radar-*.log
+  analyseur-logs trajectoires profil.json radar-*.log --from "2026-10-28 08:00" --to "2026-10-28 09:00"
+  analyseur-logs trajectoires profil.json radar-*.log --format csv -o entites.csv
+  analyseur-logs trajectoires profil.json radar-*.log --format json -o scene.json
+
+À savoir
+  - Une position dont l'identifiant ou une coordonnée est absent ou invalide est ignorée et comptée dans le bilan.
+  - Chaque entité garde au plus max_points points réels pour l'affichage (premier, dernier et extrêmes de chaque
+    tranche de temps) : « gardée(s) » dans le résumé. Les comptes de positions restent exacts.
+  - Grammaire de la section : docs/grammaire.md §13."""
 
 # ------------------------------------------------------------------ interface
 
@@ -393,5 +415,6 @@ DESCRIPTIONS = {
     "anomalies": (DESCRIPTION_ANOMALIES, EPILOGUE_ANOMALIES),
     "pre-analyse": (DESCRIPTION_PREANALYSE, EPILOGUE_PREANALYSE),
     "report": (DESCRIPTION_REPORT, EPILOGUE_REPORT),
+    "trajectoires": (DESCRIPTION_TRAJECTOIRES, EPILOGUE_TRAJECTOIRES),
     "interface": (DESCRIPTION_INTERFACE, EPILOGUE_INTERFACE),
 }  # type: Dict[str, Any]

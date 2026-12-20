@@ -893,3 +893,55 @@ def ecrire_csv_preanalyse(syn: SynthesePreanalyse, sortie: TextIO) -> int:
     lignes.extend([["resume", "", "ok", ok, ""], ["resume", "", "ko", ko, ""], ["resume", "", "incertain", incertain, ""]])
     ecrivain.writerows(lignes)
     return len(lignes)
+
+
+# ------------------------------------------------------------------ trajectoires
+
+def _distance(valeur: float, unite: str) -> str:
+    return "%s %s" % (("%.3f" % valeur).rstrip("0").rstrip(".") or "0", unite)
+
+
+def lignes_trajectoires(scene: Any, avec_ms: bool = False) -> List[str]:
+    """Résumé de `trajectoires` : une ligne par entité, puis les cônes par type et ce qui a été écarté."""
+    if not scene.entites:
+        lignes = ["aucune position lue"]
+    else:
+        largeur = max(len(_nettoyer(e.nom)) for e in scene.entites)
+        lignes = ["%s  %s → %s  %d position(s), %d gardée(s) pour l'affichage, %d morceau(x), portée %s"
+                  % (_nettoyer(e.nom).ljust(largeur), formater_date(horodatage_de(e.debut), avec_ms),
+                     formater_date(horodatage_de(e.fin), avec_ms), e.positions, len(e.reduction.points()), e.segments,
+                     _distance(e.portee, scene.unite)) for e in scene.entites]
+    if scene.portee_cones is not None:
+        par_type = {}  # type: Dict[Optional[str], int]
+        for c in scene.cones:
+            par_type[c.type] = par_type.get(c.type, 0) + 1
+        libelles = {cle: libelle for cle, libelle, _ in scene.types_cones}
+        detail = ", ".join("%s : %d" % (_nettoyer(libelles.get(cle, cle) or "sans type"), n) for cle, n in par_type.items())
+        lignes.append("%d cône(s) (portée %s)%s" % (len(scene.cones), _distance(scene.portee_cones, scene.unite),
+                                                     " — " + detail if detail else ""))
+    return lignes
+
+
+def lignes_bilan_trajectoires(scene: Any, bilan: Bilan) -> List[str]:
+    lignes = ["%d entité(s), %d cône(s) dans %d fichier(s) — %d entrée(s) lue(s)"
+              % (len(scene.entites), len(scene.cones), len(bilan.fichiers), bilan.total.entrees)]
+    for n, texte in ((scene.positions_incompletes, "position(s) incomplète(s) ignorée(s) (identifiant ou coordonnée "
+                                                    "absent ou invalide)"),
+                     (scene.entites_ignorees, "entité(s) au-delà de max_entities ignorée(s) (%d position(s))"
+                      % scene.positions_ignorees),
+                     (scene.cones_incomplets, "cône(s) incomplet(s) ignoré(s) (angle ou type absent ou invalide)"),
+                     (scene.cones_ignores, "cône(s) au-delà de max_cones ignoré(s)")):
+        if n:
+            lignes.append("%d %s" % (n, texte))
+    return lignes + lignes_diagnostic(bilan)
+
+
+def ecrire_csv_trajectoires(scene: Any, sortie: TextIO, avec_ms: bool = False) -> int:
+    """Résumé par entité en CSV (`entite,debut,fin,positions,gardees,morceaux,portee`) ; rend le nombre de lignes."""
+    ecrivain = csv.writer(sortie, lineterminator="\n")
+    ecrivain.writerow(["entite", "debut", "fin", "positions", "gardees", "morceaux", "portee_" + scene.unite])
+    for e in scene.entites:
+        ecrivain.writerow([_texte_csv(e.nom), formater_date(horodatage_de(e.debut), avec_ms),
+                           formater_date(horodatage_de(e.fin), avec_ms), e.positions, len(e.reduction.points()),
+                           e.segments, "%.3f" % e.portee])
+    return len(scene.entites)
