@@ -432,6 +432,15 @@ document.addEventListener("DOMContentLoaded", function () {
   $("ajouter-dossier").addEventListener("click", function () { ajouterFichiers([$("dossier-chemin").value]); });
   $("lancer").addEventListener("click", function () { lancer(false); });
   $("compter").addEventListener("click", function () { lancer(true); });
+  // Une erreur sous un champ disparaît dès qu'on modifie ce champ (sinon elle reste jusqu'au prochain lancement).
+  Object.keys(CHAMP_VERS_SAISIE).forEach(function (champ) {
+    var saisie = $(CHAMP_VERS_SAISIE[champ]), aide = document.querySelector('[data-champ="' + champ + '"]');
+    if (!saisie || !aide || aide.id === "etat-profil") { return; }
+    saisie.addEventListener("input", function () {
+      saisie.classList.remove("champ-en-erreur");
+      aide.textContent = "";
+    });
+  });
   $("traj-lancer").addEventListener("click", lancerTrajectoires);
   $("traj-annuler").addEventListener("click", function () {
     $("traj-annuler").disabled = true;
