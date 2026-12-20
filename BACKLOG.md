@@ -89,7 +89,7 @@ Décidé le 2026-12-20 : `tkinter` est abandonné (trop pauvre visuellement) au 
 - [ ] 🟡 Pages : Recherche faite (2026-12-20 : formulaire commun profil, fichiers avec explorateur et période ; tableau de 200 lignes par page, saut à une date, entrée complète, export CSV, Compter, Annuler ; formulaire retenu par le navigateur) ; **non essayée dans un vrai Chrome** (aucun Chrome ni moteur JS sous WSL : contrôles statiques seulement). Reste : Trajectoires (reprise du prototype), puis Run, Anomalies, Stats, Pré-analyse, Rapport ; historique des travaux ; arrêt automatique sans page ouverte ; messages d'erreur sans options CLI (`--processes`, `--tmp-dir`) dans la page.
 
 ## Trajectoires (2026-12-20)
-Une dizaine d'entités, une position toutes les 250 ms, étendue de centaines de km. Prototype visuel validé, hors dépôt (`/mnt/e/Users/matio/prototype-3d/trajectoires-3d.html`). Plan de l'architecte : une trajectoire est une recherche (`DemandeRecherche` → `Analyse(recherche=...)`) réduite par entité, sans toucher à `ordre`, `parallele`, `suites` ni `moteur`.
+Une dizaine d'entités, une position toutes les 250 ms, étendue de centaines de km. Prototype visuel validé, hors dépôt (`/mnt/e/Users/matio/prototype-3d/trajectoires-3d.html`) ; démo avec cônes, navigation « comme une carte » et journal des événements validée par l'utilisateur (`scenario-cones.html`, même dossier). Plan de l'architecte : une trajectoire est une recherche (`DemandeRecherche` → `Analyse(recherche=...)`) réduite par entité, sans toucher à `ordre`, `parallele`, `suites` ni `moteur`.
 - [ ] 🔴 Forme réelle des lignes de position (attendue de l'utilisateur) : champs, entités par ligne, repère, sens de Z, nombres, disparitions.
 - [ ] 🟡 Grammaire `trajectories` (`rules` ou `match`, `entity`, `x`, `y`, `z`, `unit`, `break_after`, `max_entities`, `max_points`, plafond au chargement), `docs/grammaire.md` §13 et chemins d'erreur §8.
 - [ ] 🟡 Fixtures fictives (deux fichiers qui se chevauchent, désordre, coordonnées invalides, z absent, trou) et profil d'exemple.
@@ -97,6 +97,7 @@ Une dizaine d'entités, une position toutes les 250 ms, étendue de centaines de
 - [ ] 🟡 `points` : tous les points sur disque par entité (`struct`, index clairsemé), détail d'une période à la demande, encodage binaire pour le navigateur.
 - [ ] 🟡 `Collecteur` et commande CLI `trajectoires` (résumé par entité, `--format csv`, `--from`/`--to`, `--only`, `--max-points`).
 - [ ] 🟡 Cônes depuis l'origine dans la vue 3D : angles lus dans les lignes de log (champs du profil), portée 300 km, affichés 1 s (temps du log) pendant la lecture, azimut depuis le nord, degrés. Secteur borné (azimut début/fin, élévation début/fin), azimut horaire, Y = nord, élévation 0 à l'horizontale. Reste : forme exacte de la ligne (voir `docs/idee.md`).
+- [ ] 🟡 Journal des événements (demandé le 2026-12-20) : liste des cônes joués (heure, azimut, élévation), clic = aller à l'instant (lecture en pause), « cône précédent / suivant », ligne courante en surbrillance pendant la lecture. Maquette validée dans la démo hors dépôt (`/mnt/e/Users/matio/prototype-3d/scenario-cones.html`).
 - [ ] 🟢 Coloration par un champ (`color_by`) ; export HTML autonome en 3D.
 
 ## Sorties
