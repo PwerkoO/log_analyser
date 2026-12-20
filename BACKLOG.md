@@ -96,6 +96,7 @@ Une dizaine d'entités, une position toutes les 250 ms, étendue de centaines de
 - [ ] 🟡 `Reduction` : cases de temps adaptatives (premier, dernier, min et max de x, y, z par case ; largeur doublée au-delà de `max_points`), points réels seulement.
 - [ ] 🟡 `points` : tous les points sur disque par entité (`struct`, index clairsemé), détail d'une période à la demande, encodage binaire pour le navigateur.
 - [ ] 🟡 `Collecteur` et commande CLI `trajectoires` (résumé par entité, `--format csv`, `--from`/`--to`, `--only`, `--max-points`).
+- [ ] 🟡 Cônes depuis l'origine (azimut début/fin, élévation début/fin) dans la vue 3D : questions ouvertes dans `docs/idee.md` (source des angles, portée, durée de vie, unités et conventions).
 - [ ] 🟢 Coloration par un champ (`color_by`) ; export HTML autonome en 3D.
 
 ## Sorties

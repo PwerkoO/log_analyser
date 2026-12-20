@@ -70,6 +70,7 @@ Lire à la main des logs de plusieurs Go est impossible. Un outil sans installat
 - Fichiers compressés (`.gz`) ou rotation de logs à gérer ?
 - Fuseaux horaires dans les dates ?
 - Suivi en direct (`tail -f`) : hors périmètre pour l'instant.
+- Cônes (signalé par l'utilisateur le 2026-12-20) : la vue 3D doit aussi montrer des cônes partant du centre du repère (0, 0, 0), délimités par un azimut de début et de fin et une élévation de début et de fin. À préciser : d'où viennent ces valeurs (lignes de log, donc champs extraits par le profil, ou réglage fixe), portée du cône (distance max), variation dans le temps (un cône par entrée, actif jusqu'au suivant ?), unité et origine des angles (degrés ou radians, azimut 0 = nord ou axe X, sens horaire ou trigonométrique), plusieurs cônes à la fois.
 - Trajectoires : forme réelle des lignes de position (champs, une ou plusieurs entités par ligne), repère (cartésien m / km ou latitude-longitude), sens de Z, écriture des nombres (exposant, virgule), disparitions et retours d'une entité. Réponse de l'utilisateur attendue.
 - Interface (tranché le 2026-12-20) : commande `interface` ; Trajectoires livrée juste après le squelette du serveur ; en 3D, déplacement « comme une carte » (glisser = déplacer, clic droit = tourner, molette = zoom, jamais sous le sol). Reste ouvert : export HTML autonome en 3D (plus tard, recommandé).
 
