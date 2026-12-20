@@ -580,8 +580,8 @@ laissé à moitié écrit, et un log d'entrée n'est jamais écrasé.
 - Les fichiers compressés (`.gz`, `.bz2`) et le suivi en direct (`tail -f`) ne sont pas encore pris en charge.
 - Un seul très gros fichier est lu par un seul processus.
 - Il n'y a pas encore de contrôle « au plus N par heure » dans la pré-analyse.
-- L'interface graphique est en cours de développement sur une branche à part ; la ligne de commande est
-  complète.
+- L'interface graphique (application web locale, ouverte dans Chrome sur la VM) est en préparation ; la ligne de
+  commande est complète.
 
 ---
 

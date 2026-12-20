@@ -76,13 +76,27 @@ Effort : S < ½ j · M 1 à 2 j · L ≥ 3 j. Le cœur (validation, parsing, tri
 - [x] 🟢 M15 (S) — fait (`glob` dans `elargir_dossiers`) : L'aide promet des jokers mais le shell les développe (`cli.py:168`) : `glob.glob` si l'argument contient `*?[` et n'existe pas.
 - [ ] 🟢 M17 (L) — Un gros fichier unique reste séquentiel : documenter, découper plus tard par plages d'octets.
 - [ ] 🟢 M18 (S) — HTML : jusqu'à 100 000 `<rect>` pour la série (`rendu_html.py:107`) : plafonner et agréger.
-- [ ] 🟢 M20 (L) — Module `gui` cité mais absent ; dépend de I1 (voir « Interface graphique »).
+- [ ] 🟢 M20 (L) — Interface graphique absente de `main` ; devient l'interface web locale (voir « Interface graphique »).
 
-## Interface graphique (objectif final, après le cœur et la CLI)
-- [x] 🟡 Technologie décidée : `tkinter` (stdlib, import différé, message clair s'il manque). Cible : VM Linux via MobaXterm (affichage X11).
-- [ ] 🟡 Vérifier sur une VM cible : `python3 -c "import tkinter; tkinter._test()"` (paquet `python3-tk` autorisé ? `DISPLAY` fourni par MobaXterm ?).
-- [ ] 🟡 Prévoir dès le cœur : une analyse annulable avec progression (octets lus, entrées), pour que CLI et interface partagent le même code. Cœur en place : `Progression` (octets lus, octets totaux, entrées, fichiers), `Analyse.notifier`, l'annulation, `Analyse.octets_total()` (calculée une fois) ; la CLI affiche pourcentage, débit et reste estimé. Reste à vérifier avec la GUI (analyse dans un thread, annulation).
-- [ ] 🟡 `gui` : choix du profil et des fichiers, recherche par regex à affichage condensé, anomalies, séquences, export CSV / HTML ; analyse dans un thread, résultats paginés (jamais 11 Go dans un tableau).
+## Interface graphique : application web locale (objectif final)
+Décidé le 2026-12-20 : `tkinter` est abandonné (trop pauvre visuellement) au profit d'une application web servie sur `127.0.0.1` par le moteur et ouverte dans Chrome sur la VM (affichage MobaXterm vérifié par l'utilisateur ; il ne peut rien exécuter sur Windows). Conception de l'architecte faite (2026-12-20) ; questions encore ouvertes dans `docs/idee.md`.
+- [x] 🟡 Technologie décidée : serveur stdlib (`http.server`, `ThreadingHTTPServer`) sur `127.0.0.1` seulement, clé aléatoire (jeton d'ouverture à usage unique échangé contre un cookie), contrôle de `Host` et `Origin`, CSP stricte ; HTML, CSS et JS écrits à la main.
+- [ ] 🔴 Mesurer le prototype 3D sur la VM (Chrome via MobaXterm) : images/s, ligne « rendu GPU » (Chrome récent : WebGL logiciel seulement avec `--enable-unsafe-swiftshader`). Fixe `max_points` et la version allégée ; à faire avant la page Trajectoires.
+- [ ] 🟡 Branche `gui` (9 commits, tkinter, poussée) : en extraire ce qui ne dépend pas de tkinter (`taches` : demandes sans argparse ; pagination des résultats sur disque ; contrôleur de travail en arrière-plan ; annulation de `signaux` et `relecture`) avant d'écrire `demandes` et `travaux`, puis abandonner la branche.
+- [ ] 🟡 Prévoir dès le cœur : une analyse annulable avec progression (octets lus, entrées), pour que CLI et interface partagent le même code. Cœur en place : `Progression` (octets lus, octets totaux, entrées, fichiers), `Analyse.notifier`, l'annulation, `Analyse.octets_total()` (calculée une fois) ; la CLI affiche pourcentage, débit et reste estimé. Reste à vérifier avec l'interface (analyse dans un thread, annulation).
+- [ ] 🟡 Squelette : `securite_web` (pur), `serveur` (seul module réseau, `server_bind` sans DNS, statiques en liste blanche), commande `interface`, `navigateur` (Chrome par `subprocess`, dossier de profil dédié), `statique/` dans le `.pyz` (`construire_pyz.py` ne prend aujourd'hui que les `*.py`), test AST des imports réseau.
+- [ ] 🟡 `travaux` (un travail à la fois, progression, annulation, résultats en JSON Lines paginés), `vues_json`, `demandes` (JSON de l'interface vers les demandes, extrait de `cli.construire_demande`, règle aussi M2), API : état, profils, vérification, dossiers et fichiers.
+- [ ] 🟡 Pages : Trajectoires (reprise du prototype), Recherche (pages, entrée complète, export CSV), puis Run, Anomalies, Stats, Pré-analyse, Rapport ; historique des travaux ; « Quitter » et arrêt automatique sans page ouverte.
+
+## Trajectoires (2026-12-20)
+Une dizaine d'entités, une position toutes les 250 ms, étendue de centaines de km. Prototype visuel validé, hors dépôt (`/mnt/e/Users/matio/prototype-3d/trajectoires-3d.html`). Plan de l'architecte : une trajectoire est une recherche (`DemandeRecherche` → `Analyse(recherche=...)`) réduite par entité, sans toucher à `ordre`, `parallele`, `suites` ni `moteur`.
+- [ ] 🔴 Forme réelle des lignes de position (attendue de l'utilisateur) : champs, entités par ligne, repère, sens de Z, nombres, disparitions.
+- [ ] 🟡 Grammaire `trajectories` (`rules` ou `match`, `entity`, `x`, `y`, `z`, `unit`, `break_after`, `max_entities`, `max_points`, plafond au chargement), `docs/grammaire.md` §13 et chemins d'erreur §8.
+- [ ] 🟡 Fixtures fictives (deux fichiers qui se chevauchent, désordre, coordonnées invalides, z absent, trou) et profil d'exemple.
+- [ ] 🟡 `Reduction` : cases de temps adaptatives (premier, dernier, min et max de x, y, z par case ; largeur doublée au-delà de `max_points`), points réels seulement.
+- [ ] 🟡 `points` : tous les points sur disque par entité (`struct`, index clairsemé), détail d'une période à la demande, encodage binaire pour le navigateur.
+- [ ] 🟡 `Collecteur` et commande CLI `trajectoires` (résumé par entité, `--format csv`, `--from`/`--to`, `--only`, `--max-points`).
+- [ ] 🟢 Coloration par un champ (`color_by`) ; export HTML autonome en 3D.
 
 ## Sorties
 - [x] 🟡 Rapport texte (terminal), CSV, HTML autonome (`report`) : une seule lecture, `-o` atomique, page sans script ni ressource externe, CSP stricte, échappement central. Reste pour plus tard : version imprimable, graphiques supplémentaires.
