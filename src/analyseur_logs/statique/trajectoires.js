@@ -12,6 +12,11 @@
   const FOND = [0x0b / 255, 0x0f / 255, 0x14 / 255];
   const HAUTEUR_LIGNE = 40;                       // px d'une ligne de la liste des cônes (liste virtuelle)
   const COULEURS_TYPES = ["#ffb547", "#4fd1c5", "#f472b6", "#a78bfa", "#facc15", "#60a5fa", "#fb7185", "#34d399"];
+  // Réponses des cônes (section cones.results du profil) : couleurs des valeurs sans couleur au profil.
+  const COULEURS_RESULTATS = ["#3fb950", "#9bd44a", "#e3d04a", "#f0a03c", "#b48cff", "#e06c9f", "#f85149", "#60a5fa"];
+  const CLE_SANS = "\u0000rien", CLE_SANS_ID = "\u0000sans-id";   // jamais une valeur lue
+  const ATTENTE = { cle: "\u0000attente", nom: "En attente…", css: "#d8dfe9", couleur: [0.85, 0.87, 0.91], symbole: "…" };
+  function symboleResultat(cle) { const n = Number(cle); return Number.isInteger(n) && n >= 1 && n <= 20 ? String.fromCharCode(0x2460 + n - 1) : "●"; }
   const CLE_PANNEAU = "analyseur-logs.vue3d.panneau";
   const ECHELLE_TEMPS = 10000;                    // pas du curseur de temps (attribut max de #v3-temps)
   const PLAFOND_2D_MOUVEMENT = 1500;               // idem pendant la lecture ou un déplacement
@@ -85,8 +90,10 @@
       const ty = c.type[k] === null ? type("", "Cônes", null) : parCle[c.type[k]] || type(c.type[k], c.type[k], null);
       ty.nombre++;
       cones.push({ t: c.t[k] / 1000, type: ty.cle, az1: c.az1[k], az2: c.az2[k], el1: c.el1[k], el2: c.el2[k],
-                   fichier: c.fichier[k], ligne: c.ligne[k] });
+                   fichier: c.fichier[k], ligne: c.ligne[k], id: c.id ? c.id[k] : null, res: c.resultat ? c.resultat[k] : null,
+                   delai: c.delai_ms ? c.delai_ms[k] : null, tardive: c.tardive ? c.tardive[k] : false });
     }
+    const resultats = preparerResultats(scene.resultats, cones);
     for (let k = 0; k < cones.length;) {   // cônes joués au même instant : rang et nombre, pour le signaler
       let m = k;
       while (m + 1 < cones.length && cones[m + 1].t === cones[k].t) m++;
@@ -99,9 +106,31 @@
       T: T, seg: seg, segments: segments, couleurs: couleurs, css: css, portee: portee,
       lignes: scene.entites.map((e) => e.ligne), fichiersPts: scene.entites.map((e) => e.fichier),
       fichiers: scene.noms_fichiers, debutMs: scene.debut_ms, duree: Math.max(scene.duree_ms / 1000, 0.001),
-      cones: cones, types: types, parCle: parCle, porteeCone: porteeCone, affichageCone: c.affichage_s || 1,
+      cones: cones, types: types, parCle: parCle, porteeCone: porteeCone, affichageCone: c.affichage_s || 1, resultats: resultats,
       cadre: Math.max(porteeMax, porteeCone || 0, 1), axe: pasRond(Math.max(porteeMax, porteeCone || 0, 1) * 1.1),
     };
+  }
+
+  // Valeurs de réponse (libellé, couleur, symbole) et clé de réponse de chaque cône : valeur, « rien trouvé » ou « sans id ».
+  function preparerResultats(r, cones) {
+    if (!r) return null;
+    const prises = r.valeurs.filter((v) => v.couleur).map((v) => v.couleur.toLowerCase());
+    const libres = COULEURS_RESULTATS.filter((hex) => prises.indexOf(hex) < 0), parCle = Object.create(null);
+    const valeur = (cle, nom, hex, symbole) => {
+      const v = { cle: cle, nom: nom, css: hex, couleur: hexVersRgb(hex), symbole: symbole, nombre: 0, tardives: 0 };
+      parCle[cle] = v;
+      return v;
+    };
+    const valeurs = r.valeurs.map((v) => valeur(v.cle, v.libelle, v.couleur || libres.shift() || "#d8dfe9", symboleResultat(v.cle)));
+    const sans = valeur(CLE_SANS, r.sans_reponse.libelle, r.sans_reponse.couleur || "#6e7b8f", "—");
+    const sansId = valeur(CLE_SANS_ID, "Sans id", "#8592a6", "·");
+    for (const c of cones) {
+      c.cleRes = c.id === null ? CLE_SANS_ID : c.res !== null ? c.res : CLE_SANS;
+      if (!parCle[c.cleRes]) valeurs.push(valeur(c.cleRes, c.cleRes, libres.shift() || "#d8dfe9", symboleResultat(c.cleRes)));
+      parCle[c.cleRes].nombre++;
+    }
+    return { fenetre: r.fenetre_ms, parCle: parCle, sans: sans, ordre: valeurs.concat([sans, sansId]).filter((v) => v.nombre),
+             tardives: cones.filter((c) => c.tardive).length, orphelines: r.orphelines, incompletes: r.incompletes };
   }
 
   // ---------- État ----------
@@ -109,6 +138,7 @@
   let t = 0, enLecture = false, selection = null, mode2D = false, visibles = [];
   let matrice = null, vue = null, oeil = [0, 0, 1], largeur = 1, hauteur = 1, dpr = 1;
   let typesAffiches = new Set(), cacheCones = new Map();
+  let resAffiches = new Set(), tardivesSeules = false;   // filtres des réponses, combinés à ceux des types
   let choisi = -1;   // cône choisi (liste, Précédent, Suivant) : seul affiché avec ceux du même instant, jusqu'à la lecture
   const images = [];
   const durees = { dessin: 0, textes: 0, page: 0, intervalle: 0 };   // ms par image, moyenne glissante (diagnostic de fluidité)
@@ -132,7 +162,22 @@
     const b = point(i, r.fin + 1), f = r.frac;
     return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
   }
-  const coneAffiche = (c) => typesAffiches.has(c.type);
+  const coneAffiche = (c) => typesAffiches.has(c.type) && (!d.resultats || (resAffiches.has(c.cleRes) && (!tardivesSeules || c.tardive)));
+  // Réponse d'un cône à l'instant t : en attente pendant la fenêtre, puis sa valeur, sinon « rien trouvé » (une réponse
+  // tardive remplace « rien trouvé » à son arrivée). Cône choisi (liste, Précédent, Suivant) : sa réponse finale.
+  function etatCone(c) {
+    const R = d.resultats;
+    if (!R || c.id === null) return null;
+    if (choisi >= 0) return R.parCle[c.cleRes];
+    const age = (t - c.t) * 1000;
+    if (c.res !== null && age >= c.delai) return R.parCle[c.res];
+    return age < R.fenetre ? ATTENTE : R.sans;
+  }
+  function teinteCone(c) {
+    const e = $("v3-par-resultat").checked ? etatCone(c) : null;
+    return e ? e.couleur : d.parCle[c.type].couleur;
+  }
+  function texteDelai(c) { return nombreFr(c.delai, 0) + " ms" + (c.tardive ? " ⚠ tardive" : ""); }
   function dureeCone() { return $("v3-duree-cone").value === "log" ? d.affichageCone : d.affichageCone * parseFloat($("v3-vitesse").value); }
   function memeInstant(k) {   // le cône k et ceux joués au même instant que lui
     const c = d.cones[k], debut = k - c.rang + 1;
@@ -312,7 +357,7 @@
     gl.bindBuffer(gl.ARRAY_BUFFER, tampons.cone);
     for (const c of cones) {
       const geo = geometrie(c), a = opaciteCone(c);
-      gl.uniform3fv(uni.couleur, d.parCle[c.type].couleur);
+      gl.uniform3fv(uni.couleur, teinteCone(c));
       gl.bufferData(gl.ARRAY_BUFFER, geo.triangles, gl.DYNAMIC_DRAW);
       gl.vertexAttribPointer(attrP, 3, gl.FLOAT, false, 0, 0);
       gl.uniform1f(uni.alpha, 0.16 * a); gl.drawArrays(gl.TRIANGLES, 0, geo.triangles.length / 3);
@@ -390,7 +435,7 @@
       }
     }
     for (const c of cones) {
-      const geo = geometrie(c), a = opaciteCone(c), O = projeter(0, 0, 0), teinte = d.parCle[c.type].couleur;
+      const geo = geometrie(c), a = opaciteCone(c), O = projeter(0, 0, 0), teinte = teinteCone(c);
       ctx.fillStyle = rgbCss(teinte, 0.12 * a); ctx.strokeStyle = rgbCss(teinte, 0.85 * a);
       for (const bord of geo.bords) {
         const pts = bord.map((q) => projeter(q[0], q[1], q[2]));
@@ -443,7 +488,22 @@
     for (const c of cones) {
       const a1 = c.az1, a2 = c.az2 < c.az1 ? c.az2 + 360 : c.az2, m = direction((a1 + a2) / 2, Math.max(c.el1, c.el2), d.porteeCone * 1.05);
       const p = projeter(m[0], m[1], m[2]), ty = d.parCle[c.type];
-      if (dansEcran(p, 10)) ecrire(ty.nom.toLowerCase() + (c.simultanes > 1 ? " (" + c.rang + "/" + c.simultanes + ")" : "") + " · az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "°", p, rgbCss(ty.couleur, opaciteCone(c)), "center");
+      if (!dansEcran(p, 10)) continue;
+      const a = opaciteCone(c), e = etatCone(c);
+      ctxTexte.font = "600 11px monospace";
+      ecrire(ty.nom.toLowerCase() + (c.id !== null ? " #" + c.id : "") + (c.simultanes > 1 ? " (" + c.rang + "/" + c.simultanes + ")" : "") +
+             " · az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "°", p, rgbCss(teinteCone(c), a), "center");
+      if (!e) continue;
+      // Deuxième ligne : pastille et réponse, dans la couleur de la réponse (pointillé : en attente).
+      const txt = e.symbole + " " + e.nom + (c.res !== null && e.cle === c.res ? " · " + texteDelai(c) : "");
+      ctxTexte.font = "600 12px system-ui, sans-serif";
+      const w = ctxTexte.measureText(txt).width, x0 = p[0] - w / 2, y = p[1] + 16;
+      ctxTexte.fillStyle = "rgba(11,15,20," + (0.75 * a) + ")";
+      ctxTexte.fillRect(x0 - 20, y - 9, w + 28, 18);
+      ctxTexte.beginPath(); ctxTexte.arc(x0 - 10, y, 5, 0, Math.PI * 2);
+      if (e === ATTENTE) { ctxTexte.strokeStyle = rgbCss(e.couleur, a); ctxTexte.setLineDash([2, 2]); ctxTexte.stroke(); ctxTexte.setLineDash([]); }
+      else { ctxTexte.fillStyle = rgbCss(e.couleur, a); ctxTexte.fill(); }
+      ecrire(txt, [x0, y], rgbCss(e.couleur, a), "left");
     }
     ctxTexte.font = "12px system-ui, sans-serif";
     for (let i = 0; i < d.n; i++) {
@@ -481,10 +541,11 @@
     if (!d.porteeCone) return;
     zone.classList.toggle("actif", cones.length > 0);
     zone.classList.toggle("plusieurs", cones.length > 1 || cones.some((c) => c.simultanes > 1));
+    zone.classList.toggle("avec-reponses", !!d.resultats);
     zone.textContent = texteCones(cones);
   }
   function texteCones(cones) {   // hauteur fixe (CSS) : un titre, puis les 2 cônes les plus récents sur 2 lignes chacun
-    if (!cones.length) return typesAffiches.size ? "Aucun cône actif." : "Aucun type de cône affiché.";
+    if (!cones.length) return typesAffiches.size && (!d.resultats || resAffiches.size) ? "Aucun cône actif." : "Aucun cône affiché (voir les filtres).";
     const nom = choisi >= 0 ? "cône choisi" : "cône actif", ensemble = cones.every((c) => c.t === cones[0].t);
     const montres = cones.slice(-2);
     let titre = cones.length === 1 ? nom.charAt(0).toUpperCase() + nom.slice(1) : cones.length + " " + nom.replace(" ", "s ") + "s";
@@ -492,7 +553,11 @@
     if (cones.length > montres.length) titre += " · " + montres.length + " plus récents";
     const lignes = [titre];
     for (const c of montres) {
-      lignes.push("▸ " + d.parCle[c.type].nom.toLowerCase() + (c.simultanes > 1 ? "  " + c.rang + "/" + c.simultanes + " même instant" : ""),
+      const e = etatCone(c);
+      lignes.push("▸ " + d.parCle[c.type].nom.toLowerCase() + (c.id !== null ? " #" + c.id : "") +
+                  (c.simultanes > 1 ? "  " + c.rang + "/" + c.simultanes + " même instant" : ""));
+      if (d.resultats) lignes.push(e ? "  → " + e.symbole + " " + e.nom + (c.res !== null && e.cle === c.res ? " · " + texteDelai(c) : "") : "  (sans id : pas de réponse)");
+      lignes.push(
                   "  az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "° · él " + nombreFr(c.el1, 1) + "→" + nombreFr(c.el2, 1) + "°");
     }
     return lignes.join("\n");
@@ -530,14 +595,53 @@
     bouton("Tous", null, null, d.cones.length);
     for (const ty of d.types) if (ty.nombre) bouton(ty.nom, ty.cle, ty.css, ty.nombre);
   }
+  // Onglets des réponses : « Tous », une pastille par valeur présente, « rien trouvé », « sans id », « ⚠ tardives ».
+  function construireFiltresRes() {
+    const zone = $("v3-filtres-res"), R = d.resultats;
+    zone.textContent = "";
+    zone.hidden = !R;
+    if (!R) return;
+    const bouton = (nom, cle, css, classe, titre) => {
+      const b = document.createElement("button"), n = document.createElement("span");
+      b.type = "button"; b.dataset.res = cle;
+      if (classe) b.className = classe;
+      if (titre) b.title = titre;
+      if (css) { b.style.setProperty("--teinte", css); const p = document.createElement("span"); p.className = "v3-pastille"; b.append(p); }
+      n.className = "v3-compte-type";
+      b.append(document.createTextNode(nom), n);
+      zone.append(b);
+    };
+    bouton("Tous", "*", null, null, null);
+    for (const v of R.ordre) {
+      bouton((v.cle === CLE_SANS || v.cle === CLE_SANS_ID ? "" : v.symbole + " ") + v.nom, v.cle, v.css, null,
+             v.cle === CLE_SANS ? "aucune réponse dans les " + nombreFr(R.fenetre, 0) + " ms" : v.cle === CLE_SANS_ID ? "cône sans id : aucune réponse ne peut s'y rattacher" : null);
+    }
+    if (R.tardives) bouton("⚠ Tardives", "!tardives", null, "v3-tardives", "seulement les réponses arrivées après " + nombreFr(R.fenetre, 0) + " ms");
+  }
   function majFiltres() {
-    const cle = Array.from(typesAffiches).sort().join("\u0001");
+    const cle = Array.from(typesAffiches).sort().join("\u0001") + "\u0002" + Array.from(resAffiches).sort().join("\u0001") + "\u0002" + tardivesSeules;
     if (cle === cleFiltre) return false;
     cleFiltre = cle;
-    const presents = d.types.filter((ty) => ty.nombre);
+    const presents = d.types.filter((ty) => ty.nombre), R = d.resultats;
+    const resOk = (c) => !R || (resAffiches.has(c.cleRes) && (!tardivesSeules || c.tardive));
     for (const b of $("v3-filtres").querySelectorAll("button")) {
       const actif = b.dataset.cle === "*" ? presents.every((ty) => typesAffiches.has(ty.cle)) : typesAffiches.has(b.dataset.cle);
       b.setAttribute("aria-pressed", String(actif));
+      if (R) {   // compte : cônes de ce type parmi les réponses choisies
+        let n = 0;
+        for (const c of d.cones) if ((b.dataset.cle === "*" || c.type === b.dataset.cle) && resOk(c)) n++;
+        b.querySelector(".v3-compte-type").textContent = String(n);
+      }
+    }
+    if (R) for (const b of $("v3-filtres-res").querySelectorAll("button")) {
+      const r = b.dataset.res;
+      b.setAttribute("aria-pressed", String(r === "!tardives" ? tardivesSeules : r === "*" ? R.ordre.every((v) => resAffiches.has(v.cle)) : resAffiches.has(r)));
+      let n = 0;   // compte : cônes de cette réponse parmi les types choisis
+      for (const c of d.cones) {
+        if (!typesAffiches.has(c.type)) continue;
+        if (r === "!tardives" ? c.tardive : (r === "*" || c.cleRes === r) && (!tardivesSeules || c.tardive)) n++;
+      }
+      b.querySelector(".v3-compte-type").textContent = String(n);
     }
     filtres = [];
     for (let k = 0; k < d.cones.length; k++) if (coneAffiche(d.cones[k])) filtres.push(k);
@@ -551,7 +655,8 @@
     if (!filtres.length) {
       const vide = document.createElement("div");
       vide.className = "v3-vide";
-      vide.textContent = d.cones.length ? "Aucun type de cône sélectionné : cliquez sur un onglet ou sur « Tous »." : "Aucun cône dans ces fichiers.";
+      vide.textContent = !d.cones.length ? "Aucun cône dans ces fichiers." : typesAffiches.size ? "Aucun cône ne correspond aux filtres choisis." :
+        "Aucun type de cône sélectionné : cliquez sur un onglet ou sur « Tous ».";
       plan.appendChild(vide);
       return;
     }
@@ -577,8 +682,20 @@
         tete.append(meme);
       }
       a.className = "v3-angles";
-      a.textContent = "az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "° · él " + nombreFr(c.el1, 1) + "→" + nombreFr(c.el2, 1) +
-        "° · " + d.fichiers[c.fichier] + ":" + c.ligne;
+      if (d.resultats && c.id !== null) {   // réponse finale du cône (début de la 2e ligne) et son délai (à droite)
+        const e = d.resultats.parCle[c.cleRes], res = document.createElement("span");
+        res.className = "v3-resultat"; res.style.color = e.css; res.textContent = e.symbole + " " + e.nom + " ";
+        a.append(res);
+        if (c.res !== null) {
+          const delai = document.createElement("span");
+          delai.className = "v3-delai" + (c.tardive ? " tard" : "");
+          delai.textContent = nombreFr(c.delai, 0) + " ms" + (c.tardive ? " ⚠" : "");
+          if (c.tardive) delai.title = "réponse arrivée après " + nombreFr(d.resultats.fenetre, 0) + " ms";
+          tete.append(delai);
+        }
+      }
+      a.append((c.id !== null ? "#" + c.id + " · " : "") + "az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "° · él " + nombreFr(c.el1, 1) + "→" + nombreFr(c.el2, 1) +
+        "° · " + d.fichiers[c.fichier] + ":" + c.ligne);
       b.append(tete, a);
       plan.appendChild(b);
     }
@@ -599,6 +716,60 @@
       if (haut < liste.scrollTop || haut + HAUTEUR_LIGNE > liste.scrollTop + liste.clientHeight) liste.scrollTop = haut - liste.clientHeight / 2;
     }
     dessinerListe();
+  }
+
+  // ---------- Bilan des réponses : type × réponse ; un clic sur une case ne garde que ces cônes ----------
+  function construireBilan() {
+    const R = d.resultats, table = $("v3-bilan");
+    $("v3-bloc-bilan").hidden = !R;
+    table.textContent = "";
+    if (!R) return;
+    const cols = R.ordre.map((v) => v.cle).concat(R.tardives ? ["!tardives"] : []);
+    const tr0 = document.createElement("tr"), th0 = document.createElement("th");
+    th0.textContent = "type"; tr0.append(th0);
+    for (const k of cols) {
+      const th = document.createElement("th"), v = R.parCle[k];
+      th.textContent = v ? v.symbole : "⚠";
+      th.title = v ? v.nom : "réponses tardives";
+      th.style.color = v ? v.css : "#f0a03c";
+      tr0.append(th);
+    }
+    table.append(tr0);
+    const ligne = (nom, ty) => {
+      const tr = document.createElement("tr"), td0 = document.createElement("td");
+      td0.textContent = nom;
+      if (ty) td0.style.color = d.parCle[ty].css; else tr.className = "total";
+      tr.append(td0);
+      for (const k of cols) {
+        let n = 0;
+        for (const c of d.cones) if ((!ty || c.type === ty) && (k === "!tardives" ? c.tardive : c.cleRes === k)) n++;
+        const td = document.createElement("td");
+        td.textContent = String(n);
+        td.className = n ? "clic" : "zero";
+        if (n) {
+          td.title = (ty ? d.parCle[ty].nom : "tous les types") + " · " + (R.parCle[k] ? R.parCle[k].nom : "réponses tardives") + " : " + n + " cône(s)";
+          td.addEventListener("click", () => {
+            typesAffiches = new Set(ty ? [ty] : d.types.map((x) => x.cle));
+            resAffiches = new Set(k === "!tardives" ? R.ordre.map((v) => v.cle) : [k]);
+            tardivesSeules = k === "!tardives";
+            allerAuCone(suivantApres(-1));
+            demander();
+          });
+        }
+        tr.append(td);
+      }
+      table.append(tr);
+    };
+    for (const ty of d.types) if (ty.nombre) ligne(ty.nom, ty.cle);
+    ligne("Total", null);
+    $("v3-bilan-note").textContent = "Réponses orphelines (id d'aucun cône en attente) : " + R.orphelines +
+      (R.incompletes ? " · réponses incomplètes : " + R.incompletes : "") + ". Fenêtre : " + nombreFr(R.fenetre, 0) + " ms.";
+  }
+  function toutAfficher() {
+    typesAffiches = new Set(d.types.map((ty) => ty.cle));
+    resAffiches = new Set(d.resultats ? d.resultats.ordre.map((v) => v.cle) : []);
+    tardivesSeules = false;
+    demander();
   }
 
   // ---------- Boucle ----------
@@ -744,6 +915,20 @@
       else typesAffiches.add(b.dataset.cle);
       demander();
     });
+    $("v3-filtres-res").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || !d.resultats) return;
+      const r = b.dataset.res, toutes = d.resultats.ordre.map((v) => v.cle);
+      if (r === "!tardives") tardivesSeules = !tardivesSeules;
+      else if (r === "*") resAffiches = new Set(toutes.every((k) => resAffiches.has(k)) ? [] : toutes);
+      else if (resAffiches.has(r)) resAffiches.delete(r);
+      else resAffiches.add(r);
+      demander();
+    });
+    $("v3-tout-afficher").addEventListener("click", (e) => { e.preventDefault(); if (d) toutAfficher(); });
+    for (const [id, pas] of [["v3-moins10", -0.01], ["v3-plus10", 0.01]]) {   // pas à pas : l'attente, puis la réponse
+      $(id).addEventListener("click", () => { if (!d) return; arreterLecture(); t = Math.max(0, Math.min(d.duree, t + pas)); demander(); });
+    }
     $("v3-precedent").addEventListener("click", () => {
       let k = dernierConeAvant(t, true);
       if (courant >= 0 && t - d.cones[courant].t < 0.001) k = courant;
@@ -762,7 +947,7 @@
       marquerLecture(true); demander();
     });
     $("v3-temps").addEventListener("input", () => { t = $("v3-temps").value / ECHELLE_TEMPS * d.duree; demander(); });
-    for (const id of ["v3-grille", "v3-noms", "v3-hors-champ", "v3-cercle", "v3-trainee", "v3-duree-cone", "v3-vitesse"]) $(id).addEventListener("change", demander);
+    for (const id of ["v3-grille", "v3-noms", "v3-hors-champ", "v3-cercle", "v3-trainee", "v3-duree-cone", "v3-vitesse", "v3-par-resultat"]) $(id).addEventListener("change", demander);
     $("v3-cadrer").addEventListener("click", cadrer);
     $("v3-modes").addEventListener("click", (e) => { if (e.target.dataset.mode) choisirMode(e.target.dataset.mode); });
     // Souris : comme une carte. Glisser déplace le sol sous la souris ; clic droit ou Maj tourne ; molette zoome sous la souris.
@@ -864,11 +1049,15 @@
     }
     visibles = new Array(d.n).fill(true);
     typesAffiches = new Set(d.types.map((ty) => ty.cle));
+    resAffiches = new Set(d.resultats ? d.resultats.ordre.map((v) => v.cle) : []); tardivesSeules = false;
     cacheCones = new Map(); grilleCache = null; selection = null; courant = -1; choisi = -1; cleFiltre = null; t = 0;
     $("v3-info").hidden = true;
     $("v3-bloc-cones").hidden = !d.porteeCone;
     construireEntites();
     construireFiltres();
+    construireFiltresRes();
+    construireBilan();
+    $("v3-case-resultat").hidden = !d.resultats;
     $("vue3d").hidden = false;
     $("traj-vide").hidden = true;
     choisirMode(mode2D ? "2d" : "3d");

@@ -385,10 +385,12 @@
         <div class="v3-boutons">
           <button id="v3-lecture" class="principal" type="button"><span class="icone-lecture" aria-hidden="true"></span><span id="v3-lecture-texte">Lecture</span></button>
           <select id="v3-vitesse" aria-label="vitesse de lecture" title="Temps du log parcouru par seconde">
-            <option value="1">×1 (temps réel)</option><option value="2">×2</option><option value="5" selected>×5</option>
+            <option value="0.1">×0,1 (ralenti)</option><option value="1">×1 (temps réel)</option><option value="2">×2</option><option value="5" selected>×5</option>
             <option value="10">×10</option><option value="30">×30</option><option value="60">×60</option>
             <option value="600">×600</option><option value="3600">×3600</option>
           </select>
+          <button id="v3-moins10" type="button" title="reculer de 10 ms (temps du log)">−10 ms</button>
+          <button id="v3-plus10" type="button" title="avancer de 10 ms (temps du log) : voir l'attente, puis l'arrivée de la réponse">+10 ms</button>
         </div>
         <label class="v3-ligne">Traînée
           <select id="v3-trainee"><option value="60">60 dernières s</option><option value="600" selected>10 dernières min</option>
@@ -401,14 +403,23 @@
           <select id="v3-duree-cone"><option value="log" selected>temps du log</option><option value="ecran">temps à l'écran</option></select>
         </label>
         <label class="case"><input id="v3-cercle" type="checkbox" checked> Cercle de portée</label>
+        <label id="v3-case-resultat" class="case" title="Sinon : couleur du type, et la réponse en pastille sous l'étiquette du cône" hidden>
+          <input id="v3-par-resultat" type="checkbox"> Colorer les cônes par réponse</label>
         <div id="v3-cone-actif" class="v3-cone-actif" aria-live="polite"></div>
         <div id="v3-filtres" class="v3-filtres" role="group" aria-label="types de cônes affichés"></div>
+        <div id="v3-filtres-res" class="v3-filtres-res" role="group" aria-label="réponses affichées" hidden></div>
         <div class="v3-navigation">
           <button id="v3-precedent" type="button">◀ Précédent</button>
           <button id="v3-suivant" type="button">Suivant ▶</button>
         </div>
         <p id="v3-compte" class="v3-note"></p>
         <div id="v3-evenements" class="v3-evenements" role="list" aria-label="cônes joués, cliquer pour y aller"></div>
+      </fieldset>
+      <fieldset id="v3-bloc-bilan" hidden>
+        <legend>Bilan des réponses</legend>
+        <div class="v3-bilan-boite"><table id="v3-bilan" class="v3-bilan"></table></div>
+        <p class="v3-note">Clic sur une case : seulement ces cônes (vue, liste, Précédent / Suivant). <a href="#" id="v3-tout-afficher">Tout afficher</a></p>
+        <p id="v3-bilan-note" class="v3-note"></p>
       </fieldset>
       <fieldset>
         <legend>Affichage</legend>

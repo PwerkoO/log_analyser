@@ -217,6 +217,32 @@ tr.choisi { background: var(--choisi) !important; }
   font: 600 10px/1 var(--mono); padding: 2px 5px; border-radius: 8px; background: var(--v3-cone); color: #0b0f14; white-space: nowrap;
 }
 .v3-cone-actif.plusieurs { border-left-color: var(--v3-cone); }
+/* Réponses des cônes : onglets à pastilles, réponse et délai dans la liste, bilan type × réponse. */
+.v3-filtres-res { display: flex; flex-wrap: wrap; gap: 4px; }
+.v3-filtres-res button {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; font-size: 12px; border-radius: 12px;
+  background: transparent; color: var(--v3-doux);
+}
+.v3-filtres-res button[aria-pressed="true"] { color: var(--v3-texte); background: #18212d; border-color: var(--teinte, var(--v3-accent)); }
+.v3-filtres-res .v3-pastille { background: var(--teinte, var(--v3-doux)); width: 9px; height: 9px; }
+.v3-filtres-res button[aria-pressed="false"] .v3-pastille { background: transparent; box-shadow: inset 0 0 0 1px var(--teinte, var(--v3-doux)); }
+.v3-filtres-res .v3-compte-type { font: 11px var(--mono); color: var(--v3-doux); }
+.v3-filtres-res button.v3-tardives[aria-pressed="true"] { border-color: #f0a03c; color: #f0a03c; }
+.v3-evenements .v3-resultat { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.v3-evenements .v3-delai { margin-left: auto; color: var(--v3-doux); font-size: 11px; flex: none; }
+.v3-evenements .v3-delai.tard { color: #f0a03c; font-weight: 600; }
+.v3-bilan-boite { overflow-x: auto; }
+.v3-bilan { border-collapse: collapse; width: 100%; font: 11px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.v3-bilan th, .v3-bilan td { padding: 3px; text-align: right; border-bottom: 1px solid var(--v3-bord); }
+.v3-bilan th { color: var(--v3-doux); font-weight: 600; background: transparent; position: static; }
+.v3-bilan th, .v3-bilan td { white-space: nowrap; }
+.v3-cone-actif.avec-reponses { height: 10.5em; }   /* titre + 2 cônes × 3 lignes (nom, réponse, angles) */
+.v3-bilan th:first-child, .v3-bilan td:first-child { text-align: left; }
+.v3-bilan td.clic { cursor: pointer; }
+.v3-bilan td.clic:hover { background: #1d2633; outline: 1px solid var(--v3-accent); }
+.v3-bilan td.zero { color: #3a4556; }
+.v3-bilan tr.total td { color: var(--v3-texte); font-weight: 600; border-bottom: 0; }
+#v3-tout-afficher { color: var(--v3-accent); }
 .v3-entites { display: flex; flex-direction: column; gap: 2px; }
 .v3-entites label { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .v3-entites .v3-alt { margin-left: auto; color: var(--v3-doux); font: 12px var(--mono); }
