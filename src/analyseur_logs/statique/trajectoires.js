@@ -14,6 +14,7 @@
   const COULEURS_TYPES = ["#ffb547", "#4fd1c5", "#f472b6", "#a78bfa", "#facc15", "#60a5fa", "#fb7185", "#34d399"];
   const CLE_PANNEAU = "analyseur-logs.vue3d.panneau";
   const ECHELLE_TEMPS = 10000;                    // pas du curseur de temps (attribut max de #v3-temps)
+  const PLAFOND_2D_MOUVEMENT = 1500;               // idem pendant la lecture ou un déplacement
   const PLAFOND_2D = 4000;                       // points dessinés au plus par trait sans WebGL (le dernier toujours)
 
   // ---------- Outils ----------
@@ -340,7 +341,10 @@
       }
       ctx.stroke();
     }
-    ctx.lineWidth = 2;   // sans WebGL : traits plus épais, visibles à grande échelle
+    ctx.lineWidth = 1.5;   // sans WebGL : traits un peu plus épais, visibles à grande échelle
+    // Pendant la lecture ou un déplacement, moins de points par trait : l'image suivante arrive vite.
+    const plafond = enLecture || mouvement ? PLAFOND_2D_MOUVEMENT : PLAFOND_2D;
+    const m = matrice, P = d.pos, demiL = largeur * 0.5, demiH = hauteur * 0.5;
     for (let i = 0; i < d.n; i++) {
       if (!visibles[i]) continue;
       const r = plage(i);
@@ -351,11 +355,14 @@
         if (hi <= lo) continue;
         ctx.beginPath();
         let premier = true;
-        const pas = Math.max(1, Math.ceil((hi - lo) / PLAFOND_2D));   // fluidité : au plus PLAFOND_2D points par trait
+        const pas = Math.max(1, Math.ceil((hi - lo) / plafond));   // fluidité : au plus `plafond` points par trait
         for (let k = lo; k <= hi; k = k + pas > hi && k < hi ? hi : k + pas) {
-          const q = point(i, k), p = projeter(q[0], q[1], q[2]);
-          if (!p) { premier = true; continue; }
-          if (premier) { ctx.moveTo(p[0], p[1]); premier = false; } else ctx.lineTo(p[0], p[1]);
+          const o = (d.offset[i] + k) * 3, x = P[o], y = P[o + 1], z = P[o + 2];   // projection sur place (même calcul que projeter)
+          const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+          if (w <= 1e-6) { premier = true; continue; }
+          const sx = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) * demiL;
+          const sy = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * demiH;
+          if (premier) { ctx.moveTo(sx, sy); premier = false; } else ctx.lineTo(sx, sy);
         }
         ctx.stroke();
       }
