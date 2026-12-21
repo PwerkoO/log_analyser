@@ -9,8 +9,10 @@
 Deux fichiers (`radar-1.log`, `radar-2.log`) qui se chevauchent dans le temps : chaque entité est suivie par
 l'un des deux, une position toutes les 250 ms (km), quelques lignes écrites en retard. Les cônes partent de
 l'origine : « suivi » (étroit, pointé sur une entité), « recherche » (secteur moyen) et « balayage » (large et
-bas, type absent du profil : couleur choisie par l'interface). Aléatoire à graine fixe : même commande, mêmes
-fichiers. Bibliothèque standard seulement ; les gros volumes vont hors du dépôt (`out/` est ignoré par git).
+bas, type absent du profil : couleur choisie par l'interface). Format `enu` : chaque cône « Cone played » porte un
+id, et une réponse « Beam result {id=…, result=1..7} » suit parfois sous 100 ms (quelques-unes en retard, deux
+orphelines) ; un cône « Pixel (elStart …) » sur quatre garde la forme actuelle, sans id ni réponse. Aléatoire à
+graine fixe : même commande, mêmes fichiers. Bibliothèque standard seulement ; les gros volumes vont hors du dépôt (`out/` est ignoré par git).
 """
 import argparse
 import datetime
@@ -52,15 +54,36 @@ def ligne_position(format_: str, t: float, fichier: int, numero: int, x: float, 
     return "%s INFO  [radar-%d] POS id=OBJ-%03d x=%.3f y=%.3f z=%.3f" % (horodatage(t), fichier + 1, numero, x, y, z)
 
 
-def ligne_cone(format_: str, t: float, type_: str, az1: float, az2: float, el1: float, el2: float) -> str:
-    if format_ == "enu" and type_ == "suivi":   # forme actuelle des logs : le type est le mot devant « (elStart »
+def ligne_cone(format_: str, t: float, type_: str, az1: float, az2: float, el1: float, el2: float,
+               ident: Optional[int] = None) -> str:
+    if format_ == "enu" and ident is None:   # forme actuelle des logs : le type est le mot devant « (elStart »
         return "%s INFO  %s (elStart %r, elStop %r, azStart %r, azStop %r)" % (
             horodatage(t, ":"), TYPES_ENU[type_], round(el1, 2), round(el2, 2), round(az1, 2), round(az2, 2))
-    if format_ == "enu":   # forme proposée (2026-12-22) : « Cone played {type=…, elStart=…, …} »
-        return "%s INFO  Cone played {type=%s, elStart=%r, elStop=%r, azStart=%r, azStop=%r}" % (
-            horodatage(t, ":"), TYPES_ENU[type_], round(el1, 2), round(el2, 2), round(az1, 2), round(az2, 2))
+    if format_ == "enu":   # forme proposée (2026-12-22) : « Cone played {type=…, elStart=…, …, id=…} »
+        return "%s INFO  Cone played {type=%s, elStart=%r, elStop=%r, azStart=%r, azStop=%r, id=%d}" % (
+            horodatage(t, ":"), TYPES_ENU[type_], round(el1, 2), round(el2, 2), round(az1, 2), round(az2, 2), ident)
     return "%s INFO  [conduite] joue le cone %s azimuth : %.1f -> %.1f elevation : %.1f -> %.1f" % (
         horodatage(t), type_, az1, az2, el1, el2)
+
+
+# Réponses d'un cône (format enu) : probabilité de réponse et poids des résultats 1 à 7, par type.
+REPONSES = {"suivi": (0.85, (10, 5, 3, 1, 1, 1, 1)), "recherche": (0.5, (3, 4, 5, 3, 2, 1, 1)),
+            "balayage": (0.35, (1, 2, 3, 3, 2, 2, 3))}
+PREMIER_ID = 1041
+
+
+def ligne_reponse(t: float, ident: int, resultat: int) -> str:
+    return "%s INFO  Beam result {id=%d, result=%d}" % (horodatage(t, ":"), ident, resultat)
+
+
+def reponse(rng: random.Random, type_: str) -> Optional[Tuple[float, int]]:
+    """(délai en s, résultat 1 à 7), ou None sans réponse ; 7 % des réponses arrivent après 100 ms."""
+    probabilite, poids = REPONSES[type_]
+    if rng.random() >= probabilite:
+        return None
+    resultat = rng.choices(range(1, 8), weights=poids)[0]
+    delai = rng.uniform(0.105, 0.185) if rng.random() < 0.07 else rng.uniform(0.012, 0.092)
+    return delai, resultat
 
 
 def azimut(x: float, y: float) -> float:
@@ -105,6 +128,8 @@ def generer(duree: float, entites: int, graine: int,
             positions.append((t, fichier, ligne_position(format_, t, fichier, i + 1, x, y, z)))
         pistes.append(piste)
     cones = []  # type: List[Tuple[float, str]]
+    rng_reponses = random.Random(graine + 2)   # à part : les trajectoires et les cônes restent ceux d'avant
+    numero = 0
     t = 2.0
     while t < duree - 1:
         tirage = rng.random()
@@ -119,8 +144,18 @@ def generer(duree: float, entites: int, graine: int,
         else:
             type_, az1 = "balayage", rng.uniform(0, 360)
             az2, el1, el2 = (az1 + rng.uniform(70, 140)) % 360, 0.0, rng.uniform(3, 7)
-        cones.append((t, ligne_cone(format_, t, type_, az1, az2, el1, el2)))
+        ident = None  # type: Optional[int]
+        if format_ == "enu" and not (type_ == "suivi" and numero % 4 == 0):
+            ident = PREMIER_ID + numero
+            rep = reponse(rng_reponses, type_)
+            if rep is not None:
+                cones.append((t + rep[0], ligne_reponse(t + rep[0], ident, rep[1])))
+        cones.append((t, ligne_cone(format_, t, type_, az1, az2, el1, el2, ident)))
+        numero += 1
         t += rng.uniform(2.5, 8.5)
+    if format_ == "enu" and duree > 60:   # réponses orphelines : id d'aucun cône
+        for t_orpheline, ident in ((duree * 0.07, 987), (duree * 0.63, 99999)):
+            cones.append((t_orpheline, ligne_reponse(t_orpheline, ident, 4)))
     return positions, cones, len(positions)
 
 
