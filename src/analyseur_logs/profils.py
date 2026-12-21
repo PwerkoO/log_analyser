@@ -52,6 +52,21 @@ def resoudre_profil(argument: str, environnement: Mapping[str, str]) -> str:
     raise ErreurConfig(argument, [ErreurValidation("(fichier)", message)])
 
 
+def raison_sans_profil(environnement: Mapping[str, str]) -> Optional[str]:
+    """Pourquoi aucun profil ne se retrouve par son nom (variable absente, dossiers introuvables, aucun
+    `*.json`), avec la conséquence pour l'interface ; None s'il y a au moins un profil."""
+    suite = ("les profils s'ouvrent par leur chemin, en lecture seule dans l'onglet Règles "
+             "(export %s=/dossier/des/profils, dans ~/.bashrc)" % VARIABLE)
+    dossiers = dossiers_profils(environnement)
+    if not dossiers:
+        return "%s n'est pas définie : %s" % (VARIABLE, suite)
+    if not any(os.path.isdir(d) for d in dossiers):
+        return "%s : dossier introuvable (%s) : %s" % (VARIABLE, ", ".join(dossiers), suite)
+    if not lister_profils(environnement):
+        return "%s : aucun profil (*.json) dans %s : %s" % (VARIABLE, ", ".join(dossiers), suite)
+    return None
+
+
 def lister_profils(environnement: Mapping[str, str]) -> List[Tuple[str, str, Optional[str]]]:
     """Profils des dossiers configurés : (nom, chemin, chemin du profil de même nom qui le masque ou None).
 

@@ -54,6 +54,19 @@ class TestRoutes(Base):
         self.assertIn("version", donnees)
         self.assertEqual(donnees["accueil"], self.tmp.name)
         self.assertIsNone(donnees["travail"])
+        self.assertEqual(donnees["avertissements"], [])   # Python 3.12 et dossier de profils : rien à dire
+
+    def test_etat_avertit_sans_profil(self) -> None:
+        api = Api({"HOME": self.tmp.name}, Reglages(processus=1, dossier=self.tmp.name))
+        try:
+            avertissements = api.traiter("GET", "/api/etat", {}, None).donnees["avertissements"]
+            with mock.patch("analyseur_logs.api.sys.version_info", (3, 14, 0)):
+                autre = api.avertissements()
+        finally:
+            api.fermer(10)
+        self.assertEqual(len(avertissements), 1)
+        self.assertIn("ANALYSEUR_LOGS_PROFILS n'est pas définie", avertissements[0])
+        self.assertIn("Python 3.14.0", autre[0])
 
     def test_profils(self) -> None:
         noms = [p["nom"] for p in self.appeler("GET", "/api/profils").donnees["profils"]]

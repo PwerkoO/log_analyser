@@ -46,7 +46,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
 
-from analyseur_logs import __version__
+from analyseur_logs import __version__, avertissement_python
 from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, lire_profil
 from analyseur_logs.detection import decoder_detection
 from analyseur_logs.edition_profil import (Conflit, ErreurEdition, cible_modifiable, depuis_editeur, enregistrer,
@@ -56,7 +56,7 @@ from analyseur_logs.demandes import (SOURCE_FORMULAIRE, formulaire_anomalies, fo
                                      formulaire_recherche, lire_date)
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ErreurLecture
-from analyseur_logs.profils import lister_profils, resoudre_profil
+from analyseur_logs.profils import lister_profils, raison_sans_profil, resoudre_profil
 from analyseur_logs.rendu_html import page_html_preanalyse
 from analyseur_logs.report import (cles_des_regles, date_a_millisecondes, ecrire_csv, ecrire_csv_detections,
                                    ecrire_csv_preanalyse,
@@ -185,7 +185,14 @@ class Api:
     def etat(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         travail = self.travaux.courant
         return Reponse(200, {"version": __version__, "python": ".".join(str(n) for n in sys.version_info[:3]),
-                             "accueil": self._accueil(), "travail": None if travail is None else self._etat_travail(travail)})
+                             "accueil": self._accueil(), "avertissements": self.avertissements(),
+                             "travail": None if travail is None else self._etat_travail(travail)})
+
+    def avertissements(self) -> List[str]:
+        """Ce qui gêne l'usage de l'interface (version de Python, profils introuvables par leur nom) : affiché
+        au terminal au lancement et en bandeau dans la page. N'empêche jamais de démarrer."""
+        messages = [avertissement_python(sys.version_info), raison_sans_profil(self.env)]
+        return [m for m in messages if m]
 
     def profils(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         return Reponse(200, {"profils": [{"nom": nom, "chemin": chemin, "masque_par": masque}

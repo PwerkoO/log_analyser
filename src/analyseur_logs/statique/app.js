@@ -712,6 +712,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
   api("/api/etat").then(function (e) {
     $("version").textContent = "version " + e.version + " · Python " + e.python;
+    var bandeau = $("avertissements");   // textes du serveur (Api.avertissements), affichés tels quels
+    vider(bandeau);
+    (e.avertissements || []).forEach(function (m) { bandeau.appendChild(element("p", "⚠ " + m)); });
+    bandeau.hidden = !bandeau.children.length;
     $("connexion").textContent = "";
     if (e.travail) { suivre(e.travail); }   // page rechargée pendant une analyse : on reprend le suivi
   }).catch(function (e) { $("connexion").textContent = "serveur injoignable : " + e.message; });

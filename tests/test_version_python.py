@@ -33,6 +33,15 @@ class TestVersionPython(unittest.TestCase):
                 res = importer_sous(version)
                 self.assertEqual((res.returncode, res.stdout.strip()), (0, "importé"), res.stderr)
 
+    def test_avertissement_hors_de_la_cible(self) -> None:
+        self.assertEqual(analyseur_logs.PYTHON_CIBLE, (3, 12))
+        for version in ((3, 12, 0), (3, 12, 7)):
+            self.assertIsNone(analyseur_logs.avertissement_python(version))
+        for version, texte in (((3, 13, 1), "Python 3.13.1"), ((3, 14, 0), "Python 3.14.0")):
+            message = analyseur_logs.avertissement_python(version)
+            self.assertIn(texte, message or "")
+            self.assertIn("python3.12", message or "")
+
 
 if __name__ == "__main__":
     unittest.main()

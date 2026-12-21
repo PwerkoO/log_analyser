@@ -149,6 +149,10 @@ class TestCoherencePage(unittest.TestCase):
             self.assertIn(route, pa + self.page)
         self.assertNotIn("forbidden", pa)   # types de contrôle : textes prêts du serveur
 
+    def test_bandeau_d_avertissements(self) -> None:
+        self.assertIn('id="avertissements"', self.page)
+        self.assertIn("e.avertissements", self.script)
+
     def test_route_inconnue_reconnue_par_la_page(self) -> None:
         # Serveur lancé avant une mise à jour : la page traduit son « introuvable » en « relancez l'interface ».
         from analyseur_logs.api import Api
@@ -632,12 +636,18 @@ class TestCommandeInterface(unittest.TestCase):
         return code, sortie.getvalue(), erreur.getvalue()
 
     def test_sans_navigateur_affiche_l_url(self) -> None:
-        code, sortie, erreur = self.lancer(["interface", "--no-browser", "--port", "0"], {"PATH": ""})   # port libre : l'habituel peut être pris par une interface ouverte
+        env = {"PATH": "", "ANALYSEUR_LOGS_PROFILS": os.path.join(RACINE, "profiles")}
+        code, sortie, erreur = self.lancer(["interface", "--no-browser", "--port", "0"], env)   # port libre : l'habituel peut être pris par une interface ouverte
         self.assertEqual(code, CODE_OK)
         self.assertEqual(sortie.strip(), self.vu["url"])
         self.assertIn("/ouvrir?jeton=", sortie)
         self.assertIn("interface arrêtée", erreur)
         self.assertNotIn("attention", erreur)
+
+    def test_avertit_sans_dossier_de_profils(self) -> None:
+        code, _, erreur = self.lancer(["interface", "--no-browser", "--port", "0"], {"PATH": ""})
+        self.assertEqual(code, CODE_OK)   # un avertissement n'empêche jamais de démarrer
+        self.assertIn("attention : ANALYSEUR_LOGS_PROFILS n'est pas définie", erreur)
 
     def test_installation_incomplete(self) -> None:
         sortie, erreur = io.StringIO(), io.StringIO()

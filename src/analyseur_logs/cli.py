@@ -409,6 +409,9 @@ def commande_interface(args: argparse.Namespace) -> int:
     try:
         url_ouverture = serveur.gardien.url_ouverture
         journal.info("interface : écoute sur %s", serveur.gardien.url)
+        for message in serveur.api.avertissements():   # mêmes textes que le bandeau de la page
+            journal.warning("interface : %s", message)
+            _avertir(message)
         raison = None   # type: Optional[str]
         if not args.sans_navigateur:
             raison = navigateur.raison_sans_affichage(os.environ)

@@ -87,5 +87,21 @@ class TestProfils(unittest.TestCase):
         self.assertIn("aucun dossier de profils", out)
 
 
+
+class TestRaisonSansProfil(unittest.TestCase):
+    def test_trois_cas_et_aucun(self) -> None:
+        from analyseur_logs.profils import raison_sans_profil
+        with tempfile.TemporaryDirectory() as tmp:
+            for env, attendu in (({}, "n'est pas définie"), ({"ANALYSEUR_LOGS_PROFILS": ""}, "n'est pas définie"),
+                                 ({"ANALYSEUR_LOGS_PROFILS": os.path.join(tmp, "absent")}, "dossier introuvable"),
+                                 ({"ANALYSEUR_LOGS_PROFILS": tmp}, "aucun profil (*.json)")):
+                message = raison_sans_profil(env) or ""
+                self.assertIn(attendu, message, env)
+                self.assertIn("lecture seule dans l'onglet Règles", message)
+            with open(os.path.join(tmp, "p.json"), "w") as f:
+                f.write("{}")
+            self.assertIsNone(raison_sans_profil({"ANALYSEUR_LOGS_PROFILS": tmp}))
+
+
 if __name__ == "__main__":
     unittest.main()

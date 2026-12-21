@@ -129,6 +129,8 @@ progress { width: 200px; height: 10px; }
 .liste-dossier tr.dossier td:nth-child(2) { font-weight: 600; }
 #export { width: min(760px, calc(100vw - 32px)); padding: 16px; background: var(--carte); color: inherit;
   border: 1px solid var(--bord); border-radius: 6px; }
+.avertissements { border-color: var(--danger); }
+.avertissements p { margin: 2px 0; }
 /* chemin écrit, sur sa ligne : un long chemin ne déplace pas les boutons */
 .retour-export { margin: 4px 0; overflow-wrap: anywhere; }
 .retour-export:empty { display: none; }
