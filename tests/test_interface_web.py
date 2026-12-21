@@ -166,6 +166,17 @@ class TestCoherencePage(unittest.TestCase):
         self.assertIn('$("v3-plein-ecran").addEventListener', traj)
         self.assertIn("mode-traj", app)
 
+    def test_cone_choisi_et_cones_simultanes(self) -> None:
+        traj, css = self.scripts["trajectoires.js"], lire_statique("style.css").decode("utf-8")
+        # Cône choisi : seul affiché (avec ceux du même instant), et la liste resurlignée même si l'indice n'a pas changé.
+        self.assertIn("choisi = k;", traj)
+        self.assertIn("listeAJour = false;", traj)
+        self.assertIn("k === courant && !change && listeAJour", traj)
+        # Cônes joués au même instant : rang et nombre calculés au chargement, signalés dans la liste et le panneau.
+        self.assertIn("cones[j].simultanes = m - k + 1", traj)
+        self.assertIn('"v3-simultane"', traj)
+        self.assertIn(".v3-simultane", css)
+
     def test_curseur_de_temps_a_l_echelle_du_script(self) -> None:
         import re
         maximum = re.search(r'id="v3-temps"[^>]*max="(\d+)"', self.page).group(1)

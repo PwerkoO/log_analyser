@@ -211,6 +211,10 @@ tr.choisi { background: var(--choisi) !important; }
   font: 600 10px/1 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; padding: 3px 6px;
   border-radius: 4px; border: 1px solid currentColor; white-space: nowrap;
 }
+.v3-simultane {   /* « 1/2 » : plusieurs cônes joués au même instant */
+  font: 600 10px/1 var(--mono); padding: 2px 5px; border-radius: 8px; background: var(--v3-cone); color: #0b0f14; white-space: nowrap;
+}
+.v3-cone-actif.plusieurs { border-left: 3px solid var(--v3-cone); padding-left: 6px; }
 .v3-entites { display: flex; flex-direction: column; gap: 2px; }
 .v3-entites label { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .v3-entites .v3-alt { margin-left: auto; color: var(--v3-doux); font: 12px var(--mono); }

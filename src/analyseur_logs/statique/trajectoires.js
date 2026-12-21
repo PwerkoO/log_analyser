@@ -87,6 +87,12 @@
       cones.push({ t: c.t[k] / 1000, type: ty.cle, az1: c.az1[k], az2: c.az2[k], el1: c.el1[k], el2: c.el2[k],
                    fichier: c.fichier[k], ligne: c.ligne[k] });
     }
+    for (let k = 0; k < cones.length;) {   // cônes joués au même instant : rang et nombre, pour le signaler
+      let m = k;
+      while (m + 1 < cones.length && cones[m + 1].t === cones[k].t) m++;
+      for (let j = k; j <= m; j++) { cones[j].rang = j - k + 1; cones[j].simultanes = m - k + 1; }
+      k = m + 1;
+    }
     const porteeCone = c.portee !== null ? c.portee * f : null;
     return {
       n: n, noms: scene.entites.map((e) => e.nom), nombres: scene.entites.map((e) => e.positions), offset: offset, pos: pos,
@@ -103,6 +109,7 @@
   let t = 0, enLecture = false, selection = null, mode2D = false, visibles = [];
   let matrice = null, vue = null, oeil = [0, 0, 1], largeur = 1, hauteur = 1, dpr = 1;
   let typesAffiches = new Set(), cacheCones = new Map();
+  let choisi = -1;   // cône choisi (liste, Précédent, Suivant) : seul affiché avec ceux du même instant, jusqu'à la lecture
   const images = [];
   const durees = { dessin: 0, textes: 0, page: 0, intervalle: 0 };   // ms par image, moyenne glissante (diagnostic de fluidité)
   let derniereImage = null;
@@ -127,7 +134,15 @@
   }
   const coneAffiche = (c) => typesAffiches.has(c.type);
   function dureeCone() { return $("v3-duree-cone").value === "log" ? d.affichageCone : d.affichageCone * parseFloat($("v3-vitesse").value); }
+  function memeInstant(k) {   // le cône k et ceux joués au même instant que lui
+    const c = d.cones[k], debut = k - c.rang + 1;
+    return d.cones.slice(debut, debut + c.simultanes);
+  }
   function conesActifs() {
+    if (choisi >= 0) {
+      if (!enLecture && Math.abs(t - d.cones[choisi].t) < 0.001) return memeInstant(choisi).filter(coneAffiche);
+      choisi = -1;   // lecture relancée ou curseur déplacé : retour aux cônes joués pendant « Reste affiché »
+    }
     const duree = dureeCone(), actifs = [];
     let k = dernierConeAvant(t, false);
     for (; k >= 0 && d.cones[k].t > t - duree; k--) if (coneAffiche(d.cones[k])) actifs.push(d.cones[k]);
@@ -428,7 +443,7 @@
     for (const c of cones) {
       const a1 = c.az1, a2 = c.az2 < c.az1 ? c.az2 + 360 : c.az2, m = direction((a1 + a2) / 2, Math.max(c.el1, c.el2), d.porteeCone * 1.05);
       const p = projeter(m[0], m[1], m[2]), ty = d.parCle[c.type];
-      if (dansEcran(p, 10)) ecrire(ty.nom.toLowerCase() + " · az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "°", p, rgbCss(ty.couleur, opaciteCone(c)), "center");
+      if (dansEcran(p, 10)) ecrire(ty.nom.toLowerCase() + (c.simultanes > 1 ? " (" + c.rang + "/" + c.simultanes + ")" : "") + " · az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "°", p, rgbCss(ty.couleur, opaciteCone(c)), "center");
     }
     ctxTexte.font = "12px system-ui, sans-serif";
     for (let i = 0; i < d.n; i++) {
@@ -465,14 +480,26 @@
     const zone = $("v3-cone-actif");
     if (!d.porteeCone) return;
     zone.classList.toggle("actif", cones.length > 0);
-    zone.textContent = cones.length
-      ? cones.slice(-2).map((c) => "Cône actif : " + d.parCle[c.type].nom.toLowerCase() + "\nazimut    " + nombreFr(c.az1, 1) +
-          "° → " + nombreFr(c.az2, 1) + "°\nélévation " + nombreFr(c.el1, 1) + "° → " + nombreFr(c.el2, 1) + "°").join("\n")
-      : typesAffiches.size ? "Aucun cône actif." : "Aucun type de cône affiché.";
+    zone.classList.toggle("plusieurs", cones.length > 1 || cones.some((c) => c.simultanes > 1));
+    zone.textContent = texteCones(cones);
+  }
+  function texteCones(cones) {
+    if (!cones.length) return typesAffiches.size ? "Aucun cône actif." : "Aucun type de cône affiché.";
+    const nom = choisi >= 0 ? "cône choisi" : "cône actif", ensemble = cones.every((c) => c.t === cones[0].t);
+    const lignes = [cones.length === 1 ? nom.charAt(0).toUpperCase() + nom.slice(1)
+      : cones.length + " " + nom.replace(" ", "s ") + "s" + (ensemble ? " au même instant · " + texteDate(cones[0].t).slice(11, 23) : "")];
+    const montres = cones.slice(-3);
+    if (cones.length > montres.length) lignes.push("… et " + (cones.length - montres.length) + " plus ancien(s)");
+    for (const c of montres) {
+      lignes.push("▸ " + d.parCle[c.type].nom.toLowerCase() + (c.simultanes > 1 ? "   " + c.rang + "/" + c.simultanes + " au même instant" : ""),
+                  "  azimut    " + nombreFr(c.az1, 1) + "° → " + nombreFr(c.az2, 1) + "°",
+                  "  élévation " + nombreFr(c.el1, 1) + "° → " + nombreFr(c.el2, 1) + "°");
+    }
+    return lignes.join("\n");
   }
 
   // ---------- Liste des cônes joués (virtuelle) et filtres par type ----------
-  let filtres = [], courant = -1, cleFiltre = null;   // null : filtres jamais calculés (une clé vide est valide)
+  let filtres = [], courant = -1, cleFiltre = null, listeAJour = true;   // null : filtres jamais calculés (une clé vide est valide)
   function dernierConeAvant(temps, seulementAffiches) {   // indice du dernier cône joué à `temps` ou avant
     let bas = 0, haut = d.cones.length - 1, k = -1;
     while (bas <= haut) { const m = (bas + haut) >> 1; if (d.cones[m].t <= temps + 1e-9) { k = m; bas = m + 1; } else haut = m - 1; }
@@ -484,6 +511,8 @@
     if (k < 0 || k >= d.cones.length) return;
     arreterLecture();
     courant = k;   // deux cônes au même instant : la navigation garde celui qu'on a choisi
+    listeAJour = false;   // la ligne surlignée change même si `courant` vaut déjà k
+    choisi = k;    // le cône choisi seul (et ceux du même instant), pas ceux joués juste avant
     t = Math.min(d.duree, d.cones[k].t + 1e-4);   // juste après la ligne : le cône est affiché
     demander();
   }
@@ -540,6 +569,13 @@
       h.textContent = texteDate(c.t).slice(11, 23);
       badge.className = "v3-badge"; badge.style.color = ty.css; badge.textContent = ty.nom;
       tete.append(h, badge);
+      if (c.simultanes > 1) {   // plusieurs cônes joués au même instant : signalé sur chaque ligne
+        const meme = document.createElement("span");
+        meme.className = "v3-simultane";
+        meme.textContent = c.rang + "/" + c.simultanes;
+        meme.title = c.simultanes + " cônes joués au même instant";
+        tete.append(meme);
+      }
       a.className = "v3-angles";
       a.textContent = "az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "° · él " + nombreFr(c.el1, 1) + "→" + nombreFr(c.el2, 1) +
         "° · " + d.fichiers[c.fichier] + ":" + c.ligne;
@@ -556,8 +592,8 @@
     { let bas = 0, haut = filtres.length - 1; while (bas <= haut) { const m = (bas + haut) >> 1; if (filtres[m] <= k) { joues = m + 1; bas = m + 1; } else haut = m - 1; } }
     $("v3-compte").textContent = joues + " cône(s) joué(s) sur " + filtres.length + " à cet instant" +
       (filtres.length < d.cones.length ? " (" + (d.cones.length - filtres.length) + " masqué(s))" : "");
-    if (k === courant && !change) return;
-    courant = k;
+    if (k === courant && !change && listeAJour) return;
+    courant = k; listeAJour = true;
     if (k >= 0) {   // garde la ligne courante visible dans la liste
       const liste = $("v3-evenements"), haut = (joues - 1) * HAUTEUR_LIGNE;
       if (haut < liste.scrollTop || haut + HAUTEUR_LIGNE > liste.scrollTop + liste.clientHeight) liste.scrollTop = haut - liste.clientHeight / 2;
@@ -828,7 +864,7 @@
     }
     visibles = new Array(d.n).fill(true);
     typesAffiches = new Set(d.types.map((ty) => ty.cle));
-    cacheCones = new Map(); grilleCache = null; selection = null; courant = -1; cleFiltre = null; t = 0;
+    cacheCones = new Map(); grilleCache = null; selection = null; courant = -1; choisi = -1; cleFiltre = null; t = 0;
     $("v3-info").hidden = true;
     $("v3-bloc-cones").hidden = !d.porteeCone;
     construireEntites();
