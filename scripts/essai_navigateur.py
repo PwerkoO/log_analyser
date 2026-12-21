@@ -37,6 +37,7 @@ from cdp import ClientCdp, ErreurCdp  # noqa: E402
 CIBLE = (3, 12)
 CODE_OK, CODE_KO, CODE_ENVIRONNEMENT = 0, 1, 2
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
+LOGS_FICTIFS = ("simple.log", "sequence.log", "rafale.log")   # copiés : aucun chemin du poste dans les captures
 LARGEUR, HAUTEUR = 1400, 900
 DELAI_ANALYSE = 60.0
 
@@ -66,6 +67,7 @@ class Contexte:
         self.profils = os.path.join(tmp, "profils")
         self.exports = os.path.join(tmp, "exports")
         self.scenario_traj = os.path.join(tmp, "scenario")
+        self.logs = os.path.join(tmp, "logs")
         self.constats = []  # type: List[Constat]
         self.captures = {}  # type: Dict[str, str]   # étape -> chemin du PNG
         self.scenario = ""
@@ -109,7 +111,7 @@ IDS_UTILISES = {
     "anomalies": ["ano-regles", "ano-lancer", "ano-resultats", "ano-bilan", "ano-lignes"],
     "preanalyse": ["pa-controles", "pa-lancer", "pa-verdict", "pa-lignes", "pa-rapport", "pa-exporter-retour"],
     "regles": ["rg-etat", "rg-modifie", "rg-appliquer", "rg-enregistrer", "rg-messages", "rg-liste"],
-    "trajectoires": ["traj-lancer", "traj-messages", "v3-mesures"],
+    "trajectoires": ["traj-lancer", "traj-messages", "v3-mesures", "v3-temps"],
 }
 
 
@@ -123,7 +125,7 @@ def scenario_demarrage(ctx: Contexte) -> None:
 
 def scenario_recherche(ctx: Contexte) -> None:
     ctx.onglet("recherche")
-    ctx.formulaire("exemple", [os.path.join(FIXTURES, "simple.log")])
+    ctx.formulaire("exemple", [os.path.join(ctx.logs, "simple.log")])
     ctx.js("$('regex').value = 'ERROR'; $('lancer').click(); 1")
     ctx.attendre("!$('resultats').hidden && $('lignes').children.length > 0", DELAI_ANALYSE)
     ctx.verifier("4 résultat(s)" in str(ctx.js("$('bilan').textContent")), "4 résultats ERROR dans simple.log",
@@ -168,7 +170,7 @@ def scenario_exports(ctx: Contexte) -> None:
 
 
 def scenario_anomalies(ctx: Contexte) -> None:
-    ctx.formulaire("controle-exemple", [os.path.join(FIXTURES, "sequence.log"), os.path.join(FIXTURES, "rafale.log")])
+    ctx.formulaire("controle-exemple", [os.path.join(ctx.logs, "sequence.log"), os.path.join(ctx.logs, "rafale.log")])
     ctx.onglet("anomalies")
     ctx.attendre("document.querySelectorAll('#ano-regles input').length > 0")
     ctx.js("$('ano-lancer').click(); 1")
@@ -179,7 +181,7 @@ def scenario_anomalies(ctx: Contexte) -> None:
 
 
 def scenario_preanalyse(ctx: Contexte) -> None:
-    ctx.formulaire("controle-exemple", [os.path.join(FIXTURES, "sequence.log"), os.path.join(FIXTURES, "rafale.log")])
+    ctx.formulaire("controle-exemple", [os.path.join(ctx.logs, "sequence.log"), os.path.join(ctx.logs, "rafale.log")])
     ctx.onglet("preanalyse")
     ctx.attendre("document.querySelectorAll('#pa-controles input').length > 0")
     ctx.js("$('pa-lancer').click(); 1")
@@ -196,7 +198,7 @@ def scenario_preanalyse(ctx: Contexte) -> None:
 def scenario_regles(ctx: Contexte) -> None:
     copie = os.path.join(ctx.profils, "controle-exemple.json")
     avant = empreintes(ctx.profils).get("controle-exemple.json")
-    ctx.formulaire("controle-exemple", [os.path.join(FIXTURES, "rafale.log")])
+    ctx.formulaire("controle-exemple", [os.path.join(ctx.logs, "rafale.log")])
     ctx.onglet("regles")
     ctx.attendre("$('rg-etat').textContent.indexOf('règle(s)') >= 0")
     ctx.verifier("lecture seule" not in str(ctx.js("$('rg-modifie').textContent")), "profil des dossiers modifiable",
@@ -214,7 +216,7 @@ def scenario_regles(ctx: Contexte) -> None:
     ailleurs = os.path.join(ctx.tmp, "ailleurs", "hors-dossier.json")
     os.makedirs(os.path.dirname(ailleurs), exist_ok=True)
     shutil.copy(os.path.join(RACINE, "profiles", "exemple.json"), ailleurs)
-    ctx.formulaire(ailleurs, [os.path.join(FIXTURES, "rafale.log")])
+    ctx.formulaire(ailleurs, [os.path.join(ctx.logs, "rafale.log")])
     ctx.attendre("$('rg-etat').textContent.indexOf('hors-dossier') >= 0")
     raison = ctx.js("$('rg-modifie').textContent")
     ctx.verifier("lecture seule" in str(raison) and ctx.js("$('rg-enregistrer').disabled"),
@@ -230,6 +232,8 @@ def scenario_trajectoires(ctx: Contexte) -> None:
                          "&& $('v3-mesures').textContent", DELAI_ANALYSE)
     ligne = [l for l in str(rendu).splitlines() if l.startswith("rendu")]
     ctx.verifier(True, "scène chargée", ligne[0] if ligne else rendu)
+    # Aux deux tiers du scénario : des traînées et des cônes à voir sur la capture.
+    ctx.js("$('v3-temps').value = 6600; $('v3-temps').dispatchEvent(new Event('input')); 1")
     time.sleep(1.0)   # quelques images dessinées avant la capture
     ctx.capture("trajectoires-vue")
 
@@ -259,11 +263,13 @@ def empreintes(dossier: str) -> Dict[str, str]:
 def preparer(tmp: str) -> Dict[str, str]:
     """Dossiers de l'essai et environnement minimal de l'interface (aucune variable du poste n'y passe)."""
     import generer_scenario   # scripts/ : même dossier
-    for nom in ("profils", "home", "exports", "chrome"):
+    for nom in ("profils", "home", "exports", "chrome", "logs"):
         os.makedirs(os.path.join(tmp, nom))
+    for nom in LOGS_FICTIFS:
+        shutil.copy(os.path.join(FIXTURES, nom), os.path.join(tmp, "logs"))
     for profil in glob.glob(os.path.join(RACINE, "profiles", "*.json")):
         shutil.copy(profil, os.path.join(tmp, "profils"))
-    generer_scenario.ecrire(os.path.join(tmp, "scenario"), 120.0, 3, 7, "enu")
+    generer_scenario.ecrire(os.path.join(tmp, "scenario"), 1800.0, 3, 7, "enu")
     return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.join(tmp, "home"),
             "ANALYSEUR_LOGS_PROFILS": os.path.join(tmp, "profils"), "PYTHONPATH": SRC, "LANG": "C.UTF-8"}
 
