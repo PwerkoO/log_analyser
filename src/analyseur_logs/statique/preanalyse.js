@@ -27,6 +27,7 @@ window.Preanalyse = (function () {
     if (!profil) { return; }
     var zone = $("pa-controles");
     poster("/api/profil", { profile: profil }).then(function (v) {
+      if (profil !== $("profil").value.trim()) { return; }   // profil changé entre-temps : réponse périmée
       p.profil = profil;
       p.controles = v.controles.map(function (c) { return c.nom; });
       var sans = decoches()[profil] || [];
@@ -106,7 +107,11 @@ window.Preanalyse = (function () {
       if (c.description) { resultat.appendChild(element("div", c.description, "pa-description")); }
       tr.appendChild(resultat);
       tr.title = c.details.length ? "cliquer pour le détail" : "";
+      tr.tabIndex = 0;   // utilisable au clavier : Entrée ou Espace ouvre le détail
       tr.addEventListener("click", function () { montrerDetail(i, tr); });
+      tr.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); montrerDetail(i, tr); }
+      });
       corps.appendChild(tr);
     });
     $("pa-detail").hidden = true;

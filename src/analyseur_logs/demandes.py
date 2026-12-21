@@ -245,6 +245,9 @@ def formulaire_anomalies(donnees: Any) -> FormulaireAnomalies:
     return FormulaireAnomalies(commun, regles, compter, sans_incomplets, details)
 
 
+DETAILS_PREANALYSE_MAX = 1000   # cas listés par contrôle au plus dans l'interface (la page les affiche tous)
+
+
 @dataclass(frozen=True)
 class FormulairePreanalyse:
     """Pré-analyse demandée par l'interface : formulaire commun, contrôles retenus, cas listés au plus."""
@@ -266,8 +269,10 @@ def formulaire_preanalyse(donnees: Any) -> FormulairePreanalyse:
         erreurs.extend(erreur.erreurs)
     controles = _textes(donnees, "checks", erreurs)
     details = donnees.get("details")
-    if details is not None and (isinstance(details, bool) or not isinstance(details, int) or details < 1):
-        erreurs.append(ErreurValidation("details", "entier ≥ 1 attendu (cas listés par contrôle)"))
+    if details is not None and (isinstance(details, bool) or not isinstance(details, int)
+                                or not 1 <= details <= DETAILS_PREANALYSE_MAX):
+        erreurs.append(ErreurValidation("details", "entier de 1 à %d attendu (cas listés par contrôle)"
+                                        % DETAILS_PREANALYSE_MAX))
     if erreurs or commun is None:
         raise ErreurConfig(SOURCE_FORMULAIRE, erreurs)
     return FormulairePreanalyse(commun, controles, details)

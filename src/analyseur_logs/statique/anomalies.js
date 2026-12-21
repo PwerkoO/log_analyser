@@ -27,6 +27,7 @@ window.Anomalies = (function () {
     if (!profil) { return; }   // relu à chaque affichage : des règles ont pu changer dans l'onglet Règles
     var zone = $("ano-regles");
     poster("/api/profil", { profile: profil }).then(function (p) {
+      if (profil !== $("profil").value.trim()) { return; }   // profil changé entre-temps : réponse périmée
       a.profil = profil;
       a.regles = p.regles_anomalies;
       var sans = decochees()[profil] || [];

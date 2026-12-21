@@ -35,7 +35,8 @@ class TestFormulaire(unittest.TestCase):
         f = formulaire_preanalyse({"profile": "p", "files": ["f"], "checks": ["a", "a"], "details": 3})
         self.assertEqual((f.controles, f.details), (("a", "a"), 3))
         self.assertEqual(formulaire_preanalyse({"profile": "p", "files": ["f"]}).details, None)
-        for details in (0, True, "3", 1.5):
+        self.assertEqual(formulaire_preanalyse({"profile": "p", "files": ["f"], "details": 1000}).details, 1000)
+        for details in (0, True, "3", 1.5, 1001):
             with self.assertRaises(ErreurConfig) as c:
                 formulaire_preanalyse({"profile": "p", "files": ["f"], "details": details})
             self.assertEqual([e.chemin for e in c.exception.erreurs], ["details"])

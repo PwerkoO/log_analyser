@@ -579,6 +579,7 @@ def tache_preanalyse(formulaire: FormulairePreanalyse, reglages: Reglages, ctx: 
                                       bornes_periode(a, demande), bilan.total.entrees)
         synthese.provenance = construire_provenance(
             ["interface", "pre-analyse"], os.getcwd(), commun.profil, lu.sha256, a.profil.version,
+            # `par_fichier` suit l'ordre de `a.fichiers` (un bilan par fichier lu), comme dans la CLI
             [(chemin, s.octets_total, s.modifie_ns) for chemin, s in zip(a.fichiers, bilan.par_fichier)], genere_le())
         return ResultatPreanalyse(a.fichiers, a.profil, bilan, synthese)
 
