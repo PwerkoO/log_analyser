@@ -474,10 +474,10 @@ section `trajectories` du profil (grammaire : `docs/grammaire.md` §13), sur tou
 Le résumé donne, par entité, la période, le nombre de positions, les points gardés pour l'affichage (au plus
 `max_points` points réels : premier, dernier et extrêmes de chaque tranche de temps), les morceaux de
 trajectoire (coupés par un silence plus long que `break_after`) et la portée ; puis les cônes par type.
-`--format csv` donne une ligne par entité, `--format json` la scène complète (celle de la vue 3D).
+`--format csv` donne une ligne par entité, `--format json` la scène complète (celle de la vue 3D). Une réponse (`cones.results`) est rattachée à son cône par l'identifiant dans la fenêtre `within` (100 ms par défaut) ; un cône sans réponse vaut « Rien trouvé ». Le résumé texte ne donne pas encore les réponses : leur bilan (réponses, tardives, orphelines, incomplètes) est dans `--format json` et dans la vue 3D.
 
 La section ne contient aucun format de ligne : elle nomme une règle d'entrée pour les positions et une pour les
-cônes, et les champs qu'elles extraient (identifiant, x, y, z ; type, azimut et élévation de début et de fin).
+cônes, et les champs qu'elles extraient (identifiant, x, y, z ; type, azimut et élévation de début et de fin ; identifiant du cône, et pour les réponses leur règle, leur identifiant et leur valeur).
 Repère : X vers l'est, Y vers le nord, Z vers le haut ; azimut en degrés depuis le nord, dans le sens horaire ;
 élévation depuis l'horizontale. Exemple complet, au format de ligne inventé : `profiles/trajectoires-exemple.json`.
 
@@ -671,14 +671,15 @@ un clic sur une ligne relit l'entrée complète dans le log ; **Exporter en CSV*
 
 **Onglet Trajectoires** : **Lire les trajectoires** (profil avec une section `trajectories`), puis la vue 3D
 occupe toute la fenêtre :
-- **Lecture** fait défiler le temps du log (vitesse ×1 à ×3600) ; le curseur choisit un instant ; la
+- **Lecture** fait défiler le temps du log (vitesse ×0,1 à ×3600) ; le curseur choisit un instant ; la
   **traînée** montre les dernières minutes de chaque entité.
 - Souris, comme une carte : glisser déplace, clic droit (ou Maj + glisser) tourne, molette zoome vers le point
   visé, double-clic recadre. **2D (dessus)** donne la vue de dessus. Un clic sur un point donne sa date, ses
   coordonnées et son `fichier:ligne`.
 - **Cônes joués** : les cônes actifs à l'instant, des onglets par type de cône (tous affichés au départ ; un clic
   masque ou réaffiche un type), la liste des cônes joués (un clic y amène la lecture) et **Précédent** /
-  **Suivant**.
+  **Suivant**. **−10 ms** et **+10 ms** reculent ou avancent de 10 ms du temps du log : on voit l'attente, puis l'arrivée d'une réponse.
+  Avec des réponses : l'étiquette du cône donne la réponse (« En attente… » pendant la fenêtre, puis la valeur ou « Rien trouvé ») ; une réponse tardive est marquée ⚠. Des onglets par réponse se combinent avec les types ; **Bilan des réponses** (type × réponse) : un clic sur une case ne garde que ces cônes (« Tout afficher » rétablit) ; « Colorer les cônes par réponse » prend la couleur de la réponse.
 - **Plein écran** (en bas à droite de la vue) : la vue sur tout l'écran ; Échap pour revenir. Le panneau de
   gauche se redimensionne par sa poignée et se replie par `‹‹`.
 - En haut à droite, **images/s** et le rendu utilisé (WebGL, ou Canvas 2D quand la carte graphique n'est pas

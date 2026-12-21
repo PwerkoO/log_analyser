@@ -99,5 +99,7 @@ des paires `clé=valeur` comme la ligne de position. Le type est une valeur nomm
 l'ordre des clés est libre ; une clé ajoutée plus tard (`siteId=…`, portée) ne casse pas la lecture. Angles en degrés,
 point décimal, exposant Java admis. La forme actuelle `Pixel (elStart …)` reste lue pendant la transition.
 
+Réponse proposée (2026-12-21, non confirmée) : chaque cône porte aussi un identifiant (`Cone played {type=Beam1, …, id=1041}`), et sa réponse arrive sur une ligne `Beam result {id=1041, result=3}`, en général moins de 100 ms après le cône (parfois plus tard, ou pas du tout : rien trouvé). Le profil `trajectoires-enu.json` la lit par `cones.id` et `cones.results` (grammaire §13). Valeurs 1 à 7 : libellés et couleurs à confirmer avec le code Java.
+
 ## Prochaine étape
 Grammaire fixée (`docs/grammaire.md`), fixtures (`tests/fixtures/`, `profiles/exemple.json`), cœur, sous-commandes `check` et `search`. Étapes suivantes : `stats`, `anomalies`, `report`, puis l'interface graphique (voir `BACKLOG.md`).

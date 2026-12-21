@@ -85,10 +85,10 @@ réduite à la moitié de l'écran.
 
 Durée de la lecture des 8 h de scénario (de « Lire » à la vue affichée) : `________`
 
-Variante dans le format réel des lignes (« Entity EntitiId{…} is now at ENU position … », « Pixel (…) » et la forme proposée « Cone played {type=Beam1, …} ») :
+Variante dans le format réel des lignes (« Entity EntitiId{…} is now at ENU position … », « Pixel (…) » et la forme proposée « Cone played {type=Beam1, …, id=…} », suivie de « Beam result {id=…, result=…} ») :
 `python3 generer_scenario.py --format enu --dossier scenario-enu`, puis profil `trajectoires-enu`, fichiers le dossier
 `scenario-enu/`. Les entités s'appellent « SITE-1.radar.3 » ? `________` ; si de vrais logs sont disponibles sur la VM,
-les essayer aussi avec ce profil : nombre d'entités et de cônes, « positions incomplètes » : `________` ; onglets de cônes « Pixel », « Beam1 », « Beam2 » ? `________`
+les essayer aussi avec ce profil : nombre d'entités et de cônes, « positions incomplètes » : `________` ; onglets de cônes « Pixel », « Beam1 », « Beam2 » ? `________` Réponses (profil `trajectoires-enu`) : combien de réponses, d'orphelines et d'incomplètes au bilan ? `________` ; les libellés « Résultat 1 » à « Résultat 7 » sont-ils à remplacer par les vrais (quelles valeurs apparaissent) ? `________`
 
 ## 6. Autres onglets, sur le profil d'essai
 
