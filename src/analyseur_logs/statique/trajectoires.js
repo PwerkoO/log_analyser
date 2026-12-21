@@ -104,6 +104,9 @@
   let matrice = null, vue = null, oeil = [0, 0, 1], largeur = 1, hauteur = 1, dpr = 1;
   let typesAffiches = new Set(), cacheCones = new Map();
   const images = [];
+  const durees = { dessin: 0, textes: 0, page: 0, intervalle: 0 };   // ms par image, moyenne glissante (diagnostic de fluidité)
+  let derniereImage = null;
+  function lisser(cle, v) { durees[cle] = durees[cle] ? durees[cle] * 0.9 + v * 0.1 : v; }
 
   function plage(i) {   // { debut, fin, frac, actif } des points visibles au temps t, ou null avant la 1re position
     const T = d.T[i];
@@ -393,7 +396,7 @@
   function ecrire(txt, p, couleur, alignement) { ctxTexte.fillStyle = couleur; ctxTexte.textAlign = alignement || "left"; ctxTexte.fillText(txt, p[0], p[1]); }
   function dessinerTextes(grille, cones) {
     ctxTexte.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctxTexte.clearRect(0, 0, largeur, hauteur);
+    if (ctxTexte !== ctx) ctxTexte.clearRect(0, 0, largeur, hauteur);   // sans WebGL : textes sur la même toile, déjà peinte
     ctxTexte.textBaseline = "middle";
     if ($("v3-grille").checked) {
       ctxTexte.font = "11px system-ui, sans-serif";
@@ -574,14 +577,20 @@
       t += dt * parseFloat($("v3-vitesse").value);
       if (t >= d.duree) { t = d.duree; arreterLecture(); }
     }
+    const t0 = performance.now();
     calculerMatrice();
     const grille = calculerGrille(), cones = d.porteeCone ? conesActifs() : [];
     if (gl) dessinerGL(grille, cones); else dessiner2D(grille, cones);
+    const t1 = performance.now();
     dessinerTextes(grille, cones);
+    const t2 = performance.now();
     majPanneau(cones);
     majEvenements();
     $("v3-echelle").textContent = "grille : " + distanceTexte(grille.pas) + " par case";
     const maintenant = performance.now();
+    lisser("dessin", t1 - t0); lisser("textes", t2 - t1); lisser("page", maintenant - t2);
+    if (derniereImage !== null && maintenant - derniereImage < 500) lisser("intervalle", maintenant - derniereImage);
+    derniereImage = maintenant;
     images.push(maintenant);
     while (images.length && maintenant - images[0] > 1000) images.shift();
     if (enLecture || mouvement) demander(); else dernierInstant = null;
@@ -668,7 +677,10 @@
     const recentes = images.length && performance.now() - images[images.length - 1] < 1100;
     const logiciel = /swiftshader|llvmpipe|software|softpipe/i.test(nomRendu);
     $("v3-mesures").textContent = "images/s  " + (recentes ? images.length : "– (au repos)") + "\nrendu     " +
-      (gl ? (logiciel ? "WebGL logiciel" : "WebGL matériel") : "Canvas 2D (sans WebGL)");
+      (gl ? (logiciel ? "WebGL logiciel" : "WebGL matériel") : "Canvas 2D (sans WebGL)") +
+      (recentes ? "\ndessin    " + nombreFr(durees.dessin, 1) + " ms\ntextes    " + nombreFr(durees.textes, 1) + " ms" +
+        "\npanneau   " + nombreFr(durees.page, 1) + " ms\nimage     " + nombreFr(durees.intervalle, 1) + " ms" : "") +
+      "\ntoile     " + Math.round(largeur * dpr) + " × " + Math.round(hauteur * dpr) + " px (×" + nombreFr(dpr, 2) + ")";
   }, 300);
 
   // ---------- Événements de la page ----------
@@ -676,9 +688,10 @@
   function brancher() {
     if (pret) return;
     pret = true;
-    ctx = $("v3-c2d").getContext("2d"); ctxTexte = $("v3-texte").getContext("2d");
+    ctx = $("v3-c2d").getContext("2d", { alpha: false }); ctxTexte = $("v3-texte").getContext("2d");
     try { initGL(); } catch (e) { gl = null; nomRendu = "erreur : " + e.message; }
     $("v3-gl").hidden = !gl; $("v3-c2d").hidden = !!gl;
+    if (!gl) { ctxTexte = ctx; $("v3-texte").hidden = true; }   // un seul calque opaque : moins de pixels à composer
     const plan = document.createElement("div");
     plan.style.position = "relative";
     $("v3-evenements").appendChild(plan);
