@@ -9,6 +9,7 @@
 <script src="/statique/app.js" defer></script>
 <script src="/statique/regles.js" defer></script>
 <script src="/statique/anomalies.js" defer></script>
+<script src="/statique/preanalyse.js" defer></script>
 </head>
 <body>
 <header class="barre">
@@ -16,6 +17,7 @@
   <nav class="onglets" role="tablist" id="onglets">
     <button class="onglet actif" type="button" role="tab" aria-selected="true" data-onglet="recherche">Recherche</button>
     <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="anomalies">Anomalies</button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="preanalyse">Pré-analyse</button>
     <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="trajectoires">Trajectoires</button>
     <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="regles">Règles</button>
   </nav>
@@ -229,6 +231,55 @@
       </div>
       <ul id="ano-detail-entrees" class="ano-entrees"></ul>
       <pre id="ano-detail-texte" hidden></pre>
+    </div>
+  </section>
+  </div>
+
+  <div id="onglet-preanalyse" hidden>
+  <section class="carte" aria-label="Pré-analyse">
+    <div class="grille">
+      <span class="intitule">Contrôles</span>
+      <div id="pa-controles" class="choix" role="group" aria-label="Contrôles « interdit » et « attendu » du profil">
+        <span class="discret">choisissez un profil</span>
+      </div>
+      <span></span><p class="aide" data-champ="checks"></p>
+
+      <label for="pa-details">Cas listés</label>
+      <input id="pa-details" class="nombre-court" inputmode="numeric" placeholder="profil">
+      <span></span><p class="aide" data-champ="details"></p>
+    </div>
+    <div class="ligne actions">
+      <button id="pa-lancer" class="principal" type="button">Vérifier les fichiers</button>
+      <button id="pa-annuler" type="button" disabled>Annuler</button>
+      <progress id="pa-barre" max="100" hidden></progress>
+      <span id="pa-progression" class="discret"></span>
+    </div>
+    <div id="pa-messages" class="messages" role="status"></div>
+  </section>
+
+  <section id="pa-resultats" class="carte" aria-label="Verdicts" hidden>
+    <div class="ligne">
+      <strong id="pa-verdict"></strong>
+      <span class="espace"></span>
+      <a id="pa-rapport" class="bouton" href="/api/preanalyse/rapport.html" download>Rapport HTML</a>
+      <a id="pa-exporter" class="bouton" href="/api/preanalyse/export.csv" download>Exporter en CSV</a>
+    </div>
+    <p id="pa-periode" class="discret"></p>
+    <div class="tableau pa-tableau">
+      <table>
+        <thead><tr><th>verdict</th><th>contrôle</th><th>type</th><th>résultat</th></tr></thead>
+        <tbody id="pa-lignes"></tbody>
+      </table>
+    </div>
+    <div id="pa-detail" class="detail" hidden>
+      <div class="ligne">
+        <strong id="pa-detail-titre"></strong>
+        <span class="espace"></span>
+        <button id="pa-fermer-detail" type="button">Fermer</button>
+      </div>
+      <pre id="pa-detail-lignes" class="pa-lignes-detail"></pre>
+      <ul id="pa-positions" class="ano-entrees"></ul>
+      <pre id="pa-entree" hidden></pre>
     </div>
   </section>
   </div>

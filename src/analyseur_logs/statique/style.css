@@ -323,3 +323,14 @@ textarea.code { width: 100%; font: 13px/1.45 var(--mono); }
 @media (prefers-color-scheme: dark) { .ano-rafale { color: #f59e0b; } }
 .ano-entrees { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .ano-entrees button { font-family: var(--mono); font-size: 13px; padding: 2px 8px; }
+
+/* ---------- Onglet Pré-analyse ---------- */
+.pa-tableau td { cursor: pointer; white-space: normal !important; }
+.pa-statut { display: inline-block; min-width: 92px; text-align: center; padding: 0 7px; border-radius: 10px;
+             font: 600 12px/1.6 system-ui, sans-serif; border: 1px solid var(--bord); }
+.pa-OK { color: #15803d; border-color: #15803d; }
+.pa-KO { color: var(--danger); border-color: var(--danger); }
+.pa-INCERTAIN { color: #b45309; border-color: #d97706; }
+@media (prefers-color-scheme: dark) { .pa-OK { color: #4ade80; border-color: #4ade80; } .pa-INCERTAIN { color: #f59e0b; } }
+.pa-description { color: var(--discret); }
+.pa-lignes-detail { max-height: 40vh; }

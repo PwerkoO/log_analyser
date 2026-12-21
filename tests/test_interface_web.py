@@ -113,7 +113,7 @@ class TestCoherencePage(unittest.TestCase):
         from analyseur_logs.config import OPERATEURS_FEUILLE
         regles = self.scripts["regles.js"]
         self.assertIn('data-onglet="regles"', self.page)
-        self.assertIn('var ONGLETS = ["recherche", "anomalies", "trajectoires", "regles"];', self.script)
+        self.assertIn('var ONGLETS = ["recherche", "anomalies", "preanalyse", "trajectoires", "regles"];', self.script)
         self.assertIn('window.Regles.ouvrir(false)', self.script)
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, regles)
@@ -135,6 +135,18 @@ class TestCoherencePage(unittest.TestCase):
                       "/api/anomalies/export.csv"):
             self.assertIn(route, ano + self.page)
         self.assertNotIn("Regle", ano)   # types de règle : listes prêtes du serveur (regles_anomalies)
+
+    def test_onglet_preanalyse_branche(self) -> None:
+        pa = self.scripts["preanalyse.js"]
+        self.assertIn('data-onglet="preanalyse"', self.page)
+        self.assertIn('preanalyse: { barre: "pa-barre"', self.script)
+        self.assertIn('window.Preanalyse.montrer(travail)', self.script)
+        for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+            self.assertNotIn(interdit, pa)
+        for route in ("/api/preanalyse", "/api/preanalyse/entree?", "/api/preanalyse/export.csv",
+                      "/api/preanalyse/rapport.html"):
+            self.assertIn(route, pa + self.page)
+        self.assertNotIn("forbidden", pa)   # types de contrôle : textes prêts du serveur
 
     def test_aucun_symbole_absent_des_polices_courantes(self) -> None:
         for texte in [self.page] + list(self.scripts.values()):   # ⏸ s'affichait en carré vide sous WSL
