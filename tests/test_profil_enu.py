@@ -16,6 +16,8 @@ LIGNES = [
     "2026-12-22 10:00:01:500 INFO  For Entity{siteId=A, application=B, entityId=C} is now at ENU position x:abc, y:1, z:1",
     "2026-12-22 10:00:02:000 INFO  For Entity{siteId=A, entityId=C} is now at ENU position x:1, y:1, z:1",
     "2026-12-22 10:00:02:500 INFO  autre message",
+    "2026-12-22 10:00:03:000 INFO  Beam1 (elStart 0, elStop 25, azStart 10, azStop 60)",
+    "2026-12-22 10:00:03:500 INFO  Beam-Large_2 (elStart 0, elStop 5, azStart 100, azStop 220)",
 ]
 
 
@@ -33,10 +35,12 @@ class TestProfilEnu(unittest.TestCase):
         self.assertEqual([(e.nom, e.positions) for e in scene.entites], [("A.B.C", 2), ("site 2.app.42", 1)])
         # x:abc (valeur invalide) et l'entité sans « application » : positions incomplètes, comptées.
         self.assertEqual(scene.positions_incompletes, 2)
-        self.assertEqual(len(scene.cones), 1)
+        self.assertEqual(len(scene.cones), 3)
         cone = scene.cones[0]
         self.assertEqual((cone.el1, cone.el2, cone.az1, cone.az2), (0.5, 12.0, 350.0, 20.75))
-        self.assertIsNone(cone.type)
+        # Le type est le mot devant « (elStart » : un onglet par valeur trouvée, sans liste à tenir.
+        self.assertEqual([c.type for c in scene.cones], ["Pixel", "Beam1", "Beam-Large_2"])
+        self.assertEqual([t[0] for t in scene.types_cones], ["Pixel", "Beam1", "Beam-Large_2"])
         self.assertEqual((scene.unite, scene.portee_cones), ("m", 300000.0))
 
     def test_derniere_ligne_sans_fin_de_ligne_et_fichier_vide(self) -> None:

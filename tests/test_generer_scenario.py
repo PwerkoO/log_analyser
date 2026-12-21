@@ -36,6 +36,7 @@ class TestScenario(unittest.TestCase):
         self.assertEqual(sorted(e.nom for e in scene.entites), ["SITE-1.radar.1", "SITE-1.radar.3", "SITE-2.radar.2"])
         self.assertGreater(len(scene.cones), 5)
         self.assertEqual((scene.positions_incompletes, scene.cones_incomplets), (0, 0))
+        self.assertEqual({c.type for c in scene.cones}, {"Pixel", "Beam1", "Beam2"})
         self.assertEqual(scene.unite, "m")
 
     def test_deterministe(self) -> None:

@@ -88,7 +88,7 @@ Durée de la lecture des 8 h de scénario (de « Lire » à la vue affichée) : 
 Variante dans le format réel des lignes (« For Entity{…} is now at ENU position … », « Pixel (…) ») :
 `python3 generer_scenario.py --format enu --dossier scenario-enu`, puis profil `trajectoires-enu`, fichiers le dossier
 `scenario-enu/`. Les entités s'appellent « SITE-1.radar.3 » ? `________` ; si de vrais logs sont disponibles sur la VM,
-les essayer aussi avec ce profil : nombre d'entités et de cônes, « positions incomplètes » : `________`
+les essayer aussi avec ce profil : nombre d'entités et de cônes, « positions incomplètes » : `________` ; onglets de cônes « Pixel », « Beam1 », « Beam2 » ? `________`
 
 ## 6. Autres onglets, sur le profil d'essai
 

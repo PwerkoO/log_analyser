@@ -34,6 +34,7 @@ def lire_duree(texte: str) -> float:
 
 
 FORMATS = ("exemple", "enu")
+TYPES_ENU = {"suivi": "Pixel", "recherche": "Beam1", "balayage": "Beam2"}   # cônes du format enu
 PROFILS = {"exemple": "profiles/trajectoires-exemple.json", "enu": "profiles/trajectoires-enu.json"}
 
 
@@ -52,9 +53,9 @@ def ligne_position(format_: str, t: float, fichier: int, numero: int, x: float, 
 
 
 def ligne_cone(format_: str, t: float, type_: str, az1: float, az2: float, el1: float, el2: float) -> str:
-    if format_ == "enu":   # le format réel n'a pas de type de cône
-        return "%s INFO  Pixel (elStart %r, elStop %r, azStart %r, azStop %r)" % (
-            horodatage(t, ":"), round(el1, 2), round(el2, 2), round(az1, 2), round(az2, 2))
+    if format_ == "enu":   # format réel : le type est le mot devant « (elStart »
+        return "%s INFO  %s (elStart %r, elStop %r, azStart %r, azStop %r)" % (
+            horodatage(t, ":"), TYPES_ENU[type_], round(el1, 2), round(el2, 2), round(az1, 2), round(az2, 2))
     return "%s INFO  [conduite] joue le cone %s azimuth : %.1f -> %.1f elevation : %.1f -> %.1f" % (
         horodatage(t), type_, az1, az2, el1, el2)
 

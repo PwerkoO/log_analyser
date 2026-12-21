@@ -27,9 +27,10 @@
     },
     {
       "name": "cone",
-      "match": {"field": "message", "regex": "\\bPixel \\(elStart "},
+      "match": {"field": "message", "regex": "\\b[A-Za-z][\\w-]* \\(elStart "},
       "action": "extract",
       "fields": {
+        "sorte": {"source": "message", "regex": "\\b(?P<v>[A-Za-z][\\w-]*) \\(elStart ", "type": "str"},
         "el_debut": {"source": "message", "regex": "\\belStart\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
         "el_fin": {"source": "message", "regex": "\\belStop\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
         "az_debut": {"source": "message", "regex": "\\bazStart\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
@@ -50,6 +51,7 @@
     },
     "cones": {
       "rule": "cone",
+      "type": "sorte",
       "azimuth_start": "az_debut", "azimuth_end": "az_fin",
       "elevation_start": "el_debut", "elevation_end": "el_fin",
       "range": 300000,
