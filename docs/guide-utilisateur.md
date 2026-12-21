@@ -689,7 +689,7 @@ de** saute à une date ; un clic sur une ligne montre ses entrées, un clic sur 
 log. **Exporter en CSV** donne les mêmes colonnes que `anomalies --format csv` (pour la règle affichée, ou toutes).
 
 **Onglet Règles** : voir et modifier les règles du profil du formulaire commun. Chaque règle est racontée en
-français ; **Modifier** (ou un clic sur la règle) l'ouvre ; **Règle d'entrée**, **Fenêtre (rafale)** et
+français ; un clic sur la règle l'ouvre dans l'éditeur ; **Règle d'entrée**, **Fenêtre (rafale)** et
 **Séquence (A puis B)** en ajoutent une ; **↑** et **↓** changent l'ordre (les règles s'appliquent dans cet ordre) ;
 **Supprimer** la retire. Rien n'est écrit avant **Enregistrer dans le fichier**.
 - Une règle d'entrée s'édite comme un formulaire : conditions en arbre (**TOUTES** / **AU MOINS UNE** / **PAS** ;

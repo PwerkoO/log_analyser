@@ -85,11 +85,12 @@ L'interface de l'étape 5 reste ouverte. Le profil `essai` est une copie : on pe
 de production n'est pas touché). En haut de la page, « Modifier » : profil **essai** (le nom, pas un chemin : seul
 un profil choisi par son nom s'enregistre), fichiers : le dossier `logs/`.
 
-1. **Recherche** : cocher la règle `erreur-lente`, « Rechercher ». Nombre de résultats : `________`
-2. **Anomalies** : « Chercher les anomalies ». Première ligne du bilan : `________`
+1. **Recherche** : cocher la règle `extraire-requete`, « Rechercher ». Nombre de résultats (attendu : 13) : `________`
+2. **Anomalies** : « Chercher les anomalies ». Première ligne du bilan (attendu : « 9 détection(s) … ») : `________`
    Un clic sur une détection, puis sur une de ses entrées : l'entrée complète s'affiche ? `________`
-3. **Règles** : ouvrir `erreur-lente`, changer `500ms` en `2s`, « Appliquer », « Tester sur les fichiers » :
-   `________` entrée(s). Puis « Enregistrer dans le fichier ». Dans le terminal, `ls profils` montre une copie
+3. **Règles** : ouvrir `extraire-requete`, « Tester sur les fichiers » (attendu : 13 entrées). Retirer la condition
+   « commence par RESP » (bouton ×), « Appliquer », tester de nouveau (attendu : 8) : `________`
+   Puis « Enregistrer dans le fichier ». Dans le terminal, `ls profils` montre une copie
    `essai.json.AAAA-MM-JJ-HHMM.bak` ? `________`
 
 Rien d'anormal à l'écran (mise en page, boutons qui ne répondent pas, message d'erreur) ? `________`

@@ -153,7 +153,6 @@ window.Regles = (function () {
       bas.disabled = i === r.regles.length - 1;
       tete.appendChild(haut);
       tete.appendChild(bas);
-      tete.appendChild(bouton("Modifier", "ouvrir dans l'éditeur", function () { ouvrirEditeur(i); }));
       tete.appendChild(bouton("Supprimer", "retirer cette règle du profil", function () { supprimer(i); }));
       carte.appendChild(tete);
       var ul = element("ul", null, "rg-recit");
@@ -161,6 +160,7 @@ window.Regles = (function () {
       if (p) { p.enfants.forEach(function (e) { ul.appendChild(recit(e)); }); }
       carte.appendChild(ul);
       erreurs.forEach(function (e) { carte.appendChild(element("p", e.champ + " : " + e.message, "erreur")); });
+      carte.title = "cliquer pour ouvrir la règle dans l'éditeur";
       carte.addEventListener("click", function () { ouvrirEditeur(i); });
       liste.appendChild(carte);
     });
