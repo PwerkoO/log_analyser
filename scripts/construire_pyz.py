@@ -114,6 +114,7 @@ def ecrire_livraison(dossier: Path, racine: Path = RACINE) -> List[Path]:
 # Dossier à copier tel quel sur la VM pour la fiche docs/essai-vm.md : (source dans le dépôt, nom dans le dossier).
 FICHIERS_ESSAI_VM = (
     ("profiles/trajectoires-exemple.json", "profils/trajectoires-exemple.json"),
+    ("profiles/trajectoires-enu.json", "profils/trajectoires-enu.json"),   # format réel des lignes (2026-12-22)
     ("profiles/controle-exemple.json", "profils/essai.json"),   # copie : l'onglet Règles peut la modifier sans risque
     ("tests/fixtures/rafale.log", "logs/rafale.log"),
     ("tests/fixtures/sequence.log", "logs/sequence.log"),

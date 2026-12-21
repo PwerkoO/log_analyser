@@ -1,0 +1,48 @@
+"""Tests de profiles/trajectoires-enu.json sur les lignes réelles données par l'utilisateur (2026-12-22)."""
+import os
+import tempfile
+import unittest
+
+from analyseur_logs.ordre import Reglages
+from analyseur_logs.trajectoires import analyser
+
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROFIL = os.path.join(RACINE, "profiles", "trajectoires-enu.json")
+LIGNES = [
+    "2026-12-22 10:00:00:000 INFO  For Entity{siteId=A, application=B, entityId=C} is now at ENU position x:1500.25, y:-2000, z:300.5",
+    "2026-12-22 10:00:00:250 INFO  Pixel (elStart 0.5, elStop 12, azStart 350, azStop 20.75)",
+    "2026-12-22 10:00:00:500 INFO  For Entity{siteId=A, application=B, entityId=C} is now at ENU position x:1.5E3, y:-1999.5, z:1.0E-4",
+    "2026-12-22 10:00:01:000 DEBUG For Entity{siteId=site 2, application=app, entityId=42} is now at ENU position x:-0.5, y:0.0, z:-3",
+    "2026-12-22 10:00:01:500 INFO  For Entity{siteId=A, application=B, entityId=C} is now at ENU position x:abc, y:1, z:1",
+    "2026-12-22 10:00:02:000 INFO  For Entity{siteId=A, entityId=C} is now at ENU position x:1, y:1, z:1",
+    "2026-12-22 10:00:02:500 INFO  autre message",
+]
+
+
+class TestProfilEnu(unittest.TestCase):
+    def lire(self, lignes, fin: str = "\n"):   # type: ignore[no-untyped-def]
+        with tempfile.TemporaryDirectory() as dossier:
+            chemin = os.path.join(dossier, "a.log")
+            with open(chemin, "w", encoding="utf-8", newline="") as f:
+                f.write("\n".join(lignes) + fin)
+            with open(PROFIL, encoding="utf-8") as f:
+                return analyser([chemin], f.read(), PROFIL, Reglages(processus=1))[0]
+
+    def test_lignes_reelles(self) -> None:
+        scene = self.lire(LIGNES)
+        self.assertEqual([(e.nom, e.positions) for e in scene.entites], [("A.B.C", 2), ("site 2.app.42", 1)])
+        # x:abc (valeur invalide) et l'entité sans « application » : positions incomplètes, comptées.
+        self.assertEqual(scene.positions_incompletes, 2)
+        self.assertEqual(len(scene.cones), 1)
+        cone = scene.cones[0]
+        self.assertEqual((cone.el1, cone.el2, cone.az1, cone.az2), (0.5, 12.0, 350.0, 20.75))
+        self.assertIsNone(cone.type)
+        self.assertEqual((scene.unite, scene.portee_cones), ("m", 300000.0))
+
+    def test_derniere_ligne_sans_fin_de_ligne_et_fichier_vide(self) -> None:
+        self.assertEqual(len(self.lire(LIGNES[:1], fin="").entites), 1)
+        self.assertEqual(self.lire([], fin="").entites, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

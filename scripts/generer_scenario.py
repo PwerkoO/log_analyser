@@ -4,6 +4,7 @@
 
     python3 scripts/generer_scenario.py                          10 min, 6 entités, dans out/scenario/
     python3 scripts/generer_scenario.py --duree 8h --entites 10  8 h (≈ 1,15 million de positions, ≈ 100 Mo)
+    python3 scripts/generer_scenario.py --format enu             lignes du vrai format (profiles/trajectoires-enu.json)
 
 Deux fichiers (`radar-1.log`, `radar-2.log`) qui se chevauchent dans le temps : chaque entité est suivie par
 l'un des deux, une position toutes les 250 ms (km), quelques lignes écrites en retard. Les cônes partent de
@@ -32,16 +33,38 @@ def lire_duree(texte: str) -> float:
     return float(texte)
 
 
-def horodatage(secondes: float) -> str:
+FORMATS = ("exemple", "enu")
+PROFILS = {"exemple": "profiles/trajectoires-exemple.json", "enu": "profiles/trajectoires-enu.json"}
+
+
+def horodatage(secondes: float, separateur: str = ".") -> str:
     instant = DEBUT + datetime.timedelta(seconds=secondes)
-    return instant.strftime("%Y-%m-%d %H:%M:%S.") + "%03d" % (instant.microsecond // 1000)
+    return instant.strftime("%Y-%m-%d %H:%M:%S") + separateur + "%03d" % (instant.microsecond // 1000)
+
+
+def ligne_position(format_: str, t: float, fichier: int, numero: int, x: float, y: float, z: float) -> str:
+    """Une position (km) écrite dans le format choisi : `enu` = format réel (Logback, mètres, A.B.C)."""
+    if format_ == "enu":
+        return ("%s INFO  For Entity{siteId=SITE-%d, application=radar, entityId=%d} is now at ENU position "
+                "x:%r, y:%r, z:%r" % (horodatage(t, ":"), fichier + 1, numero, round(x * 1000, 2), round(y * 1000, 2),
+                                      round(z * 1000, 2)))
+    return "%s INFO  [radar-%d] POS id=OBJ-%03d x=%.3f y=%.3f z=%.3f" % (horodatage(t), fichier + 1, numero, x, y, z)
+
+
+def ligne_cone(format_: str, t: float, type_: str, az1: float, az2: float, el1: float, el2: float) -> str:
+    if format_ == "enu":   # le format réel n'a pas de type de cône
+        return "%s INFO  Pixel (elStart %r, elStop %r, azStart %r, azStop %r)" % (
+            horodatage(t, ":"), round(el1, 2), round(el2, 2), round(az1, 2), round(az2, 2))
+    return "%s INFO  [conduite] joue le cone %s azimuth : %.1f -> %.1f elevation : %.1f -> %.1f" % (
+        horodatage(t), type_, az1, az2, el1, el2)
 
 
 def azimut(x: float, y: float) -> float:
     return (math.degrees(math.atan2(x, y)) + 360.0) % 360.0
 
 
-def generer(duree: float, entites: int, graine: int) -> Tuple[List[Tuple[float, int, str]], List[Tuple[float, str]], int]:
+def generer(duree: float, entites: int, graine: int,
+            format_: str = "exemple") -> Tuple[List[Tuple[float, int, str]], List[Tuple[float, str]], int]:
     """(positions (t, fichier, ligne), cônes (t, ligne), nombre de positions) ; fichier 0 ou 1."""
     rng = random.Random(graine)
     n = int(duree / PAS) + 1
@@ -57,7 +80,6 @@ def generer(duree: float, entites: int, graine: int) -> Tuple[List[Tuple[float, 
         fin = int(rng.uniform(0.8, 1.0) * n) if rng.random() < 0.3 else n                  # disparaît avant la fin
         trou = (int(n * rng.uniform(0.3, 0.6)), int(40 / PAS)) if rng.random() < 0.3 else None   # silence de 40 s
         fichier = i % 2
-        nom = "OBJ-%03d" % (i + 1)
         piste = []  # type: List[Tuple[float, float, float]]
         for j in range(n):
             piste.append((x, y, z))
@@ -76,8 +98,7 @@ def generer(duree: float, entites: int, graine: int) -> Tuple[List[Tuple[float, 
             if j < debut or j >= fin or (trou is not None and trou[0] <= j < trou[0] + trou[1]):
                 continue
             t = j * PAS
-            ligne = "%s INFO  [radar-%d] POS id=%s x=%.3f y=%.3f z=%.3f" % (horodatage(t), fichier + 1, nom, x, y, z)
-            positions.append((t, fichier, ligne))
+            positions.append((t, fichier, ligne_position(format_, t, fichier, i + 1, x, y, z)))
         pistes.append(piste)
     cones = []  # type: List[Tuple[float, str]]
     t = 2.0
@@ -94,14 +115,13 @@ def generer(duree: float, entites: int, graine: int) -> Tuple[List[Tuple[float, 
         else:
             type_, az1 = "balayage", rng.uniform(0, 360)
             az2, el1, el2 = (az1 + rng.uniform(70, 140)) % 360, 0.0, rng.uniform(3, 7)
-        cones.append((t, "%s INFO  [conduite] joue le cone %s azimuth : %.1f -> %.1f elevation : %.1f -> %.1f"
-                      % (horodatage(t), type_, az1, az2, el1, el2)))
+        cones.append((t, ligne_cone(format_, t, type_, az1, az2, el1, el2)))
         t += rng.uniform(2.5, 8.5)
     return positions, cones, len(positions)
 
 
-def ecrire(dossier: str, duree: float, entites: int, graine: int) -> List[str]:
-    positions, cones, _ = generer(duree, entites, graine)
+def ecrire(dossier: str, duree: float, entites: int, graine: int, format_: str = "exemple") -> List[str]:
+    positions, cones, _ = generer(duree, entites, graine, format_)
     rng = random.Random(graine + 1)
     os.makedirs(dossier, exist_ok=True)
     chemins = []
@@ -128,13 +148,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     parseur.add_argument("--duree", default="10min", help="durée du scénario : 600, 90s, 10min, 8h (défaut 10min)")
     parseur.add_argument("--entites", type=int, default=6, help="nombre d'entités (défaut 6)")
     parseur.add_argument("--graine", type=int, default=20261028, help="graine de l'aléatoire (défaut fixe)")
+    parseur.add_argument("--format", choices=FORMATS, default="exemple",
+                         help="exemple : format inventé (km) ; enu : format réel des lignes (mètres, entités A.B.C)")
     args = parseur.parse_args(argv)
     duree = lire_duree(args.duree)
     if duree < 10 or args.entites < 1:
         parseur.error("durée d'au moins 10 s et au moins une entité")
-    for chemin in ecrire(args.dossier, duree, args.entites, args.graine):
+    for chemin in ecrire(args.dossier, duree, args.entites, args.graine, args.format):
         print("%s  (%d Ko)" % (chemin, os.path.getsize(chemin) // 1024))
-    print("profil : profiles/trajectoires-exemple.json")
+    print("profil : %s" % PROFILS[args.format])
     return 0
 
 

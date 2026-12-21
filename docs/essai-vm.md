@@ -13,6 +13,7 @@ tel quel dans le dossier personnel de la VM (`~/essai-vm`), puis `cd ~/essai-vm`
 |---|---|
 | `analyseur-logs-<version>.pyz`, `SHA256SUMS` | l'outil, en un seul fichier, et son empreinte |
 | `profils/trajectoires-exemple.json` | profil du scénario fictif (étape 5) |
+| `profils/trajectoires-enu.json` | profil des vraies lignes de position et de cône (étape 5, variante) |
 | `profils/essai.json`, `logs/rafale.log`, `logs/sequence.log` | profil fictif (copie de `controle-exemple.json` : les règles de l'exemple et cinq contrôles de pré-analyse) et ses logs (étape 6) |
 | `generer_scenario.py` | crée le scénario fictif de l'étape 5 |
 | `essai-vm.md` | cette fiche |
@@ -78,6 +79,11 @@ Lecture des chiffres : si `dessin` + `textes` + `panneau` restent petits mais `i
 réduite à la moitié de l'écran.
 
 Durée de la lecture des 8 h de scénario (de « Lire » à la vue affichée) : `________`
+
+Variante dans le format réel des lignes (« For Entity{…} is now at ENU position … », « Pixel (…) ») :
+`python3 generer_scenario.py --format enu --dossier scenario-enu`, puis profil `trajectoires-enu`, fichiers le dossier
+`scenario-enu/`. Les entités s'appellent « SITE-1.radar.3 » ? `________` ; si de vrais logs sont disponibles sur la VM,
+les essayer aussi avec ce profil : nombre d'entités et de cônes, « positions incomplètes » : `________`
 
 ## 6. Autres onglets, sur le profil d'essai
 

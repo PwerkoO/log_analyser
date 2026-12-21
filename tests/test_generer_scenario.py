@@ -24,6 +24,20 @@ class TestScenario(unittest.TestCase):
         self.assertEqual((scene.positions_incompletes, scene.cones_incomplets), (0, 0))
         self.assertTrue({c.type for c in scene.cones} <= {"suivi", "recherche", "balayage"})
 
+    def test_format_enu_lu_par_le_vrai_profil(self) -> None:
+        with tempfile.TemporaryDirectory() as dossier:
+            chemins = generer_scenario.ecrire(dossier, 60.0, 3, 7, "enu")
+            with open(chemins[0], encoding="utf-8") as f:
+                debut = f.read(400)
+            with open(os.path.join(RACINE, "profiles", "trajectoires-enu.json"), encoding="utf-8") as f:
+                scene, bilan = analyser(chemins, f.read(), "p.json", Reglages(processus=1))
+        self.assertRegex(debut, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d:\d{3} INFO  For Entity\{siteId=SITE-\d, "
+                                r"application=radar, entityId=\d+\} is now at ENU position x:")
+        self.assertEqual(sorted(e.nom for e in scene.entites), ["SITE-1.radar.1", "SITE-1.radar.3", "SITE-2.radar.2"])
+        self.assertGreater(len(scene.cones), 5)
+        self.assertEqual((scene.positions_incompletes, scene.cones_incomplets), (0, 0))
+        self.assertEqual(scene.unite, "m")
+
     def test_deterministe(self) -> None:
         self.assertEqual(generer_scenario.generer(30.0, 2, 1), generer_scenario.generer(30.0, 2, 1))
 

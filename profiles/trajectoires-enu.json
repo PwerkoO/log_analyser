@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "name": "trajectoires-enu",
+  "start_line": "^(?P<date>\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}:\\d{3}) (?P<level>[A-Z]+)\\s+(?P<message>.*)$",
+  "encoding": "utf-8",
+  "fields": {"date": {"type": "date"}},
+  "timestamp_field": "date",
+  "date_format": "%Y-%m-%d %H:%M:%S:%f",
+  "level_field": "level",
+  "levels": ["TRACE", "DEBUG", "INFO", "WARN", "ERROR"],
+  "unmatched": "liste",
+  "unmatched_limit": 100,
+  "max_entry_lines": 500,
+  "rules": [
+    {
+      "name": "position",
+      "match": {"field": "message", "regex": "For Entity\\{.*\\} is now at ENU position"},
+      "action": "extract",
+      "fields": {
+        "site": {"source": "message", "regex": "\\bsiteId=(?P<v>[^,}]+)", "type": "str"},
+        "application": {"source": "message", "regex": "\\bapplication=(?P<v>[^,}]+)", "type": "str"},
+        "entite": {"source": "message", "regex": "\\bentityId=(?P<v>[^,}]+)", "type": "str"},
+        "x": {"source": "message", "regex": "\\bx:\\s*(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
+        "y": {"source": "message", "regex": "\\by:\\s*(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
+        "z": {"source": "message", "regex": "\\bz:\\s*(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true}
+      }
+    },
+    {
+      "name": "cone",
+      "match": {"field": "message", "regex": "\\bPixel \\(elStart "},
+      "action": "extract",
+      "fields": {
+        "el_debut": {"source": "message", "regex": "\\belStart\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
+        "el_fin": {"source": "message", "regex": "\\belStop\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
+        "az_debut": {"source": "message", "regex": "\\bazStart\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
+        "az_fin": {"source": "message", "regex": "\\bazStop\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true}
+      }
+    }
+  ],
+  "search": {"fields": ["site", "application", "entite", "x", "y", "z"]},
+  "trajectories": {
+    "unit": "m",
+    "max_points": 20000,
+    "positions": {
+      "rule": "position",
+      "entity": ["site", "application", "entite"],
+      "entity_separator": ".",
+      "x": "x", "y": "y", "z": "z",
+      "break_after": "5s"
+    },
+    "cones": {
+      "rule": "cone",
+      "azimuth_start": "az_debut", "azimuth_end": "az_fin",
+      "elevation_start": "el_debut", "elevation_end": "el_fin",
+      "range": 300000,
+      "display": "1s"
+    }
+  }
+}
