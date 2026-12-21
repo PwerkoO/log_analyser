@@ -103,7 +103,7 @@ on l'arrête par le bouton « Quitter » de la page, ou par Ctrl+C dans le termi
 
 EPILOGUE_INTERFACE = """\
 Exemples
-  analyseur-logs interface                       port libre choisi au hasard, Chrome ouvert
+  analyseur-logs interface                       port habituel (47615), Chrome ouvert sur les champs déjà remplis
   analyseur-logs interface --port 8765           port fixe
   analyseur-logs interface --no-browser          affiche l'adresse à ouvrir soi-même
 

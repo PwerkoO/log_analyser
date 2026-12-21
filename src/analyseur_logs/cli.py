@@ -67,6 +67,7 @@ CODE_ECRITURE = 5         # écriture et ressources : tri temporaire, `report -o
 CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection ; pre-analyse --fail-on-ko : un contrôle KO
 CODE_INTERROMPU = 130     # Ctrl+C
 CODE_INTERNE = 70         # erreur interne inattendue (EX_SOFTWARE) : bug ou mémoire épuisée
+PORT_INTERFACE = 47615         # `interface` : port habituel (Chrome retient les champs remplis par site, donc par port)
 ATTENTE_FIN_TRAVAIL = 30       # `interface` : secondes accordées à l'analyse en cours pour s'arrêter à la fermeture
 GARDER_DETAILS_RAPPORT = 100   # `report --details` : lignes gardées par rafale (le rapport est tenu en mémoire)
 SOURCE_RECHERCHE = "recherche"
@@ -349,8 +350,9 @@ def construire_parseur() -> argparse.ArgumentParser:
 
     interface = _sous_commande(sous, "interface", [])
     g = interface.add_argument_group("interface")
-    g.add_argument("--port", type=_port, default=0, metavar="N",
-                   help="port d'écoute sur 127.0.0.1 (défaut : un port libre choisi par le système)")
+    g.add_argument("--port", type=_port, default=None, metavar="N",
+                   help="port d'écoute sur 127.0.0.1 (défaut : %d, toujours le même pour que Chrome retrouve les "
+                        "champs déjà remplis ; un port libre s'il est pris ; 0 = un port libre)" % PORT_INTERFACE)
     g.add_argument("--no-browser", dest="sans_navigateur", action="store_true",
                    help="n'ouvre pas Chrome : affiche seulement l'adresse à ouvrir")
     g.add_argument("--browser", dest="navigateur", metavar="CHROME",
@@ -378,12 +380,23 @@ def commande_interface(args: argparse.Namespace) -> int:
     """Serveur de l'interface sur 127.0.0.1 jusqu'à « Quitter », Ctrl+C ou un signal d'arrêt."""
     from analyseur_logs import navigateur
     from analyseur_logs.serveur import ServeurLocal   # import différé : seul module réseau du paquet
+    port = PORT_INTERFACE if args.port is None else args.port
     try:
-        serveur = ServeurLocal(args.port)
+        try:
+            serveur = ServeurLocal(port)
+        except OSError:
+            if args.port is not None:
+                raise
+            # Port habituel pris (autre utilisateur de la VM, interface déjà ouverte) : un port libre. Chrome
+            # range ce qu'il retient par port : les champs remplis la dernière fois ne seront pas proposés.
+            _avertir("port %d déjà pris : port libre choisi (les champs retenus par Chrome ne seront pas "
+                     "proposés cette fois)" % PORT_INTERFACE)
+            port = 0
+            serveur = ServeurLocal(0)
     except OSError as erreur:
-        journal.error("interface : port %d indisponible : %s", args.port, erreur)
+        journal.error("interface : port %d indisponible : %s", port, erreur)
         _ecrire_erreur("impossible d'écouter sur 127.0.0.1:%d : %s%s" % (
-            args.port, erreur.strerror or erreur, " (port déjà pris ? essayez sans --port)" if args.port else ""))
+            port, erreur.strerror or erreur, " (port déjà pris ? essayez sans --port)" if port else ""))
         return CODE_ECRITURE
     session = None   # type: Optional[str]   # dossier privé (0700) de la page d'ouverture
     chrome_lance = None   # type: Any

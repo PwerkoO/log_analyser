@@ -549,6 +549,36 @@ class TestCommandeInterface(unittest.TestCase):
         self.assertNotIn("fichiers temporaires", erreur.getvalue())
         fermer.assert_called_once()
 
+    def test_port_habituel_puis_port_libre(self) -> None:
+        from analyseur_logs.cli import PORT_INTERFACE
+        ports = []
+
+        def servir(serveur: ServeurLocal, poll_interval: float = 0.5) -> None:
+            ports.append(serveur.port)
+            serveur.demander_arret()
+            SERVIR(serveur, poll_interval=0.05)
+
+        def lancer() -> str:
+            erreur = io.StringIO()
+            with mock.patch.dict(os.environ, {"PATH": ""}, clear=True), \
+                    mock.patch.object(ServeurLocal, "serve_forever", autospec=True, side_effect=servir), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(erreur):
+                self.assertEqual(main(["interface", "--no-browser"]), CODE_OK)
+            return erreur.getvalue()
+
+        try:
+            occupant = ServeurLocal(PORT_INTERFACE)
+        except OSError:
+            self.skipTest("port %d déjà pris sur cette machine" % PORT_INTERFACE)
+        try:
+            message = lancer()   # port habituel pris : un port libre, signalé
+        finally:
+            occupant.server_close()
+        self.assertNotEqual(ports[-1], PORT_INTERFACE)
+        self.assertIn("port %d déjà pris" % PORT_INTERFACE, message)
+        lancer()   # port libéré : le port habituel
+        self.assertEqual(ports[-1], PORT_INTERFACE)
+
     def test_port_occupe(self) -> None:
         occupant = ServeurLocal(0)
         try:

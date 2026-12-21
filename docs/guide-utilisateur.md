@@ -639,7 +639,9 @@ Démarre un petit serveur qui n'écoute **que sur cette machine** (127.0.0.1) et
 fenêtre. Le terminal reste occupé tant que l'interface tourne ; on l'arrête par le bouton **Quitter** de la page
 ou par Ctrl+C. Sans affichage (X11 de MobaXterm désactivé) ou sans Chrome, l'adresse à ouvrir est affichée
 (`--no-browser` pour la demander ; `--browser /chemin/de/chrome` si Chrome n'est pas trouvé). Cette adresse
-contient une clé à usage unique : elle n'ouvre l'interface qu'une fois. Aucune connexion sortante.
+contient une clé à usage unique : elle n'ouvre l'interface qu'une fois. Aucune connexion sortante. Le serveur prend toujours le
+même port (47615, `--port N` pour un autre) : Chrome y retrouve les champs remplis la dernière fois, l'onglet
+choisi et la largeur du panneau ; si ce port est pris, un port libre est choisi et ces réglages repartent de zéro.
 
 **Le haut de la page** porte les onglets (**Recherche**, **Trajectoires**) et le formulaire commun :
 - **Profil** : un nom (profils de `ANALYSEUR_LOGS_PROFILS`, proposés à la saisie) ou un chemin ; **Vérifier**
