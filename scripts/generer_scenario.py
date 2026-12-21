@@ -46,7 +46,7 @@ def horodatage(secondes: float, separateur: str = ".") -> str:
 def ligne_position(format_: str, t: float, fichier: int, numero: int, x: float, y: float, z: float) -> str:
     """Une position (km) écrite dans le format choisi : `enu` = format réel (Logback, mètres, A.B.C)."""
     if format_ == "enu":
-        return ("%s INFO  Entity EntitiId{siteId=SITE-%d, application=radar, entityId=%d} is now at ENU position "
+        return ("%s INFO  Entity EntitiId{siteId=SITE-%d, applicationId=radar, entityId=%d} is now at ENU position "
                 "x:%r, y:%r, z:%r" % (horodatage(t, ":"), fichier + 1, numero, round(x * 1000, 2), round(y * 1000, 2),
                                       round(z * 1000, 2)))
     return "%s INFO  [radar-%d] POS id=OBJ-%03d x=%.3f y=%.3f z=%.3f" % (horodatage(t), fichier + 1, numero, x, y, z)

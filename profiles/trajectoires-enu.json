@@ -18,7 +18,7 @@
       "action": "extract",
       "fields": {
         "site": {"source": "message", "regex": "\\bsiteId=(?P<v>[^,}]+)", "type": "str"},
-        "application": {"source": "message", "regex": "\\bapplication=(?P<v>[^,}]+)", "type": "str"},
+        "application": {"source": "message", "regex": "\\bapplicationId=(?P<v>[^,}]+)", "type": "str"},
         "entity": {"source": "message", "regex": "\\bentityId=(?P<v>[^,}]+)", "type": "str"},
         "x": {"source": "message", "regex": "\\bx:\\s*(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
         "y": {"source": "message", "regex": "\\by:\\s*(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
