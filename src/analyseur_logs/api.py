@@ -17,17 +17,27 @@ Routes :
   GET  /api/export.csv               tous les résultats en CSV (téléchargement)
   POST /api/trajectoires             profil, fichiers, période -> lecture des trajectoires et cônes lancée (202)
   GET  /api/scene                    scène du dernier travail de trajectoires (points réduits, cônes, types)
+  GET  /api/regles?profil=           règles du profil (en clair et en JSON), texte, modifiable ou non, catalogue
+  POST /api/regles/verifier          {profil, regles | texte} -> profil recomposé validé (200) ou erreurs (422)
+  POST /api/regles/enregistrer       {profil, sha256, regles | texte} -> fichier réécrit, copie .bak (200),
+                                     conflit (409), lecture seule (403), erreurs (422)
+  POST /api/regles/tester            {profil, regles | texte, regle, files, recursive, from, to} -> recherche
+                                     de cette seule règle avec le profil en cours d'édition, lancée (202)
 """
 import dataclasses
+import datetime
 import io
 import os
 import stat
 import sys
+import threading
 import time
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
 
 from analyseur_logs import __version__
-from analyseur_logs.config import ErreurConfig, charger_profil_texte, lire_profil
+from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, lire_profil
+from analyseur_logs.edition_profil import (Conflit, ErreurEdition, cible_modifiable, depuis_editeur, enregistrer,
+                                           recomposer)
 from analyseur_logs.demandes import SOURCE_FORMULAIRE, formulaire_fichiers, formulaire_recherche, lire_date
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ErreurLecture
@@ -37,9 +47,11 @@ from analyseur_logs.report import (date_a_millisecondes, ecrire_csv, lignes_bila
 from analyseur_logs.relecture import RelectureAnnulee
 from analyseur_logs.travaux import (Occupe, ResultatFerme, ResultatRecherche, ResultatTrajectoires, Travail, Travaux,
                                     tache_recherche, tache_trajectoires)
-from analyseur_logs.vues_json import vue_entree, vue_page, vue_profil, vue_resultat_recherche, vue_scene
+from analyseur_logs.vues_json import (catalogue_regles, regles_du_texte, vue_entree, vue_page, vue_profil, vue_regle,
+                                     vue_regles, vue_resultat_recherche, vue_scene)
 
 TAILLE_PAGE_MAX = 1000      # lignes au plus par page demandée
+EXEMPLES_TEST_REGLE = 20    # entrées montrées au plus quand on teste une règle (le compte, lui, est exact)
 ENTREES_DOSSIER_MAX = 5000  # éléments listés au plus par dossier (le reste est signalé)
 LOT_EXPORT = 1000           # enregistrements lus du cahier à la fois pendant l'export
 
@@ -96,6 +108,8 @@ class Api:
         self.env = env
         self.reglages = reglages
         self.travaux = travaux if travaux is not None else Travaux()
+        self._verrou_profils = threading.Lock()   # une seule réécriture de profil à la fois (serveur multi-threads)
+        self.maintenant = datetime.datetime.now   # nom des copies .bak (remplacé dans les tests)
         self._routes = {
             ("GET", "/api/etat"): self.etat,
             ("GET", "/api/profils"): self.profils,
@@ -110,6 +124,10 @@ class Api:
             ("GET", "/api/export.csv"): self.export_csv,
             ("POST", "/api/trajectoires"): self.trajectoires,
             ("GET", "/api/scene"): self.scene,
+            ("GET", "/api/regles"): self.regles,
+            ("POST", "/api/regles/verifier"): self.regles_verifier,
+            ("POST", "/api/regles/enregistrer"): self.regles_enregistrer,
+            ("POST", "/api/regles/tester"): self.regles_tester,
         }  # type: Dict[Tuple[str, str], Callable[..., Reponse]]
 
     def connait(self, chemin: str) -> bool:
@@ -227,6 +245,113 @@ class Api:
 
     def annuler(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         return Reponse(200, {"annulation": self.travaux.annuler()})
+
+    # ------------------------------------------------------------ règles du profil
+
+    def _ouvrir_profil(self, argument: Any) -> Tuple[str, str, Any]:
+        """(argument, chemin, `ProfilLu`) du profil nommé dans la requête ; `ErreurParametre` sinon."""
+        if not isinstance(argument, str) or not argument.strip():
+            raise ErreurParametre(400, "choisissez un profil (formulaire du haut)")
+        argument = argument.strip()
+        try:
+            chemin = resoudre_profil(argument, self.env)
+            return argument, chemin, lire_profil(chemin)
+        except ErreurConfig as erreur:
+            raise ErreurParametre(422, " ".join(erreur.lignes()))
+
+    @staticmethod
+    def _valider(texte: str, chemin: str) -> Tuple[Optional[Profil], List[Dict[str, str]]]:
+        try:
+            return charger_profil_texte(texte, chemin), []
+        except ErreurConfig as erreur:
+            return None, [{"champ": e.chemin, "message": e.message} for e in erreur.erreurs] or \
+                [{"champ": "(fichier)", "message": " ".join(erreur.lignes())}]
+
+    def _vue_regles(self, argument: str, chemin: str, texte: str, sha256: str) -> Dict[str, Any]:
+        profil, erreurs = self._valider(texte, chemin)
+        cible, raison = cible_modifiable(argument, self.env)
+        modifiable = cible is not None and not raison and os.path.abspath(cible) == os.path.abspath(chemin)
+        vue = vue_regles(argument, chemin, texte, sha256, profil, erreurs, modifiable, raison)
+        vue["catalogue"] = catalogue_regles()
+        return vue
+
+    def regles(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        argument, chemin, lu = self._ouvrir_profil((parametres.get("profil") or [""])[0])
+        return Reponse(200, self._vue_regles(argument, chemin, lu.texte, lu.sha256))
+
+    def _texte_edite(self, corps: Any) -> Tuple[str, str, Any, str]:
+        """(argument, chemin, profil lu sur disque, texte proposé) : `texte` tel quel (JSON brut) ou `regles`
+        de l'éditeur, converties puis recomposées dans le texte du fichier."""
+        if not isinstance(corps, dict):
+            raise ErreurParametre(400, "objet JSON attendu")
+        argument, chemin, lu = self._ouvrir_profil(corps.get("profil"))
+        if isinstance(corps.get("texte"), str):
+            return argument, chemin, lu, corps["texte"]
+        regles = corps.get("regles")
+        if not isinstance(regles, list):
+            raise ErreurParametre(400, "« regles » (liste) ou « texte » attendu")
+        origine, _ = self._valider(lu.texte, chemin)   # types des champs ; profil invalide : types inconnus
+        try:
+            return argument, chemin, lu, recomposer(lu.texte, depuis_editeur(regles, origine))
+        except ErreurEdition as erreur:
+            raise ErreurParametre(422, "le fichier du profil n'est plus lisible (%s) : utilisez le JSON brut" % erreur)
+
+    def regles_verifier(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        _, chemin, _, texte = self._texte_edite(corps)
+        profil, erreurs = self._valider(texte, chemin)
+        regles = regles_du_texte(texte)
+        donnees = {"valide": profil is not None, "erreurs": erreurs, "texte": texte,
+                   "regles": [vue_regle(i, r) for i, r in enumerate(regles or [])],
+                   "avertissements": ["%s : %s" % (a.chemin, a.message) for a in profil.avertissements] if profil else []}
+        if profil is None:
+            donnees["message"] = "profil refusé : %d erreur(s)" % len(erreurs)
+        return Reponse(200 if profil is not None else 422, donnees)
+
+    def regles_enregistrer(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        argument, chemin, _, texte = self._texte_edite(corps)
+        cible, raison = cible_modifiable(argument, self.env)
+        if cible is None or raison or os.path.abspath(cible) != os.path.abspath(chemin):
+            return _message(403, raison or "lecture seule")
+        profil, erreurs = self._valider(texte, chemin)
+        if profil is None:
+            return Reponse(422, {"message": "profil refusé : rien n'est enregistré", "erreurs": erreurs})
+        sha256 = corps.get("sha256")
+        if not isinstance(sha256, str):
+            raise ErreurParametre(400, "« sha256 » du profil ouvert attendu")
+        with self._verrou_profils:
+            try:
+                empreinte, sauvegarde, avertissements = enregistrer(cible, texte, sha256, self.maintenant())
+            except Conflit as erreur:
+                return _message(409, str(erreur))
+            except ErreurEdition as erreur:
+                return _message(500, str(erreur))
+            lu = lire_profil(cible)
+        vue = self._vue_regles(argument, cible, lu.texte, empreinte)
+        vue["sauvegarde"] = sauvegarde
+        vue["avertissements"] = vue["avertissements"] + avertissements
+        return Reponse(200, vue)
+
+    def regles_tester(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        argument, chemin, _, texte = self._texte_edite(corps)
+        regle = corps.get("regle")
+        if not isinstance(regle, str) or not regle.strip():
+            raise ErreurParametre(400, "« regle » : nom de la règle à tester attendu")
+        profil, erreurs = self._valider(texte, chemin)
+        if profil is None:
+            return Reponse(422, {"message": "profil refusé : corrigez-le avant de tester", "erreurs": erreurs})
+        demande = {k: corps[k] for k in ("files", "recursive", "from", "to") if k in corps}
+        demande.update({"profile": argument, "rules": [regle.strip()], "limit": EXEMPLES_TEST_REGLE})
+        try:
+            formulaire = formulaire_recherche(demande)
+        except ErreurConfig as erreur:
+            return _erreurs(erreur)
+        formulaire = dataclasses.replace(formulaire, profil=chemin, texte_profil=texte)
+        reglages = self.reglages
+        try:
+            travail = self.travaux.lancer("recherche", lambda ctx: tache_recherche(formulaire, reglages, ctx))
+        except Occupe as erreur:
+            return _message(409, str(erreur))
+        return Reponse(202, {"travail": self._etat_travail(travail)})
 
     # ------------------------------------------------------------ résultats
 

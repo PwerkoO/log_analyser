@@ -344,7 +344,7 @@ def tache_recherche(formulaire: FormulaireRecherche, reglages: Reglages, ctx: Co
 
     Annulée pendant la lecture : résultat vide. Annulée pendant le rangement : les résultats déjà rangés
     restent lisibles. `ErreurConfig` du critère : chemins traduits vers les champs du formulaire."""
-    texte = lire_texte_profil(formulaire.profil)
+    texte = formulaire.texte_profil if formulaire.texte_profil is not None else lire_texte_profil(formulaire.profil)
     fichiers = elargir_dossiers(list(formulaire.fichiers), None, formulaire.recursif)
     try:
         analyse = Analyse(fichiers, texte, formulaire.profil, reglages, arret=ctx.arret, progression=ctx.progression,

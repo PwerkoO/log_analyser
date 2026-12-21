@@ -212,6 +212,13 @@ class TestEnregistrement(unittest.TestCase):
             self.assertEqual(f.read(), self.origine)
         self.assertFalse([n for n in os.listdir(self.dossier) if ".tmp-" in n])   # temporaire supprimé
 
+    def test_bom_d_origine_conserve(self) -> None:
+        with open(self.chemin, "wb") as f:
+            f.write(b"\xef\xbb\xbf" + self.origine)
+        enregistrer(self.chemin, self.origine.decode("utf-8"), sha(b"\xef\xbb\xbf" + self.origine), QUAND)
+        with open(self.chemin, "rb") as f:
+            self.assertEqual(f.read(), b"\xef\xbb\xbf" + self.origine)
+
     def test_trop_gros(self) -> None:
         with self.assertRaises(ErreurEdition):
             enregistrer(self.chemin, "x" * (1024 * 1024 + 1), sha(self.origine), QUAND)

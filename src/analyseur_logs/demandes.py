@@ -133,6 +133,7 @@ class FormulaireRecherche:
     limite: Optional[int]
     regex_donne: bool
     match_donne: bool
+    texte_profil: Optional[str] = None   # profil en cours d'édition (onglet Règles) : lu à la place du fichier
 
 
 def _texte(donnees: Mapping[str, Any], cle: str, erreurs: List[ErreurValidation]) -> Optional[str]:

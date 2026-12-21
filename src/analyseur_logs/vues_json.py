@@ -4,9 +4,12 @@ Les textes sont rendus tels quels (la page les insère par `textContent`) ; les 
 formatées comme dans le terminal (`report.formater_date`, `formater_valeur`), pour qu'une recherche donne
 les mêmes colonnes en CLI et dans l'interface.
 """
+import json
 from typing import Any, Dict, List, Optional, Sequence
 
-from analyseur_logs.config import Profil, RegleEntree
+from analyseur_logs.config import OPERATEURS_FEUILLE, OPERATEURS_TEXTE, TYPES, Profil, RegleEntree
+from analyseur_logs.en_clair import LIBELLES_OPERATEURS, NOMS_TYPES, regle_en_clair
+from analyseur_logs.valeurs import UNITES_CHAMP
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.report import date_a_millisecondes, formater_date, formater_valeur, lignes_bilan, noms_fichiers_courts
 
@@ -50,6 +53,7 @@ def vue_resultat_recherche(resultat: Any) -> Dict[str, Any]:
         "total": resultat.total,
         "publies": resultat.publies(),
         "limite_atteinte": resultat.limite_atteinte,
+        "retenues": resultat.bilan.evenements,   # entrées retenues par le critère, même au-delà de la limite
         "compte_seulement": resultat.cahier is None,
         "colonnes": colonnes(resultat.champs),
         "fichiers": list(resultat.fichiers),
@@ -121,4 +125,75 @@ def vue_scene(scene: Any) -> Dict[str, Any]:
             "cones_ignores": scene.cones_ignores,
         },
         "complet": scene.complet,
+    }
+
+
+# ------------------------------------------------------------------ onglet Règles
+
+# Opérateurs admis par type de champ (grammaire §2) ; un champ de type inconnu les admet tous.
+_TYPES_OPERATEURS = {"regex": ("str",), "contains": ("str",), "starts_with": ("str",), "ends_with": ("str",),
+                     "equals": TYPES, "in": TYPES, "exists": TYPES,
+                     "gt": ("int", "float", "duration"), "gte": ("int", "float", "duration"),
+                     "lt": ("int", "float", "duration"), "lte": ("int", "float", "duration")}
+# Modèles d'une règle ajoutée dans la page : un point de départ valide, à modifier.
+MODELES_REGLES = {
+    "entry": {"name": "nouvelle-regle", "match": {"contains": "ERROR"}},
+    "window": {"name": "nouvelle-rafale", "kind": "window", "match": {"contains": "ERROR"},
+               "count": 5, "within": "1min"},
+    "sequence": {"name": "nouvelle-sequence", "kind": "sequence", "mode": "missing",
+                 "first": {"contains": "REQ"}, "then": {"contains": "RESP"}, "within": "30s"},
+}
+
+
+def catalogue_regles() -> Dict[str, Any]:
+    """Ce que l'éditeur de la page propose, tiré de la grammaire (aucun opérateur écrit en dur dans le JS)."""
+    return {
+        "operateurs": [{"op": op, "libelle": LIBELLES_OPERATEURS[op], "types": list(_TYPES_OPERATEURS[op]),
+                        "texte": op in OPERATEURS_TEXTE} for op in OPERATEURS_FEUILLE],
+        "logiques": [{"op": "all", "libelle": "TOUTES ces conditions"},
+                     {"op": "any", "libelle": "AU MOINS UNE de ces conditions"},
+                     {"op": "not", "libelle": "PAS"}],
+        "types": [{"type": t, "libelle": NOMS_TYPES[t]} for t in TYPES],
+        "unites": list(UNITES_CHAMP),
+        "modeles": MODELES_REGLES,
+        "libelles_kind": {"entry": "règle d'entrée", "window": "fenêtre (rafale)", "sequence": "séquence (A puis B)"},
+    }
+
+
+def vue_regle(index: int, regle: Any) -> Dict[str, Any]:
+    nom = regle.get("name") if isinstance(regle, dict) else None
+    kind = regle.get("kind", "entry") if isinstance(regle, dict) else None
+    return {"index": index, "nom": nom if isinstance(nom, str) else "", "kind": kind if isinstance(kind, str) else "?",
+            "en_clair": regle_en_clair(regle), "json": regle}
+
+
+def regles_du_texte(texte: str) -> Optional[List[Any]]:
+    """Tableau `rules` du texte du profil, ou None s'il est illisible (JSON abîmé, pas d'objet)."""
+    try:
+        donnees = json.loads(texte[1:] if texte.startswith("﻿") else texte)
+    except ValueError:
+        return None
+    regles = donnees.get("rules") if isinstance(donnees, dict) else None
+    return regles if isinstance(regles, list) else None
+
+
+def vue_regles(argument: str, chemin: str, texte: str, sha256: str, profil: Optional[Profil],
+               erreurs: Sequence[Dict[str, str]], modifiable: bool, raison: str) -> Dict[str, Any]:
+    """Profil ouvert dans l'onglet Règles. `profil` est None s'il est invalide : ses règles restent affichées
+    (et modifiables en JSON brut) avec les `erreurs` de la validation."""
+    regles = regles_du_texte(texte)
+    return {
+        "profil": argument,
+        "chemin": chemin,
+        "sha256": sha256,
+        "modifiable": modifiable,
+        "raison": raison,
+        "valide": profil is not None,
+        "erreurs": list(erreurs),
+        "avertissements": ["%s : %s" % (a.chemin, a.message) for a in profil.avertissements] if profil else [],
+        "lisible": regles is not None,
+        "regles": [vue_regle(i, r) for i, r in enumerate(regles or [])],
+        "champs_types": [{"nom": nom, "type": profil.champs[nom].type.nom} for nom in sorted(profil.champs)]
+                        if profil else [],
+        "texte": texte,
     }

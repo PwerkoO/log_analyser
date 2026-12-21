@@ -154,9 +154,10 @@ def recomposer(texte: str, regles: List[Any]) -> str:
 
 # ------------------------------------------------------------------ saisies de l'éditeur
 
-def types_des_champs(profil: Profil, regles: List[Any]) -> Dict[str, str]:
-    """Type de chaque champ connu : ceux du profil d'origine, plus ceux qu'extraient les règles éditées."""
-    types = {nom: champ.type.nom for nom, champ in profil.champs.items()}
+def types_des_champs(profil: Optional[Profil], regles: List[Any]) -> Dict[str, str]:
+    """Type de chaque champ connu : ceux du profil d'origine (s'il est valide), plus ceux qu'extraient les
+    règles éditées."""
+    types = {nom: champ.type.nom for nom, champ in profil.champs.items()} if profil is not None else {}
     for regle in regles:
         champs = regle.get("fields") if isinstance(regle, dict) else None
         if isinstance(champs, dict):
@@ -217,7 +218,7 @@ def _noeud(noeud: Any, types: Mapping[str, str]) -> Any:
     return noeud
 
 
-def depuis_editeur(regles: List[Any], profil: Profil) -> List[Any]:
+def depuis_editeur(regles: List[Any], profil: Optional[Profil]) -> List[Any]:
     """Règles envoyées par l'éditeur -> règles de la grammaire (seules les conditions sont converties)."""
     types = types_des_champs(profil, regles)
     resultat = []
@@ -269,14 +270,16 @@ def enregistrer(chemin: str, texte: str, sha256_attendu: str, maintenant: dateti
     Lève `Conflit` si le fichier ne correspond plus à `sha256_attendu`, `ErreurEdition` si l'écriture
     échoue (le fichier d'origine est alors intact et le fichier temporaire supprimé)."""
     octets = texte.encode("utf-8")
-    if len(octets) > TAILLE_MAX_PROFIL:
-        raise ErreurEdition("profil trop gros (%d octets, maximum %d)" % (len(octets), TAILLE_MAX_PROFIL))
     try:
         with open(chemin, "rb") as f:
             origine = f.read()
         droits = os.stat(chemin).st_mode & 0o7777
     except OSError as e:
         raise ErreurEdition("lecture impossible : %s" % (e.strerror or e))
+    if origine.startswith(BOM.encode("utf-8")) and not texte.startswith(BOM):
+        octets = BOM.encode("utf-8") + octets   # BOM d'origine conservé (le texte lu l'a retiré)
+    if len(octets) > TAILLE_MAX_PROFIL:
+        raise ErreurEdition("profil trop gros (%d octets, maximum %d)" % (len(octets), TAILLE_MAX_PROFIL))
     if hashlib.sha256(origine).hexdigest() != sha256_attendu:
         raise Conflit("le profil a changé sur disque depuis son ouverture : rechargez-le avant de l'enregistrer "
                       "(vos modifications sont encore dans la page)")
