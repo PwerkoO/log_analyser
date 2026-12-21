@@ -42,7 +42,30 @@ puis 6 (BACKLOG et doc) ».
 | §10 déplacé dans le nouveau guide (résumé + lien) | une seule source | oui |
 
 ## Points laissés de côté
-- Aucun pour l'instant.
+- Annexe 6 (doc) faite en partie : BACKLOG, CLAUDE.md, règle python ; le passage de l'agent `docs` n'a pas été fait.
+- Captures : celle de l'export montre l'avertissement « dossier temporaire en mémoire (tmpfs) » de WSL (sans gravité ;
+  à refaire avec un `--tmp-dir` sur disque si gênant).
+- Dossier `screenshot/` non suivi à la racine : ni commité, ni supprimé, ni ignoré (à l'utilisateur de décider).
+- Seconde relecture du gardien après ses corrections non faite (corrections limitées à `scripts/` et au guide).
+- `commande_profils` ne réutilise pas `raison_sans_profil` (textes voisins, sortie différente : liste des dossiers).
+
+## Résultat
+| Commit | Contenu |
+|---|---|
+| 1d41441 | suggestions de la relecture des commits du soir (nom avant chemin, `O_NOFOLLOW`, test d'échec d'écriture) |
+| fb94060 | statiques lus une fois au démarrage, « installation incomplète » (code 70) |
+| 831c9ad | avertissements au lancement et en bandeau (Python, `ANALYSEUR_LOGS_PROFILS`) |
+| 2d7a8be | `scripts/cdp.py`, `scripts/essai_navigateur.py`, tests sans Chrome |
+| 9e005c8 | captures du guide (`docs/captures/`, 6 PNG, 955 Ko) |
+| 3d2ad3d | `docs/guide-interface.md`, §10 réduit, guide et captures dans `dist/essai-vm/` |
+| a858f53 | BACKLOG, CLAUDE.md, règle python |
+| f164ad3 | corrections de la relecture du gardien (tubes fermés, délai de démarrage, tests de lancement) |
+
+Vérifications : `scripts/check.py` vert (1797 tests, Python 3.12.7) ; `scripts/essai_navigateur.py` : 20 constats OK,
+trois passages de suite (Chrome 159 sans fenêtre, WSL, Canvas 2D). Rien n'est essayé sur la VM.
+
+Fusion : `git switch interface-preanalyse && git merge auto/annexes-interface` (relire avant :
+`git diff interface-preanalyse...auto/annexes-interface`).
 
 ## Risques
 - Scénarios du navigateur instables si les attentes sont trop courtes : attentes par sondage, jamais de délai fixe.
