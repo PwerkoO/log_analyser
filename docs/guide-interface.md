@@ -67,8 +67,8 @@ MobaXterm.
 
 ## 2. Le haut de la page
 
-Les onglets, la version de l'outil et de Python, et **Quitter**. Un bandeau rouge sous les onglets reprend les
-avertissements du démarrage (§1). Une seule analyse tourne à la fois : tant qu'elle tourne, les boutons de lancement
+Les onglets, la version de l'outil et de Python, et **Quitter**. Un encadré à bordure rouge, sous les onglets,
+reprend les avertissements du démarrage (§1). Une seule analyse tourne à la fois : tant qu'elle tourne, les boutons de lancement
 des autres onglets sont grisés ; **Annuler** l'arrête.
 
 ## 3. Le formulaire commun
@@ -109,8 +109,8 @@ ligne relit l'entrée complète dans le log (pile d'appels comprise). **Compter*
 Les rafales (fenêtres) et les séquences du profil, comme `anomalies`. Seules les règles cochées sont lues (le choix
 est gardé par profil dans le navigateur).
 
-- **Masquer les incomplets** retire les délais encore ouverts à la fin des fichiers.
-- **Toutes les entrées des rafales** garde jusqu'à 100 entrées par rafale au lieu de la première et de la dernière
+- **masquer les incomplets** retire les délais encore ouverts à la fin des fichiers.
+- **toutes les entrées des rafales** garde jusqu'à 100 entrées par rafale au lieu de la première et de la dernière
   (`anomalies --details`, en ligne de commande, les garde toutes).
 - **Chercher les anomalies** lance l'analyse, **Compter** donne le nombre par règle.
 

@@ -175,6 +175,71 @@ class TestEssai(unittest.TestCase):
         self.assertEqual(len(empreintes["exemple.json"]), 64)
 
 
+FAUX_CHROME = """#!%s
+import os
+os.write(4, b'{"id": 0, "result": {"branche": true}}\\0')   # le 4 mène au parent
+while os.read(3, 65536):   # le 3 vient du parent : fin du tube = fin du faux Chrome
+    pass
+"""
+
+
+def descripteurs_ouverts() -> int:
+    return len(os.listdir("/proc/self/fd"))
+
+
+@unittest.skipUnless(os.path.isdir("/proc/self/fd"), "Linux seulement")
+class TestLancement(unittest.TestCase):
+    def setUp(self) -> None:
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_tubes_3_et_4_puis_arret_par_fermeture(self) -> None:
+        faux = os.path.join(self.tmp.name, "faux-chrome")
+        with open(faux, "w", encoding="utf-8") as f:
+            f.write(FAUX_CHROME % sys.executable)
+        os.chmod(faux, 0o755)
+        avant = descripteurs_ouverts()
+        processus, client = essai_navigateur.lancer_chrome(faux, os.path.join(self.tmp.name, "profil"))
+        try:
+            import time
+            self.assertEqual(client._suivant(time.monotonic() + 10), {"id": 0, "result": {"branche": True}})
+            client.fermer()
+            self.assertEqual(processus.wait(10), 0)   # sorti de lui-même : son tube de commandes est fermé
+        finally:
+            essai_navigateur.arreter(processus)
+        self.assertEqual(descripteurs_ouverts(), avant)
+
+    def test_chrome_absent_ne_laisse_aucun_descripteur(self) -> None:
+        avant = descripteurs_ouverts()
+        with self.assertRaises(OSError):
+            essai_navigateur.lancer_chrome(os.path.join(self.tmp.name, "absent"), self.tmp.name)
+        self.assertEqual(descripteurs_ouverts(), avant)
+
+    def test_interface_muette_abandonnee_apres_le_delai(self) -> None:
+        env = {"HOME": self.tmp.name, "PATH": os.environ.get("PATH", "")}
+        journal = os.path.join(self.tmp.name, "interface.log")
+        with self.assertRaises(RuntimeError) as e:
+            essai_navigateur.lancer_interface(env, journal, None, delai=0.3,
+                                              commande=[sys.executable, "-c", "import time; time.sleep(30)"])
+        self.assertIn("0 s", str(e.exception))
+
+    def test_adresse_lue_puis_sortie_videe(self) -> None:
+        env = {"HOME": self.tmp.name, "PATH": os.environ.get("PATH", "")}
+        code = ("import sys, time; print('http://127.0.0.1:1/ouvrir?jeton=x', flush=True); "
+                "sys.stdout.write('y' * 200000); sys.stdout.flush(); time.sleep(30)")
+        processus, adresse = essai_navigateur.lancer_interface(env, os.path.join(self.tmp.name, "i.log"), None,
+                                                               delai=10, commande=[sys.executable, "-c", code])
+        try:
+            self.assertEqual(adresse, "http://127.0.0.1:1/ouvrir?jeton=x")
+            self.assertIsNone(processus.poll())   # pas bloqué par un tube plein : toujours vivant, en attente
+        finally:
+            essai_navigateur.arreter(processus)
+        self.assertIsNotNone(processus.poll())
+
+
 class TestCapturesDuGuide(unittest.TestCase):
     """Les captures commitées restent petites : 6 fichiers au plus, 200 Ko chacun, 1,2 Mo en tout."""
 

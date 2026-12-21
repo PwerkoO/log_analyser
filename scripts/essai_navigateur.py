@@ -16,6 +16,7 @@ Sorties dans `out/essai-navigateur/<date>/` : captures `NN-scenario-etape.png`, 
 """
 import argparse
 import datetime
+import fcntl
 import glob
 import hashlib
 import json
@@ -24,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence
 
@@ -40,6 +42,7 @@ FIXTURES = os.path.join(RACINE, "tests", "fixtures")
 LOGS_FICTIFS = ("simple.log", "sequence.log", "rafale.log")   # copiés : aucun chemin du poste dans les captures
 LARGEUR, HAUTEUR = 1400, 900
 DELAI_ANALYSE = 60.0
+DELAI_DEMARRAGE = 30.0   # l'interface doit écrire son adresse d'ouverture dans ce délai
 
 # Captures du guide de l'interface (`--captures-doc`) : nom stable -> capture de l'essai.
 CAPTURES_DOC = {
@@ -133,8 +136,9 @@ def scenario_recherche(ctx: Contexte) -> None:
     entetes = ctx.js("Array.from($('entetes').children).map(function (t) { return t.textContent; })")
     ctx.verifier(isinstance(entetes, list) and entetes[:2] == ["date", "fichier:ligne"], "en-têtes du tableau", entetes)
     ctx.js("$('lignes').children[0].click(); 1")
-    ctx.attendre("!$('detail').hidden && $('detail').textContent.indexOf('ERROR') >= 0")
-    ctx.verifier(True, "un clic relit l'entrée complète")
+    detail = ctx.attendre("!$('detail').hidden && $('detail').textContent.indexOf('[ERROR]') >= 0 "
+                          "&& $('detail').textContent")   # après « relecture de l'entrée… »
+    ctx.verifier("ERROR" in str(detail), "un clic relit l'entrée complète", str(detail)[:80])
     ctx.capture("recherche-resultats")
 
 
@@ -210,7 +214,7 @@ def scenario_regles(ctx: Contexte) -> None:
     ctx.capture("regles-modifiable")
     ctx.js("$('rg-enregistrer').click(); 1")
     message = ctx.attendre("$('rg-messages').textContent.indexOf('✓ enregistré dans') >= 0 && $('rg-messages').textContent")
-    ctx.verifier(True, "enregistré", str(message)[:100])
+    ctx.verifier("✓ enregistré dans" in str(message), "enregistré", str(message)[:100])
     ctx.verifier(empreintes(ctx.profils).get("controle-exemple.json") != avant, "la copie du profil a changé")
     ctx.verifier(glob.glob(copie + ".*.bak"), "copie .bak datée de l'ancienne version")
     ailleurs = os.path.join(ctx.tmp, "ailleurs", "hors-dossier.json")
@@ -231,7 +235,8 @@ def scenario_trajectoires(ctx: Contexte) -> None:
     rendu = ctx.attendre("$('v3-mesures') && $('v3-mesures').textContent.indexOf('rendu') >= 0 "
                          "&& $('v3-mesures').textContent", DELAI_ANALYSE)
     ligne = [l for l in str(rendu).splitlines() if l.startswith("rendu")]
-    ctx.verifier(True, "scène chargée", ligne[0] if ligne else rendu)
+    ctx.verifier(bool(ligne) and ("WebGL" in ligne[0] or "Canvas 2D" in ligne[0]), "scène chargée, rendu noté",
+                 ligne[0] if ligne else rendu)
     # Aux deux tiers du scénario : des traînées et des cônes à voir sur la capture.
     ctx.js("$('v3-temps').value = 6600; $('v3-temps').dispatchEvent(new Event('input')); 1")
     time.sleep(1.0)   # quelques images dessinées avant la capture
@@ -274,19 +279,44 @@ def preparer(tmp: str) -> Dict[str, str]:
             "ANALYSEUR_LOGS_PROFILS": os.path.join(tmp, "profils"), "PYTHONPATH": SRC, "LANG": "C.UTF-8"}
 
 
-def lancer_interface(env: Dict[str, str], journal: str, pyz: Optional[str]) -> "tuple":
+def lire_adresse(processus: subprocess.Popen, delai: float) -> str:
+    """Première ligne de la sortie standard (l'adresse à jeton), attendue au plus `delai` secondes ; un fil
+    continue ensuite de vider le tube, pour que l'interface ne bloque jamais en écrivant."""
+    lignes = []  # type: List[str]
+    lue = threading.Event()
+    sortie = processus.stdout
+    assert sortie is not None
+
+    def vider() -> None:
+        try:
+            for ligne in sortie:
+                if not lue.is_set():
+                    lignes.append(ligne.strip())
+                    lue.set()
+        finally:
+            lue.set()   # fin du processus avant toute ligne
+            sortie.close()
+
+    fil = threading.Thread(target=vider, daemon=True)
+    fil.start()
+    processus.vidage = fil   # type: ignore[attr-defined]   # attendu par `arreter`
+    lue.wait(delai)
+    return lignes[0] if lignes else ""
+
+
+def lancer_interface(env: Dict[str, str], journal: str, pyz: Optional[str],
+                     delai: float = DELAI_DEMARRAGE, commande: Optional[List[str]] = None) -> "tuple":
     """(processus, adresse d'ouverture à jeton) ; l'adresse est lue sur la sortie standard de l'interface."""
-    commande = [sys.executable, pyz] if pyz else [sys.executable, "-m", "analyseur_logs"]
-    erreurs = open(journal, "w", encoding="utf-8")
-    processus = subprocess.Popen(commande + ["interface", "--no-browser", "--port", "0"], env=env,
-                                 stdout=subprocess.PIPE, stderr=erreurs, text=True, cwd=env["HOME"])
-    erreurs.close()
-    assert processus.stdout is not None
-    ligne = processus.stdout.readline().strip()   # bloque jusqu'à l'écoute (ou la fin du processus)
+    if commande is None:
+        commande = ([sys.executable, pyz] if pyz else [sys.executable, "-m", "analyseur_logs"]) + [
+            "interface", "--no-browser", "--port", "0"]
+    with open(journal, "w", encoding="utf-8") as erreurs:
+        processus = subprocess.Popen(commande, env=env, stdout=subprocess.PIPE, stderr=erreurs, text=True,
+                                     cwd=env["HOME"])
+    ligne = lire_adresse(processus, delai)
     if "/ouvrir?jeton=" not in ligne:
-        processus.kill()
-        processus.wait(10)
-        raise RuntimeError("l'interface n'a pas démarré (voir %s)" % journal)
+        arreter(processus)
+        raise RuntimeError("l'interface n'a pas donné son adresse en %.0f s (voir %s)" % (delai, journal))
     return processus, ligne
 
 
@@ -294,30 +324,46 @@ def lancer_chrome(chrome: str, profil: str) -> "tuple":
     """(processus, client) : Chrome sans fenêtre, piloté par ses descripteurs 3 (commandes) et 4 (réponses)."""
     commandes_l, commandes_e = os.pipe()
     reponses_l, reponses_e = os.pipe()
+    # Dans l'enfant, les tubes deviennent les descripteurs 3 et 4 attendus par Chrome. Copiés d'abord au-delà
+    # de 4 (F_DUPFD), pour qu'un tube qui serait déjà le 3 ou le 4 ne soit jamais écrasé par l'autre dup2.
+    # preexec_fn est sûr ici : seul le fil qui vide la sortie de l'interface tourne, et il n'y prend aucun verrou
+    # partagé avec l'enfant (fork puis exec aussitôt).
 
     def dans_l_enfant() -> None:
-        os.dup2(commandes_l, 3)
-        os.dup2(reponses_e, 4)
+        lecture = fcntl.fcntl(commandes_l, fcntl.F_DUPFD, 5)
+        ecriture = fcntl.fcntl(reponses_e, fcntl.F_DUPFD, 5)
+        os.dup2(lecture, 3)
+        os.dup2(ecriture, 4)
 
-    processus = subprocess.Popen(
-        [chrome, "--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profil, "--no-first-run",
-         "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-         "--disable-sync", "--window-size=%d,%d" % (LARGEUR, HAUTEUR), "about:blank"],
-        pass_fds=(3, 4), preexec_fn=dans_l_enfant, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        processus = subprocess.Popen(
+            [chrome, "--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profil, "--no-first-run",
+             "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
+             "--disable-sync", "--window-size=%d,%d" % (LARGEUR, HAUTEUR), "about:blank"],
+            pass_fds=(3, 4), preexec_fn=dans_l_enfant, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except BaseException:
+        for fd in (commandes_l, commandes_e, reponses_l, reponses_e):
+            os.close(fd)
+        raise
     os.close(commandes_l)
     os.close(reponses_e)
     return processus, ClientCdp(commandes_e, reponses_l)
 
 
 def arreter(processus: Optional[subprocess.Popen]) -> None:
-    if processus is None or processus.poll() is not None:
+    """Arrêt propre (SIGTERM), forcé après 10 s ; attend aussi le fil qui vide sa sortie, s'il y en a un."""
+    if processus is None:
         return
-    processus.terminate()
-    try:
-        processus.wait(10)
-    except subprocess.TimeoutExpired:
-        processus.kill()
-        processus.wait(10)
+    if processus.poll() is None:
+        processus.terminate()
+        try:
+            processus.wait(10)
+        except subprocess.TimeoutExpired:
+            processus.kill()
+            processus.wait(10)
+    fil = getattr(processus, "vidage", None)
+    if fil is not None:
+        fil.join(5)
 
 
 def ecrire_rapport(sortie: str, ctx: Contexte) -> None:
@@ -374,7 +420,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     os.makedirs(sortie, exist_ok=True)
     avant = empreintes(os.path.join(RACINE, "profiles"))
     tmp = tempfile.mkdtemp(prefix="essai-navigateur-")
-    interface = navigateur = None
+    interface = navigateur = client = None
     try:
         env = preparer(tmp)
         try:
@@ -412,6 +458,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("%d constat(s), %d KO ; détail : %s" % (len(ctx.constats), len(ko), sortie))
         return CODE_KO if ko else CODE_OK
     finally:
+        if client is not None:
+            client.fermer()   # Chrome voit la fin de son tube de commandes et s'arrête
         arreter(navigateur)
         arreter(interface)
         if args.garder:

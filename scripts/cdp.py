@@ -41,6 +41,14 @@ class ClientCdp:
         self._tampon = b""
         self._recus = []  # type: List[Dict[str, Any]]
 
+    def fermer(self) -> None:
+        """Ferme les deux tubes (Chrome, qui lit le sien jusqu'à la fin, s'arrête alors de lui-même)."""
+        for fd in (self.ecriture, self.lecture):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
     # ---------------------------------------------------------------- transport
 
     def _envoyer(self, message: Dict[str, Any]) -> None:
