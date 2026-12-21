@@ -109,6 +109,20 @@ class TestCoherencePage(unittest.TestCase):
         self.assertIn("fields: colonnesChoisies()", self.script)
         self.assertIn("p.regles_entree", self.script)
 
+    def test_onglet_regles_branche(self) -> None:
+        from analyseur_logs.config import OPERATEURS_FEUILLE
+        regles = self.scripts["regles.js"]
+        self.assertIn('data-onglet="regles"', self.page)
+        self.assertIn('var ONGLETS = ["recherche", "trajectoires", "regles"];', self.script)
+        self.assertIn('window.Regles.ouvrir(false)', self.script)
+        for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+            self.assertNotIn(interdit, regles)
+        # Opérateurs, types et modèles viennent du catalogue du serveur : aucun nom de la grammaire en dur.
+        for op in OPERATEURS_FEUILLE:
+            self.assertNotIn('"%s"' % op, regles, op)
+        for route in ("/api/regles?profil=", "/api/regles/verifier", "/api/regles/enregistrer", "/api/regles/tester"):
+            self.assertIn(route, regles)
+
     def test_aucun_symbole_absent_des_polices_courantes(self) -> None:
         for texte in [self.page] + list(self.scripts.values()):   # ⏸ s'affichait en carré vide sous WSL
             self.assertNotIn("\u23f8", texte)

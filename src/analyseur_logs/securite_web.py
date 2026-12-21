@@ -25,6 +25,7 @@ STATIQUES = {
     "style.css": "text/css; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
     "trajectoires.js": "text/javascript; charset=utf-8",
+    "regles.js": "text/javascript; charset=utf-8",
 }  # type: Dict[str, str]
 
 POLITIQUE_CONTENU = "; ".join((

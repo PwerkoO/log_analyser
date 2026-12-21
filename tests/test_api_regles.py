@@ -16,6 +16,11 @@ FIXTURES = os.path.join(RACINE, "tests", "fixtures")
 SIMPLE = os.path.join(FIXTURES, "simple.log")
 
 
+def lire_fichier(chemin: str) -> str:
+    with open(chemin, encoding="utf-8") as f:
+        return f.read()
+
+
 class Base(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -97,7 +102,7 @@ class TestVerifier(Base):
         self.assertEqual(reponse.donnees["regles"][2]["json"]["match"]["all"][2], {"field": "code", "gte": 500})
         self.assertIn("« code » ≥ 500", json.dumps(reponse.donnees["regles"][2]["en_clair"], ensure_ascii=False))
         self.assertNotEqual(reponse.donnees["texte"], self.lire())   # rien n'est écrit par une vérification
-        self.assertEqual(self.lire(), open(EXEMPLE, encoding="utf-8").read())
+        self.assertEqual(self.lire(), lire_fichier(EXEMPLE))
 
     def test_erreurs_avec_leur_chemin(self) -> None:
         regles = [r["json"] for r in self.ouvrir()["regles"]]
@@ -187,7 +192,7 @@ class TestTester(Base):
         apres = self.lancer_test(regles=regles, regle="erreur-lente")
         self.assertGreater(apres["resultat"]["retenues"], avant["resultat"]["retenues"])
         self.assertLessEqual(apres["resultat"]["total"], 20)
-        self.assertEqual(self.lire(), open(EXEMPLE, encoding="utf-8").read())
+        self.assertEqual(self.lire(), lire_fichier(EXEMPLE))
 
     def test_fenetre_refusee(self) -> None:
         travail = self.lancer_test(texte=self.lire(), regle="rafale-erreurs")

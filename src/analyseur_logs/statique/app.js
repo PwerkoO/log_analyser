@@ -302,7 +302,11 @@ function majResume() {
   zone.title = fichiers.join("\n");
 }
 
-function ongletActif() { return $("onglet-trajectoires").hidden ? "recherche" : "trajectoires"; }
+var ONGLETS = ["recherche", "trajectoires", "regles"];
+
+function ongletActif() {
+  return ONGLETS.filter(function (nom) { return !$("onglet-" + nom).hidden; })[0] || "recherche";
+}
 
 function basculerExplorateur() {
   var explorateur = $("explorateur");
@@ -422,10 +426,10 @@ function choisirOnglet(nom) {
     b.classList.toggle("actif", actif);
     b.setAttribute("aria-selected", String(actif));
   });
-  $("onglet-recherche").hidden = nom !== "recherche";
-  $("onglet-trajectoires").hidden = nom !== "trajectoires";
+  ONGLETS.forEach(function (n) { $("onglet-" + n).hidden = n !== nom; });
   document.body.classList.toggle("mode-traj", nom === "trajectoires");   // pleine hauteur, sans défilement
   if (nom === "trajectoires" && window.Trajectoires) { window.Trajectoires.rafraichir(); }
+  if (nom === "regles" && window.Regles) { window.Regles.ouvrir(false); }   // profil du formulaire commun
   try { localStorage.setItem(CLE_MEMOIRE + ".onglet", nom); } catch (e) { /* rien */ }
 }
 
@@ -559,7 +563,10 @@ document.addEventListener("DOMContentLoaded", function () {
   $("traj-lancer").addEventListener("click", lancerTrajectoires);
   $("resume-modifier").addEventListener("click", function () { replierJeu(false); $("profil").focus(); });
   $("resume-lire").addEventListener("click", function () {
-    if (ongletActif() === "trajectoires") { lancerTrajectoires(); } else { lancer(false); }
+    var actif = ongletActif();
+    if (actif === "trajectoires") { lancerTrajectoires(); }
+    else if (actif === "regles") { replierJeu(false); $("profil").focus(); }
+    else { lancer(false); }
   });
   $("traj-annuler").addEventListener("click", function () {
     $("traj-annuler").disabled = true;
@@ -571,7 +578,7 @@ document.addEventListener("DOMContentLoaded", function () {
   });
   var ongletRetenu = null;
   try { ongletRetenu = localStorage.getItem(CLE_MEMOIRE + ".onglet"); } catch (e) { ongletRetenu = null; }
-  if (ongletRetenu === "trajectoires") { choisirOnglet("trajectoires"); }
+  if (ongletRetenu && ongletRetenu !== "recherche" && ONGLETS.indexOf(ongletRetenu) >= 0) { choisirOnglet(ongletRetenu); }
   $("annuler").addEventListener("click", function () {
     $("annuler").disabled = true;
     poster("/api/travail/annuler", {}).catch(function (e) { $("progression").textContent = e.message; });

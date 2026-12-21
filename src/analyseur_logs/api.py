@@ -300,7 +300,7 @@ class Api:
         _, chemin, _, texte = self._texte_edite(corps)
         profil, erreurs = self._valider(texte, chemin)
         regles = regles_du_texte(texte)
-        donnees = {"valide": profil is not None, "erreurs": erreurs, "texte": texte,
+        donnees = {"valide": profil is not None, "erreurs": erreurs, "texte": texte, "lisible": regles is not None,
                    "regles": [vue_regle(i, r) for i, r in enumerate(regles or [])],
                    "avertissements": ["%s : %s" % (a.chemin, a.message) for a in profil.avertissements] if profil else []}
         if profil is None:

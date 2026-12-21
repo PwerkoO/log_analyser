@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/statique/style.css">
 <script src="/statique/trajectoires.js" defer></script>
 <script src="/statique/app.js" defer></script>
+<script src="/statique/regles.js" defer></script>
 </head>
 <body>
 <header class="barre">
@@ -14,6 +15,7 @@
   <nav class="onglets" role="tablist" id="onglets">
     <button class="onglet actif" type="button" role="tab" aria-selected="true" data-onglet="recherche">Recherche</button>
     <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="trajectoires">Trajectoires</button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="regles">Règles</button>
   </nav>
   <span class="espace"></span>
   <span id="version" class="discret"></span>
@@ -162,6 +164,85 @@
         <button id="fermer-detail" type="button">Fermer</button>
       </div>
       <pre id="detail-texte"></pre>
+    </div>
+  </section>
+  </div>
+
+  <div id="onglet-regles" hidden>
+  <section class="carte" aria-label="Règles du profil">
+    <div class="ligne">
+      <strong id="rg-titre">Règles du profil</strong>
+      <span id="rg-etat" class="discret"></span>
+      <button id="rg-recharger" type="button" title="Relire le fichier du profil (les modifications non enregistrées sont perdues)">Recharger</button>
+      <button id="rg-bascule-brut" type="button" aria-pressed="false" title="Modifier tout le profil en texte JSON">JSON brut</button>
+    </div>
+    <p id="rg-vide" class="discret">Choisissez un profil dans « Jeu de fichiers », puis revenez sur cet onglet.</p>
+    <div id="rg-messages" class="messages" role="status"></div>
+  </section>
+
+  <div id="rg-corps" class="rg-corps" hidden>
+    <section class="carte rg-colonne" aria-label="Liste des règles">
+      <div id="rg-liste" class="rg-liste"></div>
+      <div class="ligne">
+        <span class="discret">Ajouter :</span>
+        <button class="rg-ajouter" type="button" data-kind="entry">Règle d'entrée</button>
+        <button class="rg-ajouter" type="button" data-kind="window">Fenêtre (rafale)</button>
+        <button class="rg-ajouter" type="button" data-kind="sequence">Séquence (A puis B)</button>
+      </div>
+    </section>
+
+    <section id="rg-editeur" class="carte rg-colonne" aria-labelledby="rg-editeur-titre" hidden>
+      <div class="ligne">
+        <h3 id="rg-editeur-titre"></h3>
+        <span class="espace"></span>
+        <button id="rg-fermer" type="button">Fermer</button>
+      </div>
+      <div class="ligne">
+        <label for="rg-nom">Nom</label>
+        <input id="rg-nom" spellcheck="false">
+      </div>
+      <div id="rg-formulaire">
+        <h4>Retient les entrées où</h4>
+        <div id="rg-arbre" class="rg-arbre"></div>
+        <h4>Extrait les champs</h4>
+        <p class="discret">Facultatif : chaque champ est lu par une regex (groupe nommé « v ») et devient utilisable
+          par les règles suivantes, la recherche et les statistiques.</p>
+        <div id="rg-extraits" class="rg-extraits"></div>
+        <button id="rg-ajout-extrait" type="button">+ champ extrait</button>
+      </div>
+      <div id="rg-zone-json" hidden>
+        <p class="discret">Fenêtres et séquences se modifient en JSON pour l'instant (voir le guide, §4 et §5) ;
+          le texte est vérifié avant d'être appliqué.</p>
+        <textarea id="rg-json" class="code" rows="14" spellcheck="false" aria-label="JSON de la règle"></textarea>
+      </div>
+      <div class="ligne actions">
+        <button id="rg-appliquer" class="principal" type="button">Appliquer</button>
+        <button id="rg-tester" type="button" title="Compter les entrées que retient cette règle dans les fichiers choisis, sans enregistrer">Tester sur les fichiers</button>
+        <button id="rg-tester-annuler" type="button" hidden>Arrêter le test</button>
+        <span id="rg-test-etat" class="discret"></span>
+      </div>
+      <div id="rg-editeur-messages" class="messages" role="status"></div>
+      <div id="rg-test" class="tableau" hidden>
+        <table>
+          <thead><tr id="rg-test-entetes"></tr></thead>
+          <tbody id="rg-test-lignes"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="rg-brut" class="carte rg-colonne" aria-label="Profil en JSON brut" hidden>
+      <p class="discret">Tout le profil, tel qu'il sera écrit dans le fichier (grammaire : docs/grammaire.md).</p>
+      <textarea id="rg-texte" class="code" rows="30" spellcheck="false" aria-label="texte JSON du profil"></textarea>
+    </section>
+  </div>
+
+  <section id="rg-barre" class="carte rg-barre" aria-label="Enregistrement" hidden>
+    <div class="ligne">
+      <span id="rg-modifie" class="discret"></span>
+      <span class="espace"></span>
+      <button id="rg-abandonner" type="button">Abandonner les modifications</button>
+      <button id="rg-verifier" type="button">Vérifier</button>
+      <button id="rg-enregistrer" class="principal" type="button">Enregistrer dans le fichier</button>
     </div>
   </section>
   </div>

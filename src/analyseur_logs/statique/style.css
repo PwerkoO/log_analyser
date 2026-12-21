@@ -87,7 +87,7 @@ main { max-width: 1280px; margin: 16px auto; padding: 0 16px; }
 .avance .grille { margin-top: 4px; }
 /* Dans la grille, une aide vide garde sa case (sinon tout ce qui suit glisse d'une colonne). */
 .grille .aide:empty { display: block; margin: 0; }
-input, textarea, button, .bouton {
+input, textarea, select, button, .bouton {
   font: inherit;
   color: var(--texte);
   background: var(--carte);
@@ -270,3 +270,43 @@ body .vue3d.plein-cadre, body.mode-traj .vue3d.plein-cadre { position: fixed; in
 .en-pause .icone-lecture {
   width: 10px; height: 12px; border-width: 0 3px; border-color: currentColor; border-style: solid; box-sizing: border-box;
 }
+
+/* ---------- Onglet Règles : liste en clair à gauche, éditeur (ou JSON brut) à droite ---------- */
+.rg-corps { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(380px, 1.2fr); gap: 12px; align-items: start; }
+.rg-corps.seul { grid-template-columns: 1fr; }   /* une seule colonne visible (liste, ou JSON brut) */
+@media (max-width: 1000px) { .rg-corps { grid-template-columns: 1fr; } }
+.rg-colonne { margin: 0; min-width: 0; }
+.rg-liste { display: flex; flex-direction: column; gap: 8px; }
+.rg-regle { border: 1px solid var(--bord); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.rg-regle:hover { background: var(--survol); }
+.rg-regle.choisie { border-color: var(--accent); background: var(--choisi); }
+.rg-regle.en-erreur { border-color: var(--danger); }
+.rg-tete { margin: 0; flex-wrap: nowrap; }
+.rg-tete strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-tete button { padding: 2px 8px; }
+.rg-kind { white-space: nowrap; flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--discret);
+           border: 1px solid var(--bord); border-radius: 10px; padding: 1px 7px; }
+.rg-recit { margin: 4px 0 2px; padding-left: 18px; font-size: 13px; }
+.rg-recit ul { padding-left: 18px; }
+.rg-regle .erreur { margin: 2px 0; font-size: 13px; }
+#rg-editeur h3, #rg-editeur h4 { margin: 6px 0; }
+#rg-editeur h4 { font-size: 13px; color: var(--discret); text-transform: uppercase; letter-spacing: .05em; }
+.rg-groupe { border-left: 3px solid var(--accent); padding: 2px 0 2px 8px; margin: 4px 0; }
+.rg-groupe .rg-groupe { border-left-color: var(--discret); }
+.rg-groupe-tete { margin: 2px 0; }
+.rg-enfants { display: flex; flex-direction: column; gap: 2px; }
+.rg-feuille, .rg-extrait { margin: 2px 0; gap: 6px; }
+.rg-feuille { flex-wrap: nowrap; }
+.rg-feuille select { max-width: 170px; min-width: 0; }
+.rg-extrait select { max-width: 200px; }
+.rg-valeur { display: inline-flex; flex: 1; min-width: 80px; }
+.rg-casse { font-size: 13px; }
+.rg-valeur input, .rg-valeur textarea { flex: 1; min-width: 0; }
+.rg-x-nom { width: 120px; flex: none !important; min-width: 0 !important; }
+.rg-x-regex { flex: 1; min-width: 180px; font-family: var(--mono); }
+.rg-x-option input { width: 230px; }
+textarea.code { width: 100%; font: 13px/1.45 var(--mono); }
+#rg-etat { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.rg-barre { position: sticky; bottom: 0; z-index: 2; }
+.rg-barre .ligne { margin: 0; }
+#rg-messages .ok, #rg-editeur-messages .ok { color: var(--discret); }

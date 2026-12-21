@@ -48,6 +48,19 @@ class TestRecomposer(unittest.TestCase):
         self.assertTrue(nouveau.endswith(self.texte[f:]))     # et tout ce qui suit
         charger_profil_texte(nouveau)
 
+    def test_regle_modifiee_ecrite_comme_les_exemples(self) -> None:
+        # Une valeur changée dans une condition imbriquée et des champs extraits renommés : seules ces lignes
+        # changent, la règle garde sa mise en forme sur plusieurs lignes.
+        regles = json.loads(self.texte)["rules"]
+        regles[2]["match"]["all"][1]["gte"] = "2s"
+        regles[1]["fields"]["code"]["type"] = "str"
+        nouveau = recomposer(self.texte, regles)
+        differences = [(a, b) for a, b in zip(self.texte.splitlines(), nouveau.splitlines()) if a != b]
+        self.assertEqual(len(self.texte.splitlines()), len(nouveau.splitlines()))
+        self.assertEqual([b.strip() for _, b in differences], [
+            r'"code": {"source": "message", "regex": "code=(?P<v>\\S+)", "type": "str"}',
+            '{"field": "duree", "gte": "2s"},'])
+
     def test_ajout_suppression_ordre(self) -> None:
         nouvelle = {"name": "nouvelle", "match": {"contains": "é"}}
         regles = [self.regles[1], self.regles[0], nouvelle] + self.regles[3:]

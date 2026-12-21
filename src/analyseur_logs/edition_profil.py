@@ -111,13 +111,38 @@ def _seul_en_debut_de_ligne(texte: str, position: int) -> bool:
     return not texte[texte.rfind("\n", 0, position) + 1:position].strip()
 
 
+def _json(valeur: Any) -> str:
+    return json.dumps(valeur, ensure_ascii=False)
+
+
+def ecrire_noeud(noeud: Any, retrait: str, saut: str) -> str:
+    """Condition sur plusieurs lignes comme dans les profils d'exemple : un enfant de `all` / `any` par ligne."""
+    if isinstance(noeud, dict) and len(noeud) == 1:
+        cle, valeur = next(iter(noeud.items()))
+        if cle in ("all", "any") and isinstance(valeur, list) and valeur:
+            interieur = retrait + "  "
+            enfants = ("," + saut).join(interieur + ecrire_noeud(n, interieur, saut) for n in valeur)
+            return "{%s: [%s%s%s%s]}" % (_json(cle), saut, enfants, saut, retrait)
+        if cle == "not":
+            return "{%s: %s}" % (_json(cle), ecrire_noeud(valeur, retrait, saut))
+    return _json(noeud)
+
+
 def ecrire_regle(regle: Any, retrait: str, saut: str) -> str:
-    """Une règle nouvelle ou modifiée : une clé par ligne, chaque valeur sur une seule ligne."""
+    """Une règle nouvelle ou modifiée : une clé par ligne ; conditions et champs extraits sur plusieurs lignes."""
     if not isinstance(regle, dict) or not regle:
-        return json.dumps(regle, ensure_ascii=False)
+        return _json(regle)
     interieur = retrait + "  "
-    lignes = ["%s%s: %s" % (interieur, json.dumps(k, ensure_ascii=False), json.dumps(v, ensure_ascii=False))
-              for k, v in regle.items()]
+    lignes = []
+    for cle, valeur in regle.items():
+        if cle in ("match", "first", "then"):
+            texte = ecrire_noeud(valeur, interieur, saut)
+        elif cle == "fields" and isinstance(valeur, dict) and valeur:
+            champs = ("," + saut).join("%s    %s: %s" % (retrait, _json(k), _json(v)) for k, v in valeur.items())
+            texte = "{" + saut + champs + saut + interieur + "}"
+        else:
+            texte = _json(valeur)
+        lignes.append("%s%s: %s" % (interieur, _json(cle), texte))
     return "{" + saut + ("," + saut).join(lignes) + saut + retrait + "}"
 
 
