@@ -21,3 +21,14 @@ class Detection:
     @property
     def nb_entrees(self) -> int:
         return self.nombre or len(self.entrees)
+
+
+def encoder_detection(d: Detection) -> Tuple[Any, ...]:
+    """Forme `marshal` d'une détection (cahier paginé de l'interface), la date de **fin** en tête : c'est la
+    clé de tri du flux des détections (croissante, voir `anomalies.Detecteur`)."""
+    return (d.fin, d.debut, d.index, d.genre, d.regle, tuple(d.cle), tuple(tuple(e) for e in d.entrees), d.nombre)
+
+
+def decoder_detection(e: Tuple[Any, ...]) -> Detection:
+    fin, debut, index, genre, regle, cle, entrees, nombre = e
+    return Detection(regle, index, genre, debut, fin, tuple(cle), tuple(tuple(x) for x in entrees), nombre)

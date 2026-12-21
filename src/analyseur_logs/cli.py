@@ -56,7 +56,7 @@ from analyseur_logs.rendu_html import page_html, page_html_preanalyse
 from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import construire_synthese
 from analyseur_logs.signaux import ArretSignal, arret_sur_signal
-from analyseur_logs.windows import GARDER_EXTREMITES, GARDER_TOUT
+from analyseur_logs.windows import GARDER_DETAILS, GARDER_EXTREMITES, GARDER_TOUT
 
 journal = _journal()
 CODE_OK = 0
@@ -69,7 +69,7 @@ CODE_INTERROMPU = 130     # Ctrl+C
 CODE_INTERNE = 70         # erreur interne inattendue (EX_SOFTWARE) : bug ou mémoire épuisée
 PORT_INTERFACE = 47615         # `interface` : port habituel (Chrome retient les champs remplis par site, donc par port)
 ATTENTE_FIN_TRAVAIL = 30       # `interface` : secondes accordées à l'analyse en cours pour s'arrêter à la fermeture
-GARDER_DETAILS_RAPPORT = 100   # `report --details` : lignes gardées par rafale (le rapport est tenu en mémoire)
+GARDER_DETAILS_RAPPORT = GARDER_DETAILS   # `report --details` : lignes gardées par rafale (rapport tenu en mémoire)
 SOURCE_RECHERCHE = "recherche"
 SOURCE_ANOMALIES = "anomalies"
 SOURCE_STATS = "stats"

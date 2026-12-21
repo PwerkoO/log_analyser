@@ -17,9 +17,11 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
-from analyseur_logs.config import ErreurConfig, Profil, lire_texte_profil
-from analyseur_logs.demandes import (NOMS_FORMULAIRE, SOURCE_RECHERCHE, FormulaireFichiers, FormulaireRecherche,
-                                     traduire_chemins)
+from analyseur_logs.anomalies import Detecteur, filtre_anomalies, regles_anomalies
+from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, lire_texte_profil
+from analyseur_logs.demandes import (NOMS_FORMULAIRE, SOURCE_FORMULAIRE, SOURCE_RECHERCHE, FormulaireAnomalies,
+                                     FormulaireFichiers, FormulaireRecherche, traduire_chemins)
+from analyseur_logs.detection import Detection, decoder_detection, encoder_detection
 from analyseur_logs.journal import journal as _journal
 from analyseur_logs.ordre import Analyse, Bilan, Progression, Reglages, elargir_dossiers
 from analyseur_logs.pagination import Cahier
@@ -27,6 +29,7 @@ from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import Recherche, Trouvaille
 from analyseur_logs.relecture import Relecteur
 from analyseur_logs.suites import DossierSession, ErreurProcessus, ErreurTri
+from analyseur_logs.windows import GARDER_DETAILS, GARDER_EXTREMITES
 
 journal = _journal()
 
@@ -246,27 +249,20 @@ class ResultatFerme(Exception):
     """Le résultat a été remplacé par une nouvelle recherche (ou le serveur s'arrête) : plus rien à lire."""
 
 
-class ResultatRecherche:
-    """Résultats d'une recherche, rangés dans un cahier sur disque et lus par pages.
+class ResultatSurDisque:
+    """Résultats rangés dans des cahiers sur disque (dossier de session), lus par pages.
 
     Les lectures (`page`, `entree_complete`, l'export) se font depuis les threads des requêtes, chacune dans
-    un bloc `lecture()`. `fermer()` (appelé quand une nouvelle recherche remplace celle-ci) refuse les
-    nouvelles lectures, interrompt une relecture en cours et **diffère** la suppression du cahier jusqu'à la
-    fin des lectures ouvertes : un export en cours va jusqu'au bout au lieu d'être coupé sans signal.
+    un bloc `lecture()`. `fermer()` (appelé quand un nouveau travail remplace celui-ci) refuse les nouvelles
+    lectures, interrompt une relecture en cours et **diffère** la suppression des cahiers jusqu'à la fin des
+    lectures ouvertes : un export en cours va jusqu'au bout au lieu d'être coupé sans signal.
     """
 
-    def __init__(self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan, recherche: Optional[Recherche],
-                 cahier: Optional[Cahier], session: Optional[DossierSession], limite: Optional[int]) -> None:
+    def __init__(self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan,
+                 session: Optional[DossierSession]) -> None:
         self.fichiers = fichiers
         self.profil = profil
         self.bilan = bilan
-        self.champs = recherche.champs if recherche is not None else ()
-        self.types = recherche.types if recherche is not None else ()
-        self.limite = limite
-        self.total = 0
-        self.limite_atteinte = False
-        self.cahier = cahier
-        self._recherche = recherche
         self._session = session
         self._ferme = threading.Event()
         self._relecteur = Relecteur(profil, arret=self._ferme.is_set)   # RelectureAnnulee dès la fermeture
@@ -274,6 +270,9 @@ class ResultatRecherche:
         self._verrou = threading.Lock()
         self._lecteurs = 0
         self._supprime = False
+
+    def _cahiers(self) -> List[Cahier]:
+        return []
 
     @contextlib.contextmanager
     def lecture(self) -> Iterator[None]:
@@ -292,6 +291,47 @@ class ResultatRecherche:
                 message = self._supprimer()
                 if message:
                     journal.warning("%s", message)
+
+    def relire(self, fichier: int, lineno: int) -> Tuple[List[str], bool]:
+        """Lignes de l'entrée relues dans le log (et si elle a été tronquée). L'index d'un gros fichier se
+        construit au premier appel ; `RelectureAnnulee` si le résultat est fermé entre-temps."""
+        with self.lecture(), self._verrou_relecture:
+            return self._relecteur.entree(self.fichiers[fichier], lineno)
+
+    def fermer(self) -> Optional[str]:
+        """Refuse les nouvelles lectures ; supprime les cahiers tout de suite, ou à la fin de la dernière lecture."""
+        with self._verrou:
+            self._ferme.set()
+            if self._lecteurs > 0:
+                return None
+        return self._supprimer()
+
+    def _supprimer(self) -> Optional[str]:
+        with self._verrou:
+            if self._supprime:
+                return None
+            self._supprime = True
+        for cahier in self._cahiers():
+            cahier.supprimer()
+        return self._session.fermer() if self._session is not None else None
+
+
+class ResultatRecherche(ResultatSurDisque):
+    """Résultats d'une recherche, rangés dans un cahier sur disque et lus par pages."""
+
+    def __init__(self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan, recherche: Optional[Recherche],
+                 cahier: Optional[Cahier], session: Optional[DossierSession], limite: Optional[int]) -> None:
+        super().__init__(fichiers, profil, bilan, session)
+        self.champs = recherche.champs if recherche is not None else ()
+        self.types = recherche.types if recherche is not None else ()
+        self.limite = limite
+        self.total = 0
+        self.limite_atteinte = False
+        self.cahier = cahier
+        self._recherche = recherche
+
+    def _cahiers(self) -> List[Cahier]:
+        return [self.cahier] if self.cahier is not None else []
 
     def publies(self) -> int:
         return self.cahier.publies() if self.cahier is not None else 0
@@ -316,27 +356,7 @@ class ResultatRecherche:
             return self.cahier.aller_a_date(t)
 
     def entree_complete(self, t: Trouvaille) -> Tuple[List[str], bool]:
-        """Lignes de l'entrée relues dans le log (et si elle a été tronquée). L'index d'un gros fichier se
-        construit au premier appel ; `RelectureAnnulee` si le résultat est fermé entre-temps."""
-        with self.lecture(), self._verrou_relecture:
-            return self._relecteur.entree(self.fichiers[t.fichier], t.lineno)
-
-    def fermer(self) -> Optional[str]:
-        """Refuse les nouvelles lectures ; supprime le cahier tout de suite, ou à la fin de la dernière lecture."""
-        with self._verrou:
-            self._ferme.set()
-            if self._lecteurs > 0:
-                return None
-        return self._supprimer()
-
-    def _supprimer(self) -> Optional[str]:
-        with self._verrou:
-            if self._supprime:
-                return None
-            self._supprime = True
-        if self.cahier is not None:
-            self.cahier.supprimer()
-        return self._session.fermer() if self._session is not None else None
+        return self.relire(t.fichier, t.lineno)
 
 
 def tache_recherche(formulaire: FormulaireRecherche, reglages: Reglages, ctx: Contexte) -> ResultatRecherche:
@@ -396,6 +416,110 @@ class ResultatTrajectoires:
     def __init__(self, scene: Any, bilan: Bilan) -> None:
         self.scene = scene
         self.bilan = bilan
+
+
+class ResultatAnomalies(ResultatSurDisque):
+    """Détections d'une analyse d'anomalies, rangées dans l'ordre de leur date de fin : un cahier pour toutes
+    (`None`) et un par règle (filtre instantané dans la page). Les compteurs viennent du `Detecteur`."""
+
+    def __init__(self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan, regles: Tuple[str, ...],
+                 session: Optional[DossierSession], cahiers: Dict[Optional[str], Cahier], formulaire: FormulaireAnomalies) -> None:
+        super().__init__(fichiers, profil, bilan, session)
+        self.regles = regles
+        self.cahiers = cahiers
+        self.formulaire = formulaire
+        self.detections = dict.fromkeys(regles, 0)   # type: Dict[str, int]
+        self.incomplets = {}  # type: Dict[str, int]
+        self.pertes = dict.fromkeys(regles, 0)       # type: Dict[str, int]
+        self.evictions = self.debordements = self.then_seuls = 0
+        self.partiel = False   # rangement interrompu (annulation) : ce qui est rangé reste lisible
+
+    def _cahiers(self) -> List[Cahier]:
+        return list(self.cahiers.values())
+
+    def copier_compteurs(self, detecteur: Detecteur) -> None:
+        self.detections = dict(detecteur.detections)
+        self.incomplets = dict(detecteur.incomplets)
+        self.evictions, self.debordements, self.then_seuls = detecteur.evictions, detecteur.debordements, detecteur.then_seuls
+        self.pertes = {r.name: detecteur.pertes(r.index) for r in self.profil.rules if r.name in self.detections}
+
+    def cahier(self, regle: Optional[str]) -> Optional[Cahier]:
+        """Cahier de la règle (None : toutes) ; KeyError si la règle n'a pas été analysée."""
+        if regle is not None and regle not in self.regles:
+            raise KeyError(regle)
+        return self.cahiers.get(regle)
+
+    def publies(self, regle: Optional[str] = None) -> int:
+        cahier = self.cahier(regle)
+        return cahier.publies() if cahier is not None else 0
+
+    def page(self, regle: Optional[str], debut: int, n: int) -> List[Detection]:
+        cahier = self.cahier(regle)
+        if cahier is None:
+            return []
+        with self.lecture():
+            return [decoder_detection(e) for e in cahier.page(debut, n)]
+
+    def aller_a_date(self, regle: Optional[str], t: int) -> int:
+        cahier = self.cahier(regle)
+        if cahier is None:
+            return 0
+        with self.lecture():
+            return cahier.aller_a_date(t)
+
+
+def tache_anomalies(formulaire: FormulaireAnomalies, reglages: Reglages, ctx: Contexte) -> ResultatAnomalies:
+    """Lit les fichiers, puis range les détections des fenêtres et séquences choisies (ou les compte).
+
+    Annulée pendant la lecture : résultat vide. Annulée pendant le rangement : ce qui est rangé reste lisible
+    (`partiel`). Règle inconnue ou d'entrée : `ErreurConfig` sur `anomaly_rules[i]`."""
+    commun = formulaire.commun
+    texte = lire_texte_profil(commun.profil)
+    profil = charger_profil_texte(texte, commun.profil)
+    choisies = regles_anomalies(profil, formulaire.regles, SOURCE_FORMULAIRE, "anomaly_rules")
+    fichiers = elargir_dossiers(list(commun.fichiers), None, commun.recursif)
+    filtre = filtre_anomalies(profil, choisies, commun.depuis, commun.jusqua)
+    with Analyse(fichiers, texte, commun.profil, reglages, arret=ctx.arret, progression=ctx.progression,
+                 avertir=ctx.avertir, filtre=filtre) as a:
+        for avertissement in a.avertissements:
+            ctx.avertir(avertissement)
+        bilan = a.lire()
+        resultat = ResultatAnomalies(a.fichiers, a.profil, bilan, tuple(choisies), None, {}, formulaire)
+        if not bilan.complet:
+            return resultat
+        detecteur = Detecteur(a.profil, choisies, GARDER_DETAILS if formulaire.details else GARDER_EXTREMITES)
+        flux = detecteur.flux(a, commun.jusqua, formulaire.sans_incomplets)
+        if formulaire.compter:
+            for _ in flux:
+                if ctx.arret():
+                    resultat.partiel = True
+                    break
+            resultat.copier_compteurs(detecteur)
+            return resultat
+        session = DossierSession(reglages.dossier)
+        cahiers = {}  # type: Dict[Optional[str], Cahier]
+        try:
+            for avertissement in session.avertissements:
+                ctx.avertir(avertissement)
+            for cle in [None] + list(choisies):   # type: List[Optional[str]]
+                cahiers[cle] = Cahier(session.nouveau("detections"))
+            resultat = ResultatAnomalies(a.fichiers, a.profil, bilan, tuple(choisies), session, cahiers, formulaire)
+            for d in flux:
+                if ctx.arret():
+                    resultat.partiel = True
+                    break
+                enregistrement = encoder_detection(d)
+                cahiers[None].ecrire(enregistrement)
+                cahiers[d.regle].ecrire(enregistrement)
+            for cahier in cahiers.values():
+                cahier.terminer()
+            resultat.copier_compteurs(detecteur)
+            return resultat
+        except BaseException:
+            for cahier in cahiers.values():
+                cahier.supprimer()
+            session.fermer()
+            raise
 
 
 def tache_trajectoires(formulaire: FormulaireFichiers, reglages: Reglages, ctx: Contexte) -> ResultatTrajectoires:

@@ -29,6 +29,7 @@ def microsecondes_de(duree: datetime.timedelta) -> int:
 
 GARDER_EXTREMITES = 2    # une détection garde sa première et sa dernière entrée
 GARDER_TOUT = 0          # toutes les entrées (flux écrit au fil de l'eau)
+GARDER_DETAILS = 100      # `report --details` et l'interface : entrées gardées par rafale (99 premières + la dernière)
 
 
 class Fenetre:

@@ -11,7 +11,11 @@ from analyseur_logs.config import OPERATEURS_FEUILLE, OPERATEURS_TEXTE, TYPES, P
 from analyseur_logs.en_clair import LIBELLES_OPERATEURS, NOMS_TYPES, regle_en_clair
 from analyseur_logs.valeurs import UNITES_CHAMP
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
-from analyseur_logs.report import date_a_millisecondes, formater_date, formater_valeur, lignes_bilan, noms_fichiers_courts
+from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
+from analyseur_logs.report import (_cle_texte, _description, _fin_texte, cles_des_regles, date_a_millisecondes,
+                                   formater_date, formater_valeur, lignes_bilan, lignes_bilan_anomalies,
+                                   noms_fichiers_courts)
+from analyseur_logs.moteur import horodatage_de
 
 
 def vue_profil(chemin: str, sha256: str, profil: Profil) -> Dict[str, Any]:
@@ -207,3 +211,51 @@ def vue_regles(argument: str, chemin: str, texte: str, sha256: str, profil: Opti
                         if profil else [],
         "texte": texte,
     }
+
+
+# ------------------------------------------------------------------ onglet Anomalies
+
+LIBELLES_GENRES = {RAFALE: "rafale", SUIVI: "suivi", MANQUE: "manque", INCOMPLET: "incomplet"}
+
+
+def vue_detection(index: int, d: Detection, cles: Any, noms: Sequence[str], avec_ms: bool) -> Dict[str, Any]:
+    """Une ligne du tableau des détections, mêmes textes que `analyseur-logs anomalies` ; `index` : son rang
+    dans la liste affichée (toutes les règles ou une seule), pour demander ses entrées."""
+    return {
+        "index": index,
+        "t": d.fin,
+        "debut": formater_date(horodatage_de(d.debut), avec_ms),
+        "fin": _fin_texte(d, avec_ms),
+        "regle": d.regle,
+        "genre": LIBELLES_GENRES.get(d.genre, d.genre),
+        "cle": _cle_texte(d, cles, avec_ms),
+        "description": _description(d),
+        "nombre": d.nb_entrees,
+        "entrees": [{"k": k, "fichier": noms[e[1]], "ligne": e[2], "date": formater_date(horodatage_de(e[0]), avec_ms)}
+                    for k, e in enumerate(d.entrees)],
+        "omises": max(0, d.nb_entrees - len(d.entrees)),
+    }
+
+
+def vue_resultat_anomalies(r: Any) -> Dict[str, Any]:
+    """Résumé d'un `travaux.ResultatAnomalies` : par règle, bilan (lignes de la CLI), état du rangement."""
+    f = r.formulaire
+    return {
+        "publies": r.publies(None),
+        "compte_seulement": f.compter,
+        "partiel": r.partiel,
+        "details": f.details,
+        "regles": [{"nom": nom, "detections": r.detections.get(nom, 0), "incomplets": r.incomplets.get(nom, 0),
+                    "pertes": r.pertes.get(nom, 0), "publies": r.publies(nom)} for nom in r.regles],
+        "fichiers": list(r.fichiers),
+        "bilan": lignes_bilan_anomalies(r.bilan, r.detections, r.incomplets, r.evictions, r.debordements,
+                                        r.then_seuls, not f.sans_incomplets),
+    }
+
+
+def vue_page_anomalies(r: Any, regle: Optional[str], debut: int, detections: Sequence[Detection]) -> Dict[str, Any]:
+    noms = noms_fichiers_courts(r.fichiers)
+    avec_ms = date_a_millisecondes(r.profil)
+    cles = cles_des_regles(r.profil)
+    return {"regle": regle, "debut": debut, "publies": r.publies(regle),
+            "lignes": [vue_detection(debut + i, d, cles, noms, avec_ms) for i, d in enumerate(detections)]}

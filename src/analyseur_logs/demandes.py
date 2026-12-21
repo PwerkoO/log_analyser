@@ -215,6 +215,36 @@ class FormulaireFichiers:
     jusqua: Optional[int]   # µs, exclu
 
 
+@dataclass(frozen=True)
+class FormulaireAnomalies:
+    """Analyse d'anomalies demandée par l'interface : formulaire commun, règles, options."""
+    commun: FormulaireFichiers
+    regles: Tuple[str, ...]     # vide : toutes les fenêtres et séquences du profil
+    compter: bool
+    sans_incomplets: bool
+    details: bool               # rafales : jusqu'à GARDER_DETAILS_RAPPORT entrées au lieu de la première et la dernière
+
+
+def formulaire_anomalies(donnees: Any) -> FormulaireAnomalies:
+    """Corps JSON de l'onglet Anomalies : partie commune plus `anomaly_rules` (liste de noms), `count`,
+    `no_incomplete`, `details` ; `ErreurConfig` (source « formulaire ») qui nomme chaque champ fautif."""
+    erreurs = []  # type: List[ErreurValidation]
+    try:
+        commun = formulaire_fichiers(donnees)   # type: Optional[FormulaireFichiers]
+    except ErreurConfig as erreur:
+        if not isinstance(donnees, dict):
+            raise
+        commun = None
+        erreurs.extend(erreur.erreurs)
+    regles = _textes(donnees, "anomaly_rules", erreurs)
+    compter = _booleen(donnees, "count", erreurs)
+    sans_incomplets = _booleen(donnees, "no_incomplete", erreurs)
+    details = _booleen(donnees, "details", erreurs)
+    if erreurs or commun is None:
+        raise ErreurConfig(SOURCE_FORMULAIRE, erreurs)
+    return FormulaireAnomalies(commun, regles, compter, sans_incomplets, details)
+
+
 def formulaire_fichiers(donnees: Any) -> FormulaireFichiers:
     """Partie commune du formulaire (`profile`, `files`, `recursive`, `from`, `to`) ; les autres clés sont ignorées.
     `ErreurConfig` (source « formulaire ») qui nomme chaque champ fautif."""

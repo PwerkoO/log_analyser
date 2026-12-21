@@ -21,6 +21,11 @@ Routes :
   POST /api/regles/verifier          {profil, regles | texte} -> profil recomposé validé (200) ou erreurs (422)
   POST /api/regles/enregistrer       {profil, sha256, regles | texte} -> fichier réécrit, copie .bak (200),
                                      conflit (409), lecture seule (403), erreurs (422)
+  POST /api/anomalies                formulaire commun + anomaly_rules, count, no_incomplete, details -> travail (202)
+  GET  /api/anomalies/page?regle=&debut=&n=   une page de détections (regle vide : toutes les règles)
+  GET  /api/anomalies/date?regle=&quand=      rang de la première détection terminée à cette date ou après
+  GET  /api/anomalies/entree?regle=&index=&k= k-ième entrée gardée de la détection, relue dans le log
+  GET  /api/anomalies/export.csv?regle=       détections en CSV (mêmes colonnes que `anomalies --format csv`)
   POST /api/regles/tester            {profil, regles | texte, regle, files, recursive, from, to} -> recherche
                                      de cette seule règle avec le profil en cours d'édition, lancée (202)
 """
@@ -36,19 +41,22 @@ from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
 
 from analyseur_logs import __version__
 from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, lire_profil
+from analyseur_logs.detection import decoder_detection
 from analyseur_logs.edition_profil import (Conflit, ErreurEdition, cible_modifiable, depuis_editeur, enregistrer,
                                            recomposer)
-from analyseur_logs.demandes import SOURCE_FORMULAIRE, formulaire_fichiers, formulaire_recherche, lire_date
+from analyseur_logs.demandes import (SOURCE_FORMULAIRE, formulaire_anomalies, formulaire_fichiers, formulaire_recherche,
+                                     lire_date)
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.profils import lister_profils, resoudre_profil
-from analyseur_logs.report import (date_a_millisecondes, ecrire_csv, lignes_bilan_trajectoires, noms_fichiers_courts,
-                                   texte_progression)
+from analyseur_logs.report import (cles_des_regles, date_a_millisecondes, ecrire_csv, ecrire_csv_detections,
+                                   lignes_bilan_trajectoires, noms_fichiers_courts, texte_progression)
 from analyseur_logs.relecture import RelectureAnnulee
-from analyseur_logs.travaux import (Occupe, ResultatFerme, ResultatRecherche, ResultatTrajectoires, Travail, Travaux,
-                                    tache_recherche, tache_trajectoires)
-from analyseur_logs.vues_json import (catalogue_regles, regles_du_texte, vue_entree, vue_page, vue_profil, vue_regle,
-                                     vue_regles, vue_resultat_recherche, vue_scene)
+from analyseur_logs.travaux import (Occupe, ResultatAnomalies, ResultatFerme, ResultatRecherche, ResultatTrajectoires,
+                                    Travail, Travaux, tache_anomalies, tache_recherche, tache_trajectoires)
+from analyseur_logs.vues_json import (catalogue_regles, regles_du_texte, vue_entree, vue_page, vue_page_anomalies,
+                                     vue_profil, vue_regle, vue_regles, vue_resultat_anomalies, vue_resultat_recherche,
+                                     vue_scene)
 
 TAILLE_PAGE_MAX = 1000      # lignes au plus par page demandée
 EXEMPLES_TEST_REGLE = 20    # entrées montrées au plus quand on teste une règle (le compte, lui, est exact)
@@ -124,6 +132,11 @@ class Api:
             ("GET", "/api/export.csv"): self.export_csv,
             ("POST", "/api/trajectoires"): self.trajectoires,
             ("GET", "/api/scene"): self.scene,
+            ("POST", "/api/anomalies"): self.anomalies,
+            ("GET", "/api/anomalies/page"): self.anomalies_page,
+            ("GET", "/api/anomalies/date"): self.anomalies_date,
+            ("GET", "/api/anomalies/entree"): self.anomalies_entree,
+            ("GET", "/api/anomalies/export.csv"): self.anomalies_export,
             ("GET", "/api/regles"): self.regles,
             ("POST", "/api/regles/verifier"): self.regles_verifier,
             ("POST", "/api/regles/enregistrer"): self.regles_enregistrer,
@@ -231,6 +244,8 @@ class Api:
         resultat = travail.resultat if travail.fini.is_set() else None
         if isinstance(resultat, ResultatRecherche):
             etat["resultat"] = vue_resultat_recherche(resultat)
+        elif isinstance(resultat, ResultatAnomalies):
+            etat["resultat"] = vue_resultat_anomalies(resultat)
         elif isinstance(resultat, ResultatTrajectoires):
             s = resultat.scene
             etat["resultat"] = {"entites": len(s.entites), "cones": len(s.cones), "complet": s.complet,
@@ -245,6 +260,77 @@ class Api:
 
     def annuler(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         return Reponse(200, {"annulation": self.travaux.annuler()})
+
+    # ------------------------------------------------------------ anomalies
+
+    def anomalies(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        try:
+            formulaire = formulaire_anomalies(corps)
+        except ErreurConfig as erreur:
+            return _erreurs(erreur)
+        try:
+            chemin = resoudre_profil(formulaire.commun.profil, self.env)
+        except ErreurConfig as erreur:
+            return Reponse(400, {"message": "profil introuvable", "lignes": list(erreur.lignes()),
+                                 "erreurs": [{"champ": "profile", "message": " ".join(erreur.lignes())}]})
+        formulaire = dataclasses.replace(formulaire, commun=dataclasses.replace(formulaire.commun, profil=chemin))
+        reglages = self.reglages
+        try:
+            travail = self.travaux.lancer("anomalies", lambda ctx: tache_anomalies(formulaire, reglages, ctx))
+        except Occupe as erreur:
+            return _message(409, str(erreur))
+        return Reponse(202, {"travail": self._etat_travail(travail)})
+
+    def _anomalies(self, parametres: Mapping[str, List[str]]) -> Tuple[ResultatAnomalies, Optional[str]]:
+        travail = self.travaux.courant
+        if travail is None or not travail.fini.is_set() or not isinstance(travail.resultat, ResultatAnomalies):
+            raise ErreurParametre(409, "aucun résultat d'anomalies disponible")
+        resultat = travail.resultat
+        regle = (parametres.get("regle") or [""])[0].strip() or None
+        if regle is not None and regle not in resultat.regles:
+            raise ErreurParametre(400, "règle « %s » absente de cette analyse" % regle)
+        return resultat, regle
+
+    def anomalies_page(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        resultat, regle = self._anomalies(parametres)
+        debut = _entier(parametres, "debut", 0, 0)
+        n = min(_entier(parametres, "n", 200, 1), TAILLE_PAGE_MAX)
+        return Reponse(200, vue_page_anomalies(resultat, regle, debut, resultat.page(regle, debut, n)))
+
+    def anomalies_date(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        resultat, regle = self._anomalies(parametres)
+        texte = (parametres.get("quand") or [""])[0].strip()
+        try:
+            t = lire_date(texte, "quand", SOURCE_FORMULAIRE)
+        except ErreurConfig as erreur:
+            return _erreurs(erreur)
+        return Reponse(200, {"index": resultat.aller_a_date(regle, t), "publies": resultat.publies(regle)})
+
+    def anomalies_entree(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        resultat, regle = self._anomalies(parametres)
+        index = _entier(parametres, "index", None, 0)
+        k = _entier(parametres, "k", 0, 0)
+        trouvees = resultat.page(regle, index, 1)
+        if not trouvees or k >= len(trouvees[0].entrees):
+            return _message(404, "entrée %d de la détection %d introuvable" % (k, index))
+        _, fichier, lineno = trouvees[0].entrees[k]
+        try:
+            lignes, tronquee = resultat.relire(fichier, lineno)
+        except ErreurLecture as erreur:
+            return _message(409, "relecture impossible : %s" % erreur)
+        return Reponse(200, {"index": index, "k": k, "fichier": resultat.fichiers[fichier], "ligne": lineno,
+                             "lignes": list(lignes), "tronquee": tronquee,
+                             "max_lignes": resultat.profil.max_entry_lines})
+
+    def anomalies_export(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        resultat, regle = self._anomalies(parametres)
+        if resultat.cahier(regle) is None:
+            return _message(409, "analyse sans liste de détections (comptage seulement)")
+        flux = _flux_csv_detections(resultat, regle)
+        premier = next(flux)
+        nom = "anomalies%s.csv" % ("-" + "".join(c if (c.isascii() and c.isalnum()) or c in "-_" else "_" for c in regle) if regle else "")
+        return Reponse(200, flux=_reprendre(premier, flux), type_contenu="text/csv; charset=utf-8",
+                       en_tetes=[("Content-Disposition", 'attachment; filename="%s"' % nom)])
 
     # ------------------------------------------------------------ règles du profil
 
@@ -440,6 +526,30 @@ def _texte_progression(p: Optional[Dict[str, Any]], ecoule: float) -> Tuple[str,
         return "tri et rangement des résultats : %d" % p["fusionnes"], None
     pourcent = min(100, int(100 * p["octets_lus"] / p["octets_total"])) if p["octets_total"] > 0 else None
     return texte_progression(Progression(**p), ecoule), pourcent
+
+
+def _flux_csv_detections(resultat: ResultatAnomalies, regle: Optional[str]) -> Iterator[bytes]:
+    """Détections en CSV par lots, dans une seule `lecture()` (voir `_flux_csv`) ; avec « toutes les entrées »,
+    colonne `entrees` comme `anomalies --details --format csv`."""
+    noms = noms_fichiers_courts(resultat.fichiers)
+    avec_ms = date_a_millisecondes(resultat.profil)
+    cles = cles_des_regles(resultat.profil)
+    cahier = resultat.cahier(regle)
+    details = resultat.formulaire.details
+    with resultat.lecture():
+        yield "\ufeff".encode("utf-8")
+        debut, premier = 0, True
+        while True:
+            page = [decoder_detection(e) for e in cahier.page(debut, LOT_EXPORT)]
+            if not page and not premier:
+                return
+            tampon = io.StringIO()
+            ecrire_csv_detections(page, tampon, cles, noms, avec_ms, details, entete=premier)
+            premier = False
+            yield tampon.getvalue().encode("utf-8")
+            if len(page) < LOT_EXPORT:
+                return
+            debut += len(page)
 
 
 def _flux_csv(resultat: ResultatRecherche) -> Iterator[bytes]:
