@@ -11,14 +11,24 @@
 <body>
 <header class="barre">
   <h1>analyseur-logs</h1>
-  <span id="version" class="discret"></span>
+  <nav class="onglets" role="tablist" id="onglets">
+    <button class="onglet actif" type="button" role="tab" aria-selected="true" data-onglet="recherche">Recherche</button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="trajectoires">Trajectoires</button>
+  </nav>
   <span class="espace"></span>
+  <span id="version" class="discret"></span>
   <span id="connexion" class="discret">connexion…</span>
   <button id="quitter" type="button">Quitter</button>
 </header>
 
 <main>
-  <section class="carte" aria-labelledby="titre-jeu">
+  <div id="jeu-resume" class="carte resume" hidden>
+    <span id="resume-texte" class="resume-texte"></span>
+    <span class="espace"></span>
+    <button id="resume-modifier" type="button">Modifier</button>
+    <button id="resume-lire" class="principal" type="button">Lire</button>
+  </div>
+  <section id="jeu" class="carte" aria-labelledby="titre-jeu">
     <h2 id="titre-jeu">Jeu de fichiers</h2>
     <div class="ligne">
       <label for="profil">Profil</label>
@@ -71,11 +81,6 @@
     <p class="aide" data-champ="from"></p>
     <p class="aide" data-champ="to"></p>
   </section>
-
-  <nav class="onglets" role="tablist" id="onglets">
-    <button class="onglet actif" type="button" role="tab" aria-selected="true" data-onglet="recherche">Recherche</button>
-    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="trajectoires">Trajectoires</button>
-  </nav>
 
   <div id="onglet-recherche">
   <section class="carte" aria-label="Recherche">
@@ -154,7 +159,7 @@
   </div>
 
   <div id="onglet-trajectoires" hidden>
-  <section class="carte" aria-label="Trajectoires">
+  <section class="carte traj-actions" aria-label="Trajectoires">
     <div class="ligne actions">
       <button id="traj-lancer" class="principal" type="button">Lire les trajectoires</button>
       <button id="traj-annuler" type="button" disabled>Annuler</button>
@@ -173,7 +178,7 @@
         <div id="v3-date" class="v3-date"></div>
         <input id="v3-temps" type="range" min="0" max="10000" value="0" aria-label="instant du scénario">
         <div class="v3-boutons">
-          <button id="v3-lecture" class="principal" type="button">▶ Lecture</button>
+          <button id="v3-lecture" class="principal" type="button"><span class="icone-lecture" aria-hidden="true"></span><span id="v3-lecture-texte">Lecture</span></button>
           <select id="v3-vitesse" aria-label="vitesse de lecture" title="Temps du log parcouru par seconde">
             <option value="1">×1 (temps réel)</option><option value="2">×2</option><option value="5" selected>×5</option>
             <option value="10">×10</option><option value="30">×30</option><option value="60">×60</option>
@@ -181,7 +186,7 @@
           </select>
         </div>
         <label class="v3-ligne">Traînée
-          <select id="v3-trainee"><option value="60" selected>60 dernières s</option><option value="600">10 dernières min</option>
+          <select id="v3-trainee"><option value="60">60 dernières s</option><option value="600" selected>10 dernières min</option>
             <option value="10">10 dernières s</option><option value="0">complète</option></select>
         </label>
       </fieldset>
@@ -223,6 +228,7 @@
       <button id="v3-replier" class="v3-flottant v3-replier" type="button" title="Replier le panneau">‹‹</button>
       <div id="v3-modes" class="v3-flottant v3-modes"><button data-mode="3d" class="actif" type="button">3D</button><button data-mode="2d" type="button">2D (dessus)</button></div>
       <div id="v3-mesures" class="v3-flottant v3-mesures"></div>
+      <button id="v3-plein-ecran" class="v3-flottant v3-plein" type="button" title="Afficher la vue sur tout l'écran (Échap pour revenir)">Plein écran</button>
       <div id="v3-echelle" class="v3-flottant v3-echelle"></div>
       <div id="v3-aide" class="v3-flottant v3-aide"></div>
       <div id="v3-info" class="v3-flottant v3-info" hidden></div>

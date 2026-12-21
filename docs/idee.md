@@ -74,5 +74,12 @@ Lire à la main des logs de plusieurs Go est impossible. Un outil sans installat
 - Trajectoires : forme réelle des lignes de position (champs, une ou plusieurs entités par ligne), repère (cartésien m / km ou latitude-longitude), sens de Z, écriture des nombres (exposant, virgule), disparitions et retours d'une entité. Réponse de l'utilisateur attendue.
 - Interface (tranché le 2026-12-20) : commande `interface` ; Trajectoires livrée juste après le squelette du serveur ; en 3D, déplacement « comme une carte » (glisser = déplacer, clic droit = tourner, molette = zoom, jamais sous le sol). Reste ouvert : export HTML autonome en 3D (plus tard, recommandé).
 
+## Décidé en autonome (nuit du 2026-12-21), à valider
+- Mise en page « application » : onglets dans l'en-tête ; le formulaire commun se replie en une ligne (profil · fichiers · période, « Modifier », « Lire ») dès qu'une lecture est lancée avec succès, et se rouvre sur une erreur ; l'onglet Trajectoires occupe toute la hauteur de la fenêtre (page sans défilement), l'onglet Recherche garde une page qui défile.
+- Plein écran : bouton « Plein écran » sur la vue 3D ; plein écran du navigateur si permis, sinon la vue couvre la fenêtre (Échap ou le même bouton pour revenir).
+- Traînée par défaut : 10 dernières minutes (au lieu de 60 s, presque invisible à l'échelle de 300 km).
+- Sans WebGL (Chrome sous WSL) : traits de 2 px et au plus 4 000 points dessinés par trait (le dernier toujours) pour rester fluide.
+- Bouton lecture / pause : icônes dessinées en CSS (le symbole ⏸ manquait dans la police) ; l'explorateur de fichiers se referme après « Ajouter ».
+
 ## Prochaine étape
 Grammaire fixée (`docs/grammaire.md`), fixtures (`tests/fixtures/`, `profiles/exemple.json`), cœur, sous-commandes `check` et `search`. Étapes suivantes : `stats`, `anomalies`, `report`, puis l'interface graphique (voir `BACKLOG.md`).

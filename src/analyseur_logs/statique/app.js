@@ -197,7 +197,33 @@ function ajouterFichiers(chemins) {
   chemins.forEach(function (c) { if (actuels.indexOf(c) < 0) { actuels.push(c); } });
   $("fichiers").value = actuels.join("\n");
   memoriser();
+  $("explorateur").hidden = true;   // fichiers ajoutés : l'explorateur se referme (« Parcourir… » le rouvre)
+  $("fichiers").dispatchEvent(new Event("input"));   // efface une erreur affichée sous Fichiers
 }
+
+// ------------------------------------------------------------------ formulaire commun replié en une ligne
+
+function replierJeu(oui) {
+  if (oui) { majResume(); }
+  $("jeu").hidden = oui;
+  $("jeu-resume").hidden = !oui;
+}
+
+function majResume() {
+  var fichiers = $("fichiers").value.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
+  var depuis = $("depuis").value.trim(), jusqua = $("jusqua").value.trim();
+  var zone = $("resume-texte");
+  vider(zone);
+  zone.appendChild(element("strong", "Profil "));
+  zone.appendChild(document.createTextNode(($("profil").value.trim() || "—") + " · "));
+  zone.appendChild(element("strong", "Fichiers "));
+  zone.appendChild(document.createTextNode((fichiers.length === 1 ? fichiers[0] : fichiers.length + " ligne(s)") + " · "));
+  zone.appendChild(element("strong", "Période "));
+  zone.appendChild(document.createTextNode(depuis || jusqua ? (depuis || "début") + " → " + (jusqua || "fin") : "tout"));
+  zone.title = fichiers.join("\n");
+}
+
+function ongletActif() { return $("onglet-trajectoires").hidden ? "recherche" : "trajectoires"; }
 
 function basculerExplorateur() {
   var explorateur = $("explorateur");
@@ -240,8 +266,9 @@ function lancer(compter) {
   $("annuler").disabled = true;
   poster("/api/recherche", formulaire(compter)).then(function (d) {
     $("resultats").hidden = true;
+    replierJeu(true);
     suivre(d.travail);
-  }).catch(function (e) { occupe(false); montrerErreurs(e.donnees || { message: e.message }); });
+  }).catch(function (e) { occupe(false); replierJeu(false); montrerErreurs(e.donnees || { message: e.message }); });
 }
 
 function occupe(oui, nature) {
@@ -285,6 +312,7 @@ function afficherTravail(travail) {
   vider(messages);
   travail.messages.forEach(function (m) { messages.appendChild(element("p", m, "erreur")); });
   travail.avertissements.forEach(function (m) { messages.appendChild(element("p", m, "avertissement")); });
+  if (travail.statut === "erreur") { replierJeu(false); }   // corriger le profil, les fichiers ou la période
   if (enCours || !travail.resultat) { return; }
   if (travail.nature === "trajectoires") { montrerTrajectoires(travail); } else { montrerResultat(travail.resultat); }
 }
@@ -305,8 +333,8 @@ function lancerTrajectoires() {
   occupe(true, "trajectoires");
   etat.ongletLancement = "trajectoires";
   $("traj-annuler").disabled = true;
-  poster("/api/trajectoires", formulaire(false)).then(function (d) { suivre(d.travail); })
-    .catch(function (e) { occupe(false); montrerErreurs(e.donnees || { message: e.message }, "traj-messages"); });
+  poster("/api/trajectoires", formulaire(false)).then(function (d) { replierJeu(true); suivre(d.travail); })
+    .catch(function (e) { occupe(false); replierJeu(false); montrerErreurs(e.donnees || { message: e.message }, "traj-messages"); });
 }
 
 function choisirOnglet(nom) {
@@ -317,6 +345,7 @@ function choisirOnglet(nom) {
   });
   $("onglet-recherche").hidden = nom !== "recherche";
   $("onglet-trajectoires").hidden = nom !== "trajectoires";
+  document.body.classList.toggle("mode-traj", nom === "trajectoires");   // pleine hauteur, sans défilement
   if (nom === "trajectoires" && window.Trajectoires) { window.Trajectoires.rafraichir(); }
   try { localStorage.setItem(CLE_MEMOIRE + ".onglet", nom); } catch (e) { /* rien */ }
 }
@@ -442,6 +471,10 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
   $("traj-lancer").addEventListener("click", lancerTrajectoires);
+  $("resume-modifier").addEventListener("click", function () { replierJeu(false); $("profil").focus(); });
+  $("resume-lire").addEventListener("click", function () {
+    if (ongletActif() === "trajectoires") { lancerTrajectoires(); } else { lancer(false); }
+  });
   $("traj-annuler").addEventListener("click", function () {
     $("traj-annuler").disabled = true;
     poster("/api/travail/annuler", {}).catch(function (e) { $("traj-progression").textContent = e.message; });

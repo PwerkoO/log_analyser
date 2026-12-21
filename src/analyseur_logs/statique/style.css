@@ -219,3 +219,36 @@ tr.choisi { background: var(--choisi) !important; }
   .v3-poignee { display: none; }
   .v3-cadre { min-height: 60vh; }
 }
+
+/* ------------------------------------------------------------------ mise en page « application »
+   Onglets dans l'en-tête ; formulaire commun réduit à une ligne après un lancement (#jeu-resume) ;
+   l'onglet Trajectoires occupe toute la hauteur restante, sans défilement de la page. */
+.barre .onglets { display: flex; gap: 4px; margin: 0 0 0 12px; }
+.barre .onglet { border-radius: 6px; padding: 4px 14px; }
+.barre .onglet.actif { background: var(--accent); border-color: var(--accent); color: var(--accent-texte); font-weight: 600; }
+.resume { display: flex; align-items: center; gap: 8px; padding: 8px 16px; flex-wrap: wrap; }
+.resume-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-texte strong { font-weight: 600; }
+body.mode-traj { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+body.mode-traj > main {
+  flex: 1; min-height: 0; max-width: none; width: 100%; margin: 0; padding: 8px 12px;
+  display: flex; flex-direction: column; overflow: auto;
+}
+body.mode-traj #onglet-trajectoires { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+body.mode-traj .traj-actions { padding: 6px 12px; margin-bottom: 8px; }
+body.mode-traj .traj-actions .ligne { margin: 0; }
+body.mode-traj .traj-actions .messages p { margin: 2px 0; }
+body.mode-traj .vue3d { flex: 1; height: auto; min-height: 320px; margin-bottom: 0; }
+body.mode-traj #jeu-resume, body.mode-traj #jeu { margin-bottom: 8px; }
+body .vue3d:fullscreen, body.mode-traj .vue3d:fullscreen { height: 100vh; border-radius: 0; border: 0; }
+body .vue3d.plein-cadre, body.mode-traj .vue3d.plein-cadre { position: fixed; inset: 0; z-index: 50; height: auto; border-radius: 0; border: 0; margin: 0; }
+.v3-plein { bottom: 10px; right: 10px; padding: 5px 12px; font-weight: 600; }
+.v3-plein:hover { border-color: var(--v3-accent); }
+/* Icônes lecture / pause dessinées (le symbole ⏸ manque dans certaines polices). */
+.icone-lecture {
+  display: inline-block; width: 0; height: 0; margin-right: 7px; vertical-align: -1px;
+  border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent currentColor;
+}
+.en-pause .icone-lecture {
+  width: 10px; height: 12px; border-width: 0 3px; border-color: currentColor; border-style: solid; box-sizing: border-box;
+}

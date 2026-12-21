@@ -87,6 +87,17 @@ class TestCoherencePage(unittest.TestCase):
         self.assertEqual(champs - set(table), set())
         self.assertEqual(set(table.values()) - ids, set())
 
+    def test_aucun_symbole_absent_des_polices_courantes(self) -> None:
+        for texte in [self.page] + list(self.scripts.values()):   # ⏸ s'affichait en carré vide sous WSL
+            self.assertNotIn("\u23f8", texte)
+
+    def test_barre_compacte_et_plein_ecran_branches(self) -> None:
+        app, traj = self.scripts["app.js"], self.scripts["trajectoires.js"]
+        for identifiant in ("resume-modifier", "resume-lire"):
+            self.assertIn('$("%s").addEventListener' % identifiant, app)
+        self.assertIn('$("v3-plein-ecran").addEventListener', traj)
+        self.assertIn("mode-traj", app)
+
     def test_curseur_de_temps_a_l_echelle_du_script(self) -> None:
         import re
         maximum = re.search(r'id="v3-temps"[^>]*max="(\d+)"', self.page).group(1)

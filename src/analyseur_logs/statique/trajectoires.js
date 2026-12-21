@@ -14,6 +14,7 @@
   const COULEURS_TYPES = ["#ffb547", "#4fd1c5", "#f472b6", "#a78bfa", "#facc15", "#60a5fa", "#fb7185", "#34d399"];
   const CLE_PANNEAU = "analyseur-logs.vue3d.panneau";
   const ECHELLE_TEMPS = 10000;                    // pas du curseur de temps (attribut max de #v3-temps)
+  const PLAFOND_2D = 4000;                       // points dessinés au plus par trait sans WebGL (le dernier toujours)
 
   // ---------- Outils ----------
   function hslVersRgb(h, s, l) {
@@ -339,6 +340,7 @@
       }
       ctx.stroke();
     }
+    ctx.lineWidth = 2;   // sans WebGL : traits plus épais, visibles à grande échelle
     for (let i = 0; i < d.n; i++) {
       if (!visibles[i]) continue;
       const r = plage(i);
@@ -349,7 +351,8 @@
         if (hi <= lo) continue;
         ctx.beginPath();
         let premier = true;
-        for (let k = lo; k <= hi; k++) {
+        const pas = Math.max(1, Math.ceil((hi - lo) / PLAFOND_2D));   // fluidité : au plus PLAFOND_2D points par trait
+        for (let k = lo; k <= hi; k = k + pas > hi && k < hi ? hi : k + pas) {
           const q = point(i, k), p = projeter(q[0], q[1], q[2]);
           if (!p) { premier = true; continue; }
           if (premier) { ctx.moveTo(p[0], p[1]); premier = false; } else ctx.lineTo(p[0], p[1]);
@@ -586,7 +589,12 @@
     grilleCache = null;
     demander();
   }
-  function arreterLecture() { enLecture = false; $("v3-lecture").textContent = "▶ Lecture"; }
+  function marquerLecture(oui) {
+    enLecture = oui;
+    $("v3-lecture").classList.toggle("en-pause", oui);
+    $("v3-lecture-texte").textContent = oui ? "Pause" : "Lecture";
+  }
+  function arreterLecture() { marquerLecture(false); }
   function cadrer() {
     camera.cible = [0, 0, 0]; camera.distance = d.cadre * RECUL;
     if (!mode2D) { camera.lacet = -1.9; camera.tangage = 0.5; }
@@ -695,7 +703,7 @@
     $("v3-lecture").addEventListener("click", () => {
       if (enLecture) { arreterLecture(); return; }
       if (t >= d.duree) t = 0;
-      enLecture = true; $("v3-lecture").textContent = "⏸ Pause"; demander();
+      marquerLecture(true); demander();
     });
     $("v3-temps").addEventListener("input", () => { t = $("v3-temps").value / ECHELLE_TEMPS * d.duree; demander(); });
     for (const id of ["v3-grille", "v3-noms", "v3-hors-champ", "v3-cercle", "v3-trainee", "v3-duree-cone", "v3-vitesse"]) $(id).addEventListener("change", demander);
@@ -769,6 +777,22 @@
       const replie = vue3d.classList.toggle("replie");
       $("v3-replier").textContent = replie ? "››" : "‹‹";
       $("v3-replier").title = replie ? "Afficher le panneau" : "Replier le panneau";
+    });
+    // Plein écran : celui du navigateur si permis, sinon la vue couvre la fenêtre (plein cadre) ; Échap revient.
+    const majPlein = () => {
+      const plein = document.fullscreenElement === vue3d || vue3d.classList.contains("plein-cadre");
+      $("v3-plein-ecran").textContent = plein ? "Quitter le plein écran" : "Plein écran";
+      redimensionner();
+    };
+    $("v3-plein-ecran").addEventListener("click", () => {
+      if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+      if (vue3d.classList.contains("plein-cadre")) { vue3d.classList.remove("plein-cadre"); majPlein(); return; }
+      const cadre = () => { vue3d.classList.add("plein-cadre"); majPlein(); };
+      if (vue3d.requestFullscreen) Promise.resolve(vue3d.requestFullscreen()).catch(cadre); else cadre();
+    });
+    document.addEventListener("fullscreenchange", majPlein);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && vue3d.classList.contains("plein-cadre")) { vue3d.classList.remove("plein-cadre"); majPlein(); }
     });
     if (window.ResizeObserver) new ResizeObserver(redimensionner).observe(scene);
     window.addEventListener("resize", redimensionner);
