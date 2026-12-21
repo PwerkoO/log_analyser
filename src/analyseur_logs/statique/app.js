@@ -13,7 +13,8 @@ var etat = { total: 0, debut: 0, choisi: null, suivi: null, colonnes: [], echecs
 // Chaque nature de travail a sa zone d'affichage (bouton, barre, progression, messages) ; un seul travail à la fois.
 var ZONES = {
   recherche: { barre: "barre", progression: "progression", messages: "messages" },
-  trajectoires: { barre: "traj-barre", progression: "traj-progression", messages: "traj-messages" }
+  trajectoires: { barre: "traj-barre", progression: "traj-progression", messages: "traj-messages" },
+  anomalies: { barre: "ano-barre", progression: "ano-progression", messages: "ano-messages" }
 };
 function zone(nature) { return ZONES[nature] || ZONES.recherche; }
 
@@ -155,7 +156,8 @@ function remplirListes(p) {
 
 var CHAMP_VERS_SAISIE = { profile: "profil", files: "fichiers", from: "depuis", to: "jusqua", regex: "regex",
                           ignore_case: "ignorer-casse", "in": "dans", rules: "regles", match: "condition",
-                          fields: "colonnes", limit: "limite" };
+                          fields: "colonnes", limit: "limite", anomaly_rules: "ano-regles",
+                          no_incomplete: "ano-sans-incomplets" };
 
 function effacerErreurs() {
   document.querySelectorAll("[data-champ]").forEach(function (p) {
@@ -302,7 +304,7 @@ function majResume() {
   zone.title = fichiers.join("\n");
 }
 
-var ONGLETS = ["recherche", "trajectoires", "regles"];
+var ONGLETS = ["recherche", "anomalies", "trajectoires", "regles"];
 
 function ongletActif() {
   return ONGLETS.filter(function (nom) { return !$("onglet-" + nom).hidden; })[0] || "recherche";
@@ -358,10 +360,13 @@ function occupe(oui, nature) {
   $("lancer").disabled = oui;
   $("compter").disabled = oui;
   $("traj-lancer").disabled = oui;
+  $("ano-lancer").disabled = $("ano-compter").disabled = oui;
   $("annuler").disabled = !oui;
   $("traj-annuler").disabled = !oui;
+  $("ano-annuler").disabled = !oui;
   $("barre").hidden = !(oui && zone(nature) === ZONES.recherche);
   $("traj-barre").hidden = !(oui && zone(nature) === ZONES.trajectoires);
+  $("ano-barre").hidden = !(oui && zone(nature) === ZONES.anomalies);
 }
 
 function suivre(travail) {
@@ -397,7 +402,9 @@ function afficherTravail(travail) {
   travail.avertissements.forEach(function (m) { messages.appendChild(element("p", m, "avertissement")); });
   if (travail.statut === "erreur") { replierJeu(false); }   // corriger le profil, les fichiers ou la période
   if (enCours || !travail.resultat) { return; }
-  if (travail.nature === "trajectoires") { montrerTrajectoires(travail); } else { montrerResultat(travail.resultat); }
+  if (travail.nature === "trajectoires") { montrerTrajectoires(travail); }
+  else if (travail.nature === "anomalies") { if (window.Anomalies) { window.Anomalies.montrer(travail); } }
+  else { montrerResultat(travail.resultat); }
 }
 
 function montrerTrajectoires(travail) {
@@ -430,6 +437,7 @@ function choisirOnglet(nom) {
   document.body.classList.toggle("mode-traj", nom === "trajectoires");   // pleine hauteur, sans défilement
   if (nom === "trajectoires" && window.Trajectoires) { window.Trajectoires.rafraichir(); }
   if (nom === "regles" && window.Regles) { window.Regles.ouvrir(false); }   // profil du formulaire commun
+  if (nom === "anomalies" && window.Anomalies) { window.Anomalies.ouvrir(); }
   try { localStorage.setItem(CLE_MEMOIRE + ".onglet", nom); } catch (e) { /* rien */ }
 }
 
@@ -566,6 +574,7 @@ document.addEventListener("DOMContentLoaded", function () {
     var actif = ongletActif();
     if (actif === "trajectoires") { lancerTrajectoires(); }
     else if (actif === "regles") { replierJeu(false); $("profil").focus(); }
+    else if (actif === "anomalies") { window.Anomalies.lancer(false); }
     else { lancer(false); }
   });
   $("traj-annuler").addEventListener("click", function () {

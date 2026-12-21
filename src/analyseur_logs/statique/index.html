@@ -8,12 +8,14 @@
 <script src="/statique/trajectoires.js" defer></script>
 <script src="/statique/app.js" defer></script>
 <script src="/statique/regles.js" defer></script>
+<script src="/statique/anomalies.js" defer></script>
 </head>
 <body>
 <header class="barre">
   <h1>analyseur-logs</h1>
   <nav class="onglets" role="tablist" id="onglets">
     <button class="onglet actif" type="button" role="tab" aria-selected="true" data-onglet="recherche">Recherche</button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="anomalies">Anomalies</button>
     <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="trajectoires">Trajectoires</button>
     <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="regles">Règles</button>
   </nav>
@@ -164,6 +166,69 @@
         <button id="fermer-detail" type="button">Fermer</button>
       </div>
       <pre id="detail-texte"></pre>
+    </div>
+  </section>
+  </div>
+
+  <div id="onglet-anomalies" hidden>
+  <section class="carte" aria-label="Anomalies">
+    <div class="grille">
+      <span class="intitule">Règles</span>
+      <div id="ano-regles" class="choix" role="group" aria-label="Fenêtres et séquences à appliquer">
+        <span class="discret">choisissez un profil</span>
+      </div>
+      <span></span><p class="aide" data-champ="anomaly_rules"></p>
+
+      <span class="intitule">Options</span>
+      <div class="choix">
+        <label class="case" title="Délais encore ouverts à la fin des fichiers : on ne sait pas si la suite serait venue">
+          <input id="ano-sans-incomplets" type="checkbox"> masquer les incomplets</label>
+        <label class="case" title="Rafales : jusqu'à 100 entrées gardées au lieu de la première et la dernière">
+          <input id="ano-details" type="checkbox"> toutes les entrées des rafales</label>
+      </div>
+      <span></span><p class="aide" data-champ="no_incomplete"></p>
+    </div>
+    <div class="ligne actions">
+      <button id="ano-lancer" class="principal" type="button">Chercher les anomalies</button>
+      <button id="ano-compter" type="button">Compter</button>
+      <button id="ano-annuler" type="button" disabled>Annuler</button>
+      <progress id="ano-barre" max="100" hidden></progress>
+      <span id="ano-progression" class="discret"></span>
+    </div>
+    <div id="ano-messages" class="messages" role="status"></div>
+  </section>
+
+  <section id="ano-resultats" class="carte" aria-label="Détections" hidden>
+    <div id="ano-bilan" class="messages"></div>
+    <div id="ano-filtres" class="ano-filtres" role="group" aria-label="règle affichée"></div>
+    <div id="ano-navigation">
+      <div class="ligne">
+        <button id="ano-premiere" type="button" title="première page">«</button>
+        <button id="ano-precedente" type="button">‹ Précédente</button>
+        <span id="ano-position" class="discret"></span>
+        <button id="ano-suivante" type="button">Suivante ›</button>
+        <button id="ano-derniere" type="button" title="dernière page">»</button>
+        <span class="espace"></span>
+        <label for="ano-aller-date" class="court">Fin à partir de</label>
+        <input id="ano-aller-date" class="date" placeholder="AAAA-MM-JJ HH:MM" spellcheck="false">
+        <button id="ano-aller" type="button">Aller</button>
+        <a id="ano-exporter" class="bouton" href="/api/anomalies/export.csv" download="anomalies.csv">Exporter en CSV</a>
+      </div>
+      <div class="tableau">
+        <table>
+          <thead><tr><th>début</th><th>fin</th><th>règle</th><th>type</th><th>clé</th><th>description</th><th>entrées</th></tr></thead>
+          <tbody id="ano-lignes"></tbody>
+        </table>
+      </div>
+    </div>
+    <div id="ano-detail" class="detail" hidden>
+      <div class="ligne">
+        <strong id="ano-detail-titre"></strong>
+        <span class="espace"></span>
+        <button id="ano-fermer-detail" type="button">Fermer</button>
+      </div>
+      <ul id="ano-detail-entrees" class="ano-entrees"></ul>
+      <pre id="ano-detail-texte" hidden></pre>
     </div>
   </section>
   </div>

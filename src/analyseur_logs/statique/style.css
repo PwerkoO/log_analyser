@@ -310,3 +310,16 @@ textarea.code { width: 100%; font: 13px/1.45 var(--mono); }
 .rg-barre { position: sticky; bottom: 0; z-index: 2; }
 .rg-barre .ligne { margin: 0; }
 #rg-messages .ok, #rg-editeur-messages .ok { color: var(--discret); }
+
+/* ---------- Onglet Anomalies ---------- */
+.ano-filtres { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.ano-filtres button.choisi { border-color: var(--accent); background: var(--choisi); }
+.ano-genre { display: inline-block; padding: 0 7px; border-radius: 10px; font: 12px/1.6 system-ui, sans-serif;
+             border: 1px solid var(--bord); }
+.ano-rafale { border-color: #d97706; color: #b45309; }
+.ano-suivi { border-color: var(--discret); color: var(--discret); }
+.ano-manque { border-color: var(--danger); color: var(--danger); }
+.ano-incomplet { border-style: dashed; color: var(--discret); }
+@media (prefers-color-scheme: dark) { .ano-rafale { color: #f59e0b; } }
+.ano-entrees { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.ano-entrees button { font-family: var(--mono); font-size: 13px; padding: 2px 8px; }

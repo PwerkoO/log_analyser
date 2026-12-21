@@ -113,7 +113,7 @@ class TestCoherencePage(unittest.TestCase):
         from analyseur_logs.config import OPERATEURS_FEUILLE
         regles = self.scripts["regles.js"]
         self.assertIn('data-onglet="regles"', self.page)
-        self.assertIn('var ONGLETS = ["recherche", "trajectoires", "regles"];', self.script)
+        self.assertIn('var ONGLETS = ["recherche", "anomalies", "trajectoires", "regles"];', self.script)
         self.assertIn('window.Regles.ouvrir(false)', self.script)
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, regles)
@@ -122,6 +122,19 @@ class TestCoherencePage(unittest.TestCase):
             self.assertNotIn('"%s"' % op, regles, op)
         for route in ("/api/regles?profil=", "/api/regles/verifier", "/api/regles/enregistrer", "/api/regles/tester"):
             self.assertIn(route, regles)
+
+    def test_onglet_anomalies_branche(self) -> None:
+        ano = self.scripts["anomalies.js"]
+        self.assertIn('data-onglet="anomalies"', self.page)
+        self.assertIn('ZONES', self.script)
+        self.assertIn('anomalies: { barre: "ano-barre"', self.script)
+        self.assertIn('window.Anomalies.montrer(travail)', self.script)   # fin du suivi commun (app.js)
+        for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+            self.assertNotIn(interdit, ano)
+        for route in ("/api/anomalies", "/api/anomalies/page?", "/api/anomalies/date?", "/api/anomalies/entree?",
+                      "/api/anomalies/export.csv"):
+            self.assertIn(route, ano + self.page)
+        self.assertNotIn("Regle", ano)   # types de règle : listes prêtes du serveur (regles_anomalies)
 
     def test_aucun_symbole_absent_des_polices_courantes(self) -> None:
         for texte in [self.page] + list(self.scripts.values()):   # ⏸ s'affichait en carré vide sous WSL

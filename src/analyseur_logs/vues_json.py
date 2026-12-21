@@ -7,7 +7,8 @@ les mêmes colonnes en CLI et dans l'interface.
 import json
 from typing import Any, Dict, List, Optional, Sequence
 
-from analyseur_logs.config import OPERATEURS_FEUILLE, OPERATEURS_TEXTE, TYPES, Profil, RegleEntree
+from analyseur_logs.config import (OPERATEURS_FEUILLE, OPERATEURS_TEXTE, TYPES, Profil, RegleEntree, RegleFenetre,
+                                   RegleSequence)
 from analyseur_logs.en_clair import LIBELLES_OPERATEURS, NOMS_TYPES, regle_en_clair
 from analyseur_logs.valeurs import UNITES_CHAMP
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
@@ -28,6 +29,7 @@ def vue_profil(chemin: str, sha256: str, profil: Profil) -> Dict[str, Any]:
         # Formulaire Recherche : listes de choix (champ et type, règles d'entrée seules, celles que `rules` accepte).
         "champs_types": [{"nom": nom, "type": profil.champs[nom].type.nom} for nom in sorted(profil.champs)],
         "regles_entree": [r.name for r in profil.rules if isinstance(r, RegleEntree)],
+        "regles_anomalies": [r.name for r in profil.rules if isinstance(r, (RegleFenetre, RegleSequence))],
         "champs_recherche": list(profil.search_fields),
         "avertissements": ["%s : %s" % (a.chemin, a.message) for a in profil.avertissements],
     }
