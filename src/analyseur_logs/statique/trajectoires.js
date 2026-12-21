@@ -483,17 +483,17 @@
     zone.classList.toggle("plusieurs", cones.length > 1 || cones.some((c) => c.simultanes > 1));
     zone.textContent = texteCones(cones);
   }
-  function texteCones(cones) {
+  function texteCones(cones) {   // hauteur fixe (CSS) : un titre, puis les 2 cônes les plus récents sur 2 lignes chacun
     if (!cones.length) return typesAffiches.size ? "Aucun cône actif." : "Aucun type de cône affiché.";
     const nom = choisi >= 0 ? "cône choisi" : "cône actif", ensemble = cones.every((c) => c.t === cones[0].t);
-    const lignes = [cones.length === 1 ? nom.charAt(0).toUpperCase() + nom.slice(1)
-      : cones.length + " " + nom.replace(" ", "s ") + "s" + (ensemble ? " au même instant · " + texteDate(cones[0].t).slice(11, 23) : "")];
-    const montres = cones.slice(-3);
-    if (cones.length > montres.length) lignes.push("… et " + (cones.length - montres.length) + " plus ancien(s)");
+    const montres = cones.slice(-2);
+    let titre = cones.length === 1 ? nom.charAt(0).toUpperCase() + nom.slice(1) : cones.length + " " + nom.replace(" ", "s ") + "s";
+    if (ensemble && cones.length > 1) titre += " au même instant";
+    if (cones.length > montres.length) titre += " · " + montres.length + " plus récents";
+    const lignes = [titre];
     for (const c of montres) {
-      lignes.push("▸ " + d.parCle[c.type].nom.toLowerCase() + (c.simultanes > 1 ? "   " + c.rang + "/" + c.simultanes + " au même instant" : ""),
-                  "  azimut    " + nombreFr(c.az1, 1) + "° → " + nombreFr(c.az2, 1) + "°",
-                  "  élévation " + nombreFr(c.el1, 1) + "° → " + nombreFr(c.el2, 1) + "°");
+      lignes.push("▸ " + d.parCle[c.type].nom.toLowerCase() + (c.simultanes > 1 ? "  " + c.rang + "/" + c.simultanes + " même instant" : ""),
+                  "  az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "° · él " + nombreFr(c.el1, 1) + "→" + nombreFr(c.el2, 1) + "°");
     }
     return lignes.join("\n");
   }

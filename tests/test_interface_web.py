@@ -176,6 +176,9 @@ class TestCoherencePage(unittest.TestCase):
         self.assertIn("cones[j].simultanes = m - k + 1", traj)
         self.assertIn('"v3-simultane"', traj)
         self.assertIn(".v3-simultane", css)
+        # Zone « cône actif » à hauteur fixe : le panneau ne saute pas en lecture rapide.
+        self.assertRegex(css, r"\.v3-cone-actif \{[^}]*height: 7\.5em")
+        self.assertIn("cones.slice(-2)", traj)
 
     def test_curseur_de_temps_a_l_echelle_du_script(self) -> None:
         import re
