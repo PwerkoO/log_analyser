@@ -162,6 +162,10 @@ def catalogue_regles() -> Dict[str, Any]:
         "types": [{"type": t, "libelle": NOMS_TYPES[t]} for t in TYPES],
         "unites": list(UNITES_CHAMP),
         "modeles": MODELES_REGLES,
+        # Champ extrait : option non écrite quand elle vaut le défaut de la grammaire et n'était pas dans le JSON.
+        "defauts_extraits": {"unit": "s", "decimal": ".", "format": ""},
+        "champ_entree": "_raw",      # pseudo-champ « toute l'entrée » (cible par défaut d'une condition)
+        "type_texte": "str",         # type des champs où « sans casse » et les opérateurs de texte s'appliquent
         "libelles_kind": {"entry": "règle d'entrée", "window": "fenêtre (rafale)", "sequence": "séquence (A puis B)"},
     }
 

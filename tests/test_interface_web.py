@@ -118,7 +118,7 @@ class TestCoherencePage(unittest.TestCase):
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, regles)
         # Opérateurs, types et modèles viennent du catalogue du serveur : aucun nom de la grammaire en dur.
-        for op in OPERATEURS_FEUILLE:
+        for op in OPERATEURS_FEUILLE + ("_raw", "str", "extract", "fields\""):
             self.assertNotIn('"%s"' % op, regles, op)
         for route in ("/api/regles?profil=", "/api/regles/verifier", "/api/regles/enregistrer", "/api/regles/tester"):
             self.assertIn(route, regles)

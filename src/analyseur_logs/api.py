@@ -325,8 +325,7 @@ class Api:
                 return _message(409, str(erreur))
             except ErreurEdition as erreur:
                 return _message(500, str(erreur))
-            lu = lire_profil(cible)
-        vue = self._vue_regles(argument, cible, lu.texte, empreinte)
+        vue = self._vue_regles(argument, cible, texte[1:] if texte.startswith("\ufeff") else texte, empreinte)
         vue["sauvegarde"] = sauvegarde
         vue["avertissements"] = vue["avertissements"] + avertissements
         return Reponse(200, vue)

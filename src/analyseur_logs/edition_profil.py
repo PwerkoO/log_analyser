@@ -7,10 +7,13 @@ Le JSON reste la seule source : on ne fait que réécrire son tableau `rules` (o
 - `recomposer` : une règle inchangée garde son texte d'origine octet pour octet ; une règle nouvelle ou
   modifiée est écrite une clé par ligne, comme dans les profils d'exemple. Le reste du fichier (autres clés,
   BOM, fins de ligne CRLF, saut de ligne final) ne bouge pas.
-- `depuis_editeur` : l'éditeur de la page envoie chaque condition sous la forme
-  `{"feuille": {"field", "op", "valeur" (texte saisi), "ignore_case"}}` ; on la convertit en condition de la
-  grammaire selon le type du champ (`500` -> entier, `2s` reste une durée). Une saisie impossible reste un
-  texte : la validation donne alors le message habituel, avec son chemin.
+- `depuis_editeur` : l'éditeur de la page n'assemble que des champs saisis : conditions
+  `{"feuille": {"field", "op", "valeur" (texte saisi), "ignore_case"}}` et groupes
+  `{"groupe": {"op": "all" | "any" | "not", "enfants": [...]}}`, règle marquée `"_editeur": true` avec ses
+  champs extraits dans `fields`. On en fait des règles de la grammaire : valeur typée selon le champ (`500` ->
+  entier, `2s` reste une durée), `not` de plusieurs enfants -> `not` d'un `all`, condition seule écrite sans
+  groupe, action qui porte `fields` posée ou retirée selon qu'il y a des champs extraits. Une saisie
+  impossible reste un texte : la validation donne alors le message habituel, avec son chemin.
 - `cible_modifiable` : seul un profil trouvé **par son nom** dans les dossiers de `ANALYSEUR_LOGS_PROFILS`
   s'écrit ; jamais un chemin venu de la page.
 - `enregistrer` : contrôle d'empreinte (fichier changé entre-temps -> `Conflit`), copie `.bak` datée des
@@ -19,12 +22,13 @@ Le JSON reste la seule source : on ne fait que réécrire son tableau `rules` (o
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from analyseur_logs.config import OPERATEURS_TEXTE, TAILLE_MAX_PROFIL, Profil
+from analyseur_logs.config import ACTIONS, OPERATEURS_TEXTE, TAILLE_MAX_PROFIL, Profil
 from analyseur_logs.profils import SUFFIXE, lister_profils
 
 BOM = "﻿"
@@ -192,19 +196,32 @@ def types_des_champs(profil: Optional[Profil], regles: List[Any]) -> Dict[str, s
     return types
 
 
+def _nombre(t: str) -> Optional[Any]:
+    """Entier ou flottant fini écrit dans `t`, sinon None (1e999 et les entiers géants restent du texte)."""
+    try:
+        if _ENTIER.match(t):
+            return int(t)
+        if _DECIMAL.match(t):
+            valeur = float(t.replace(",", "."))
+            return valeur if math.isfinite(valeur) else None
+    except ValueError:   # entier de plus de 4300 chiffres (Python ≥ 3.11)
+        return None
+    return None
+
+
 def scalaire(texte: str, type_: Optional[str]) -> Any:
     """Texte saisi -> littéral JSON du type du champ ; une saisie impossible reste un texte (refusée ensuite)."""
     t = texte.strip()
-    entier, decimal = bool(_ENTIER.match(t)), bool(_DECIMAL.match(t))
+    nombre = _nombre(t)
     if type_ in ("str", "date"):
         return texte
     if type_ == "duration":   # « 2s », « 500ms » restent des durées ; un nombre seul compte en secondes
-        return int(t) if entier else float(t.replace(",", ".")) if decimal else t
+        return nombre if nombre is not None else t
     if type_ == "int":
-        return int(t) if entier else texte
+        return nombre if isinstance(nombre, int) else texte
     if type_ == "float":
-        return float(t.replace(",", ".")) if decimal else texte
-    return int(t) if entier else float(t.replace(",", ".")) if decimal else texte   # type inconnu
+        return float(nombre) if nombre is not None else texte
+    return nombre if nombre is not None else texte   # type inconnu
 
 
 def feuille(saisie: Mapping[str, Any], types: Mapping[str, str]) -> Dict[str, Any]:
@@ -231,16 +248,46 @@ def feuille(saisie: Mapping[str, Any], types: Mapping[str, str]) -> Dict[str, An
     return resultat
 
 
-def _noeud(noeud: Any, types: Mapping[str, str]) -> Any:
+def _noeud(noeud: Any, types: Mapping[str, str], racine: bool = False) -> Any:
     if isinstance(noeud, dict):
         if set(noeud) == {"feuille"} and isinstance(noeud["feuille"], dict):
             return feuille(noeud["feuille"], types)
+        groupe = noeud.get("groupe") if set(noeud) == {"groupe"} else None
+        if isinstance(groupe, dict) and isinstance(groupe.get("enfants"), list):
+            op, enfants = groupe.get("op"), [_noeud(n, types) for n in groupe["enfants"]]
+            if op == "not":
+                return {"not": enfants[0] if len(enfants) == 1 else {"all": enfants}}
+            if racine and op == "all" and len(enfants) == 1:
+                return enfants[0]   # une seule condition : écrite sans groupe
+            return {op: enfants}
         if set(noeud) in ({"all"}, {"any"}) and isinstance(next(iter(noeud.values())), list):
             cle = next(iter(noeud))
             return {cle: [_noeud(n, types) for n in noeud[cle]]}
         if set(noeud) == {"not"}:
             return {"not": _noeud(noeud["not"], types)}
     return noeud
+
+
+_ACTION_CHAMPS = [nom for nom, spec in ACTIONS.items() if "fields" in spec.cles]
+
+
+def _action_selon_champs(regle: Dict[str, Any]) -> Dict[str, Any]:
+    """Règle venue de l'éditeur : l'action qui porte `fields` est posée s'il y a des champs extraits, retirée
+    sinon ; une autre action éventuelle n'est pas touchée."""
+    champs = regle.get("fields")
+    action = regle.get("action")
+    porteuse = _ACTION_CHAMPS[0] if _ACTION_CHAMPS else None
+    sortie = {}   # type: Dict[str, Any]
+    for cle, valeur in regle.items():
+        if cle == "fields":
+            if not champs:
+                continue
+            if action is None and porteuse is not None:
+                sortie["action"] = porteuse
+        elif cle == "action" and not champs and valeur in _ACTION_CHAMPS:
+            continue
+        sortie[cle] = valeur
+    return sortie
 
 
 def depuis_editeur(regles: List[Any], profil: Optional[Profil]) -> List[Any]:
@@ -250,9 +297,12 @@ def depuis_editeur(regles: List[Any], profil: Optional[Profil]) -> List[Any]:
     for regle in regles:
         if isinstance(regle, dict):
             regle = dict(regle)
+            editeur = regle.pop("_editeur", False) is True
             for cle in ("match", "first", "then"):
                 if cle in regle:
-                    regle[cle] = _noeud(regle[cle], types)
+                    regle[cle] = _noeud(regle[cle], types, racine=True)
+            if editeur:
+                regle = _action_selon_champs(regle)
         resultat.append(regle)
     return resultat
 
@@ -312,9 +362,8 @@ def enregistrer(chemin: str, texte: str, sha256_attendu: str, maintenant: dateti
     dossier = os.path.dirname(os.path.abspath(chemin))
     sauvegarde = nom_sauvegarde(chemin, maintenant)
     temporaire = None   # type: Optional[str]
+    copie = False
     try:
-        with open(sauvegarde, "xb") as f:
-            f.write(origine)
         descripteur, temporaire = tempfile.mkstemp(prefix="." + os.path.basename(chemin) + ".tmp-", dir=dossier)
         with os.fdopen(descripteur, "wb") as f:
             f.write(octets)
@@ -327,14 +376,20 @@ def enregistrer(chemin: str, texte: str, sha256_attendu: str, maintenant: dateti
             os.chmod(temporaire, droits)
         except OSError:
             avertissements.append("droits d'origine non recopiés (refusé par le partage)")
+        with open(sauvegarde, "xb") as f:   # copie seulement quand le nouveau texte est prêt
+            copie = True
+            f.write(origine)
+        if os.path.islink(chemin):   # remplacé par un lien depuis l'ouverture : on n'écrit pas à travers
+            raise OSError("le profil est devenu un lien symbolique")
         os.replace(temporaire, chemin)
         temporaire = None
     except OSError as e:
         raise ErreurEdition("enregistrement impossible : %s" % (e.strerror or e))
     finally:
         if temporaire is not None:
-            try:
-                os.unlink(temporaire)
-            except OSError:
-                pass
+            for reste in ([temporaire, sauvegarde] if copie else [temporaire]):   # rien n'a changé : pas de copie
+                try:
+                    os.unlink(reste)
+                except OSError:
+                    pass
     return hashlib.sha256(octets).hexdigest(), sauvegarde, avertissements

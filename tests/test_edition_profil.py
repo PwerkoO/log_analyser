@@ -116,6 +116,13 @@ class TestSaisies(unittest.TestCase):
         self.assertEqual(scalaire("abc", "int"), "abc")   # refusé ensuite par la validation, avec son chemin
         self.assertEqual(scalaire("1.5", None), 1.5)
         self.assertEqual(scalaire("2026-12-22", "date"), "2026-12-22")
+        # Jamais Infinity / NaN dans le JSON écrit, ni d'erreur sur un entier géant : la saisie reste un texte.
+        self.assertEqual(scalaire("1e999", "float"), "1e999")
+        self.assertEqual(scalaire("1e999", None), "1e999")
+        self.assertEqual(scalaire("nan", "float"), "nan")
+        geant = "9" * 5000
+        resultat = scalaire(geant, "int")   # entier en 3.9, texte en 3.11+ (limite de conversion)
+        self.assertTrue(resultat == geant or isinstance(resultat, int))
 
     def test_conditions_converties(self) -> None:
         regles = [{"name": "x", "match": {"all": [
@@ -148,6 +155,34 @@ class TestSaisies(unittest.TestCase):
         self.assertEqual(resultat[1]["first"], {"field": "n", "equals": 3})
         self.assertEqual(resultat[1]["then"], {"field": "n", "equals": 4})
         self.assertEqual(resultat[0], regles[0])   # sans condition à convertir : inchangée
+
+    def test_groupes_de_l_editeur(self) -> None:
+        f = lambda v: {"feuille": {"field": "level", "op": "equals", "valeur": v}}
+        g = lambda op, *e: {"groupe": {"op": op, "enfants": list(e)}}
+        cas = [
+            (g("all", f("A")), {"field": "level", "equals": "A"}),   # une seule condition : sans groupe
+            (g("all", f("A"), f("B")), {"all": [{"field": "level", "equals": "A"}, {"field": "level", "equals": "B"}]}),
+            (g("not", f("A")), {"not": {"field": "level", "equals": "A"}}),
+            (g("not", f("A"), f("B")), {"not": {"all": [{"field": "level", "equals": "A"}, {"field": "level", "equals": "B"}]}}),
+            (g("all", g("any", f("A"))), {"any": [{"field": "level", "equals": "A"}]}),   # seule la racine s'efface
+            (g("any"), {"any": []}),   # groupe vide : refusé ensuite par la validation, avec son chemin
+        ]
+        for saisie, attendu in cas:
+            self.assertEqual(depuis_editeur([{"name": "x", "match": saisie}], self.profil)[0]["match"], attendu)
+
+    def test_action_posee_ou_retiree_selon_les_champs(self) -> None:
+        champs = {"n": {"regex": "n=(?P<v>\\d+)", "type": "int"}}
+        regle = lambda **k: dict({"_editeur": True, "name": "x", "match": {"contains": "a"}}, **k)
+        self.assertEqual(depuis_editeur([regle(fields=champs)], self.profil)[0],
+                         {"name": "x", "match": {"contains": "a"}, "action": "extract", "fields": champs})
+        self.assertEqual(depuis_editeur([regle(action="extract", fields={})], self.profil)[0],
+                         {"name": "x", "match": {"contains": "a"}})
+        # Une autre action (inconnue ici) n'est jamais retirée en silence : la validation la jugera.
+        self.assertEqual(depuis_editeur([regle(action="autre", fields={})], self.profil)[0],
+                         {"name": "x", "match": {"contains": "a"}, "action": "autre"})
+        # Sans marque de l'éditeur (règle en JSON), rien n'est touché.
+        self.assertEqual(depuis_editeur([{"name": "x", "match": {"contains": "a"}, "fields": {}}], self.profil)[0],
+                         {"name": "x", "match": {"contains": "a"}, "fields": {}})
 
     def test_formes_abimees_laissees_a_la_validation(self) -> None:
         regles = [3, {"name": "x", "match": {"feuille": {"op": 1}}}, {"name": "y", "match": {"feuille": "a"}}]
@@ -223,7 +258,7 @@ class TestEnregistrement(unittest.TestCase):
         self.assertIn("No space left", str(contexte.exception))
         with open(self.chemin, "rb") as f:
             self.assertEqual(f.read(), self.origine)
-        self.assertFalse([n for n in os.listdir(self.dossier) if ".tmp-" in n])   # temporaire supprimé
+        self.assertEqual(os.listdir(self.dossier), ["exemple.json"])   # ni temporaire ni copie .bak
 
     def test_bom_d_origine_conserve(self) -> None:
         with open(self.chemin, "wb") as f:

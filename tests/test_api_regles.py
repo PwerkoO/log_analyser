@@ -172,6 +172,22 @@ class TestEnregistrer(Base):
                                                                    "texte": vue["texte"]})
         self.assertEqual(reponse.code, 403)
 
+    def test_lecture_seule_avant_validation(self) -> None:
+        vue = self.ouvrir(EXEMPLE)
+        reponse = self.appeler("POST", "/api/regles/enregistrer", {"profil": EXEMPLE, "sha256": vue["sha256"],
+                                                                   "texte": "{"})
+        self.assertEqual(reponse.code, 403)
+
+    def test_autre_travail_en_cours(self) -> None:
+        import threading
+        from unittest import mock
+        bloque = threading.Event()
+        with mock.patch("analyseur_logs.api.tache_recherche", side_effect=lambda f, r, ctx: bloque.wait(5)):
+            corps = {"profil": "exemple", "texte": self.lire(), "regle": "erreur-lente", "files": [SIMPLE]}
+            self.assertEqual(self.appeler("POST", "/api/regles/tester", corps).code, 202)
+            self.assertEqual(self.appeler("POST", "/api/regles/tester", corps).code, 409)
+            bloque.set()
+
     def test_sans_empreinte(self) -> None:
         reponse = self.appeler("POST", "/api/regles/enregistrer", {"profil": "exemple", "texte": self.lire()})
         self.assertEqual(reponse.code, 400)

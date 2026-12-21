@@ -169,14 +169,17 @@ window.Regles = (function () {
   // ------------------------------------------------------------------ modifications (toujours revérifiées)
 
   // Envoie les règles (ou le texte brut) au serveur : il les convertit, les recompose et les valide.
+  var numeroVerification = 0;
   function verifier(corps, apres) {
     corps.profil = r.vue.profil;
-    return poster("/api/regles/verifier", corps).then(function (d) { return d; })
+    var numero = ++numeroVerification;   // deux vérifications rapprochées : seule la dernière compte
+    return poster("/api/regles/verifier", corps)
       .catch(function (e) {
         if (e.code === 422 && e.donnees && e.donnees.texte !== undefined) { return e.donnees; }
         throw e;
       })
       .then(function (d) {
+        if (numero !== numeroVerification) { return d; }
         r.erreurs = d.erreurs;
         r.texte = d.texte;
         if (d.lisible) {
@@ -258,19 +261,16 @@ window.Regles = (function () {
     majColonnes();
   }
 
-  // Règle telle qu'elle est dans l'éditeur (conditions sous la forme {"feuille": …}, converties par le serveur).
+  // Règle telle qu'elle est dans l'éditeur : seulement les champs saisis. Le serveur (`depuis_editeur`) en fait
+  // une règle de la grammaire : valeurs typées, groupes simplifiés, action posée ou retirée selon les champs extraits.
   function regleEditee() {
     var origine = r.regles[r.choisi];
     if (!$("rg-zone-json").hidden) {
       try { return JSON.parse($("rg-json").value); } catch (e) { throw new Error("JSON de la règle illisible : " + e.message); }
     }
-    var neuf = { name: $("rg-nom").value.trim(), match: lireRacine() };
-    var champs = lireExtraits();
-    if (Object.keys(champs).length) { neuf.action = "extract"; neuf.fields = champs; }
-    var sortie = {};   // ordre des clés d'origine conservé (texte du fichier le plus stable possible)
-    Object.keys(origine).forEach(function (k) {
-      if (k in neuf) { sortie[k] = neuf[k]; } else if (k !== "action" && k !== "fields") { sortie[k] = origine[k]; }
-    });
+    var neuf = { name: $("rg-nom").value.trim(), match: lireNoeud($("rg-arbre").firstChild), fields: lireExtraits() };
+    var sortie = { _editeur: true };   // ordre des clés d'origine conservé (texte du fichier le plus stable possible)
+    Object.keys(origine).forEach(function (k) { sortie[k] = k in neuf ? neuf[k] : origine[k]; });
     Object.keys(neuf).forEach(function (k) { if (!(k in sortie)) { sortie[k] = neuf[k]; } });
     return sortie;
   }
@@ -305,7 +305,7 @@ window.Regles = (function () {
   }
 
   function typeChamp(nom) {
-    if (!nom) { return "str"; }   // toute l'entrée (_raw)
+    if (!nom) { return catalogue().type_texte; }   // toute l'entrée
     var c = champsConnus().filter(function (k) { return k.nom === nom; })[0];
     return c ? c.type : "?";
   }
@@ -357,7 +357,8 @@ window.Regles = (function () {
     var div = element("div", null, "ligne rg-feuille");
     div.dataset.genre = "feuille";
     var op = operateurDe(noeud);
-    var champ = typeof noeud.field === "string" && noeud.field !== "_raw" ? noeud.field : "";
+    var entree = catalogue().champ_entree;
+    var champ = typeof noeud.field === "string" && noeud.field !== entree ? noeud.field : "";
     var valeur = op ? noeud[op] : "";
 
     var selChamp = element("select", null, "rg-champ");
@@ -368,7 +369,7 @@ window.Regles = (function () {
     var connus = champsConnus();
     if (champ && !connus.some(function (c) { return c.nom === champ; })) { connus.push({ nom: champ, type: "?" }); }
     connus.forEach(function (c) {
-      if (c.nom === "_raw") { return; }
+      if (c.nom === entree) { return; }
       var o = element("option", c.nom + " (" + c.type + ")");
       o.value = c.nom;
       selChamp.appendChild(o);
@@ -434,7 +435,7 @@ window.Regles = (function () {
       saisie.setAttribute("aria-label", "valeur");
       zoneValeur.appendChild(saisie);
       var type = typeChamp(selChamp.value);
-      casse.hidden = !((type === "str" || type === "?") && operateur.casse);
+      casse.hidden = !((type === catalogue().type_texte || type === "?") && operateur.casse);
     }
 
     selChamp.addEventListener("change", majOperateurs);
@@ -454,17 +455,8 @@ window.Regles = (function () {
       return { feuille: { field: div.querySelector(".rg-champ").value, op: div.querySelector(".rg-op").value,
                           valeur: saisie ? saisie.value : "", ignore_case: !casse.hidden && casse.querySelector("input").checked } };
     }
-    var type = div.querySelector(".rg-type-groupe").value;
-    var enfants = Array.prototype.slice.call(div.querySelector(".rg-enfants").children).map(lireNoeud);
-    if (type === "not") { return { not: enfants.length === 1 ? enfants[0] : { all: enfants } }; }
-    var n = {};
-    n[type] = enfants;
-    return n;
-  }
-
-  function lireRacine() {
-    var n = lireNoeud($("rg-arbre").firstChild);
-    return n.all && n.all.length === 1 ? n.all[0] : n;   // une seule condition : écrite sans groupe
+    return { groupe: { op: div.querySelector(".rg-type-groupe").value,
+                       enfants: Array.prototype.slice.call(div.querySelector(".rg-enfants").children).map(lireNoeud) } };
   }
 
   // ---- champs extraits (action « extract »)
@@ -481,10 +473,11 @@ window.Regles = (function () {
     var tout = element("option", "lu dans le texte");
     tout.value = "";
     source.appendChild(tout);
-    var noms = r.vue.champs_types.map(function (c) { return c.nom; }).filter(function (n) { return n !== "_raw"; });
-    if (def.source && def.source !== "_raw" && noms.indexOf(def.source) < 0) { noms.push(def.source); }
+    var entree = catalogue().champ_entree;
+    var noms = r.vue.champs_types.map(function (c) { return c.nom; }).filter(function (n) { return n !== entree; });
+    if (def.source && def.source !== entree && noms.indexOf(def.source) < 0) { noms.push(def.source); }
     noms.forEach(function (n) { var o = element("option", "lu dans " + n); o.value = n; source.appendChild(o); });
-    source.value = def.source && def.source !== "_raw" ? def.source : "";
+    source.value = def.source && def.source !== entree ? def.source : "";
     var regex = element("input", null, "rg-x-regex");
     regex.value = typeof def.regex === "string" ? def.regex : "";
     regex.placeholder = "regex avec (?P<v>…)";
@@ -493,7 +486,7 @@ window.Regles = (function () {
     var type = element("select", null, "rg-x-type");
     type.setAttribute("aria-label", "type");
     catalogue().types.forEach(function (t) { var o = element("option", t.libelle); o.value = t.type; type.appendChild(o); });
-    type.value = typeof def.type === "string" ? def.type : "str";
+    type.value = typeof def.type === "string" ? def.type : catalogue().type_texte;
     var option = element("span", null, "rg-x-option");
     function majOption() {
       vider(option);
@@ -501,12 +494,12 @@ window.Regles = (function () {
       if (t === "duration") {
         s = element("select");
         catalogue().unites.forEach(function (u) { var o = element("option", "en " + u); o.value = u; s.appendChild(o); });
-        s.value = def.unit || "s";
+        s.value = def.unit || catalogue().defauts_extraits.unit;
         s.dataset.cle = "unit";
       } else if (t === "float") {
         s = element("select");
         [[".", "point décimal"], [",", "virgule décimale"]].forEach(function (p) { var o = element("option", p[1]); o.value = p[0]; s.appendChild(o); });
-        s.value = def.decimal || ".";
+        s.value = def.decimal || catalogue().defauts_extraits.decimal;
         s.dataset.cle = "decimal";
       } else if (t === "date") {
         s = element("input");
@@ -542,7 +535,7 @@ window.Regles = (function () {
       if (source) { def.source = source; }
       def.regex = l.querySelector(".rg-x-regex").value;
       def.type = l.querySelector(".rg-x-type").value;
-      var defaut = { unit: "s", decimal: ".", format: "" }[option ? option.dataset.cle : ""];
+      var defaut = option ? catalogue().defauts_extraits[option.dataset.cle] : undefined;
       if (option && option.value.trim() && !(option.dataset.present !== "true" && option.value === defaut)) {
         def[option.dataset.cle] = option.value;
       }
@@ -656,7 +649,7 @@ window.Regles = (function () {
     poster("/api/regles/enregistrer", corps).then(function (vue) {
       var brut = r.brut;
       charger(vue);
-      r.brut = brut && !vue.lisible ? true : brut;
+      r.brut = brut || !vue.lisible;
       if (r.brut) { $("rg-texte").value = r.texte; }
       afficher();
       messages(["✓ enregistré dans " + vue.chemin, "ancienne version gardée : " + vue.sauvegarde].concat(vue.avertissements),
@@ -689,7 +682,7 @@ window.Regles = (function () {
     document.querySelectorAll(".rg-ajouter").forEach(function (b) { b.addEventListener("click", function () { ajouter(b.dataset.kind); }); });
     $("rg-fermer").addEventListener("click", function () { fermerEditeur(); afficherListe(); });
     $("rg-appliquer").addEventListener("click", appliquer);
-    $("rg-ajout-extrait").addEventListener("click", function () { $("rg-extraits").appendChild(ligneExtrait("", { type: "str" })); });
+    $("rg-ajout-extrait").addEventListener("click", function () { $("rg-extraits").appendChild(ligneExtrait("", { type: catalogue().type_texte })); });
     $("rg-tester").addEventListener("click", tester);
     $("rg-tester-annuler").addEventListener("click", function () {
       poster("/api/travail/annuler", {}).catch(function (e) { $("rg-test-etat").textContent = e.message; });
