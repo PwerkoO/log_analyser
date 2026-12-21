@@ -603,8 +603,8 @@ laissé à moitié écrit, et un log d'entrée n'est jamais écrasé.
 - Les fichiers compressés (`.gz`, `.bz2`) et le suivi en direct (`tail -f`) ne sont pas encore pris en charge.
 - Un seul très gros fichier est lu par un seul processus.
 - Il n'y a pas encore de contrôle « au plus N par heure » dans la pré-analyse.
-- L'interface (section 10) propose la recherche et les trajectoires ; les autres commandes (`run`, `stats`,
-  `anomalies`, `pre-analyse`, `report`) ne sont encore qu'en ligne de commande.
+- L'interface (section 10) propose la recherche, les anomalies, les trajectoires et l'édition des règles ; les
+  autres commandes (`run`, `stats`, `pre-analyse`, `report`) ne sont encore qu'en ligne de commande.
 
 ---
 
@@ -643,7 +643,8 @@ contient une clé à usage unique : elle n'ouvre l'interface qu'une fois. Aucune
 même port (47615, `--port N` pour un autre) : Chrome y retrouve les champs remplis la dernière fois, l'onglet
 choisi et la largeur du panneau ; si ce port est pris, un port libre est choisi et ces réglages repartent de zéro.
 
-**Le haut de la page** porte les onglets (**Recherche**, **Trajectoires**) et le formulaire commun :
+**Le haut de la page** porte les onglets (**Recherche**, **Anomalies**, **Trajectoires**, **Règles**) et le formulaire
+commun :
 - **Profil** : un nom (profils de `ANALYSEUR_LOGS_PROFILS`, proposés à la saisie) ou un chemin ; **Vérifier**
   le valide et liste ses champs.
 - **Fichiers** : un chemin, un dossier ou un motif par ligne (`/partage/logs/app-*.log`) ; **Parcourir…**
@@ -651,11 +652,14 @@ choisi et la largeur du panneau ; si ce port est pris, un port libre est choisi 
 - **Du / au** : la période, dans l'heure du log (vide = tout).
 
 Dès qu'une lecture est lancée, ce formulaire se replie en une ligne (profil · fichiers · période) : **Modifier**
-le rouvre, **Lire** relance la lecture de l'onglet affiché. Une erreur s'affiche sous le champ concerné et
+le rouvre, **Lire** relance la lecture de l'onglet affiché (sur l'onglet Règles, il rouvre seulement le formulaire).
+Une erreur s'affiche sous le champ concerné et
 disparaît dès qu'on le modifie.
 
-**Onglet Recherche** : les critères de `search` (expression régulière, champ, règles, condition JSON,
-colonnes, limite). **Rechercher** liste les résultats triés par date, 200 par page, avec saut à une date ;
+**Onglet Recherche** : les critères de `search`, à choisir plutôt qu'à taper : expression régulière (avec
+« sans casse »), **Dans le champ** (toute l'entrée ou un champ texte du profil), **Règles** (cases à cocher, en OU ;
+aucune cochée : toutes les entrées), **Colonnes** (étiquettes ajoutées par « + colonne », retirées par ×, dans
+l'ordre choisi), **Limite**. La **condition JSON** (`search --match`) est repliée sous **Avancé**. **Rechercher** liste les résultats triés par date, 200 par page, avec saut à une date ;
 un clic sur une ligne relit l'entrée complète dans le log ; **Exporter en CSV** télécharge tous les résultats.
 **Compter** donne seulement le nombre. **Annuler** arrête l'analyse en cours (une seule à la fois).
 
@@ -673,6 +677,39 @@ occupe toute la fenêtre :
   gauche se redimensionne par sa poignée et se replie par `‹‹`.
 - En haut à droite, **images/s** et le rendu utilisé (WebGL, ou Canvas 2D quand la carte graphique n'est pas
   disponible, plus lent sur de gros volumes).
+
+**Onglet Anomalies** : les rafales (fenêtres) et les séquences du profil, comme `anomalies`. Seules les règles
+cochées sont lues (le choix est gardé par profil dans le navigateur). **Masquer les incomplets** retire les délais
+encore ouverts à la fin des fichiers ; **Toutes les entrées des rafales** garde jusqu'à 100 entrées par rafale au
+lieu de la première et de la dernière (`anomalies --details`, en ligne de commande, les garde toutes).
+**Chercher les anomalies** lance l'analyse, **Compter** donne le nombre par règle. Le bilan est celui de la ligne de
+commande ; les boutons par règle filtrent la liste (avec les incomplets, et « état plein » quand la règle a dû
+abandonner des groupes faute de place). Les détections sont rangées par date de fin, 200 par page ; **Fin à partir
+de** saute à une date ; un clic sur une ligne montre ses entrées, un clic sur une entrée la relit en entier dans le
+log. **Exporter en CSV** donne les mêmes colonnes que `anomalies --format csv` (pour la règle affichée, ou toutes).
+
+**Onglet Règles** : voir et modifier les règles du profil du formulaire commun. Chaque règle est racontée en
+français ; **Modifier** (ou un clic sur la règle) l'ouvre ; **Règle d'entrée**, **Fenêtre (rafale)** et
+**Séquence (A puis B)** en ajoutent une ; **↑** et **↓** changent l'ordre (les règles s'appliquent dans cet ordre) ;
+**Supprimer** la retire. Rien n'est écrit avant **Enregistrer dans le fichier**.
+- Une règle d'entrée s'édite comme un formulaire : conditions en arbre (**TOUTES** / **AU MOINS UNE** / **PAS** ;
+  champ · opérateur · valeur, les opérateurs proposés dépendent du type du champ ; « 500 » pour un entier,
+  « 2s » ou « 500ms » pour une durée, une valeur par ligne pour « vaut l'une de ») et champs extraits (nom, champ
+  lu, regex avec `(?P<v>…)`, type). Une fenêtre ou une séquence s'édite en JSON ; tout le profil avec **JSON brut**.
+- **Appliquer** vérifie aussitôt le profil : une erreur s'affiche sous la règle, avec le chemin donné par `check`.
+- **Tester sur les fichiers** compte les entrées retenues par la règle, sur les fichiers et la période du formulaire
+  commun, sans rien enregistrer (compte exact, 20 exemples au plus). Ce test remplace le dernier résultat de l'onglet
+  Recherche.
+- **Enregistrer dans le fichier** réécrit le profil ; une règle modifiée garde la mise en forme des exemples, le
+  fichier ne change qu'aux lignes touchées. Une copie `profil.json.AAAA-MM-JJ-HHMM.bak` des octets d'origine est
+  créée à côté et n'est jamais supprimée par l'outil (à faire le ménage soi-même). Si le fichier a changé sur disque
+  depuis son ouverture, l'enregistrement est refusé ; **Recharger** relit le fichier (les modifications non
+  enregistrées sont perdues).
+- Un profil ne s'écrit que s'il est choisi **par son nom** dans les dossiers de `ANALYSEUR_LOGS_PROFILS` (section
+  4.1) ; un profil donné par son chemin, ou qui n'est pas un fichier ordinaire directement dans son dossier, s'ouvre
+  en **lecture seule**. Pour essayer sans risque : copier le profil sous un autre nom dans un de ces dossiers.
+- Renommer une règle citée ailleurs (par une pré-analyse) est refusé par la validation, avec le chemin de la
+  citation.
 
 Pour essayer : `python3 scripts/generer_scenario.py`, puis dans la page **Profil**
 `profiles/trajectoires-exemple.json`, **Fichiers** `out/scenario/*.log`, onglet **Trajectoires**,

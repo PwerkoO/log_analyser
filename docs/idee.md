@@ -81,5 +81,15 @@ Lire à la main des logs de plusieurs Go est impossible. Un outil sans installat
 - Sans WebGL (Chrome sous WSL) : traits de 2 px et au plus 4 000 points dessinés par trait (le dernier toujours) pour rester fluide.
 - Bouton lecture / pause : icônes dessinées en CSS (le symbole ⏸ manquait dans la police) ; l'explorateur de fichiers se referme après « Ajouter ».
 
+## Décidé en autonome (nuit du 2026-12-22, branche `auto/nuit-2026-12-22`), à valider
+- Onglet Règles : profils modifiables **par leur nom seulement** (`ANALYSEUR_LOGS_PROFILS`) ; un chemin saisi dans la page s'ouvre en lecture seule, le serveur n'écrit jamais un chemin reçu.
+- Sauvegardes : une copie `.bak` datée par enregistrement réussi, jamais supprimée par l'outil (seule la copie d'un enregistrement qui échoue est retirée).
+- Test d'une règle : sur les fichiers et la période du formulaire commun, sans rien enregistrer ; 20 exemples au plus, compte exact.
+- Fenêtres et séquences éditées en JSON vérifié ; les règles d'entrée ont un formulaire (conditions typées en arbre, champs extraits).
+- Renommer une règle citée ailleurs : refusé par la validation (« renommer partout » plus tard).
+- Une règle modifiée est réécrite comme les profils d'exemple (une condition, un champ extrait par ligne) ; les autres gardent leur texte exact.
+- Anomalies : règles choisies avant la lecture **et** filtre instantané par règle dans la page (un cahier par règle sur disque) ; 100 entrées au plus par rafale dans l'interface ; détections rangées par date de fin (pages et saut à une date), incomplets triés par fin.
+- Chromium en snap : profil et page d'ouverture dans `~/snap/<nom>/common/analyseur-logs`.
+
 ## Prochaine étape
 Grammaire fixée (`docs/grammaire.md`), fixtures (`tests/fixtures/`, `profiles/exemple.json`), cœur, sous-commandes `check` et `search`. Étapes suivantes : `stats`, `anomalies`, `report`, puis l'interface graphique (voir `BACKLOG.md`).
