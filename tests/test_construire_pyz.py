@@ -28,7 +28,10 @@ class TestEssaiVm(unittest.TestCase):
             noms = sorted(f.relative_to(dossier).as_posix() for f in fichiers)
             self.assertEqual(noms, sorted(["SHA256SUMS", "analyseur-logs-0.0.0.pyz", "essai-vm.md", "generer_scenario.py",
                                            "logs/rafale.log", "logs/sequence.log", "profils/essai.json",
-                                           "profils/trajectoires-enu.json", "profils/trajectoires-exemple.json"]))
+                                           "profils/trajectoires-enu.json", "profils/trajectoires-exemple.json",
+                                           "guide-interface.md"]
+                                          + ["captures/%s.png" % n for n in ("recherche", "export", "anomalies",
+                                                                              "pre-analyse", "regles", "trajectoires")]))
             self.assertFalse((dossier / "ancien").exists())
             self.assertEqual(construire_pyz.verifier(dossier), [])   # format de `sha256sum -c`, chemins relatifs
             (dossier / "logs" / "rafale.log").write_text("modifié")

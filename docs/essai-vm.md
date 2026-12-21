@@ -68,7 +68,7 @@ python3 generer_scenario.py --dossier scenario --duree 8h --entites 10   # ≈ 1
 export ANALYSEUR_LOGS_PROFILS="$PWD/profils"           # profils retrouvés par leur nom (essai, trajectoires-exemple)
 python3 analyseur-logs-*.pyz interface                 # ou : ... interface --no-browser
 ```
-Dans la page : onglet **Trajectoires**, profil `trajectoires-exemple`, fichiers : le dossier `scenario/`, « Lire ».
+Dans la page (mode d'emploi : `docs/guide-interface.md`) : onglet **Trajectoires**, profil `trajectoires-exemple`, fichiers : le dossier `scenario/`, « Lire ».
 Puis « Plein écran » et « Lecture ». Recopier l'encadré en haut à droite de la vue (une capture suffit) :
 
 | Ligne | Valeur | Ce qu'elle dit |

@@ -120,6 +120,13 @@ FICHIERS_ESSAI_VM = (
     ("tests/fixtures/sequence.log", "logs/sequence.log"),
     ("scripts/generer_scenario.py", "generer_scenario.py"),
     ("docs/essai-vm.md", "essai-vm.md"),
+    ("docs/guide-interface.md", "guide-interface.md"),   # mode d'emploi de la page, avec ses captures :
+    ("docs/captures/recherche.png", "captures/recherche.png"),
+    ("docs/captures/export.png", "captures/export.png"),
+    ("docs/captures/anomalies.png", "captures/anomalies.png"),
+    ("docs/captures/pre-analyse.png", "captures/pre-analyse.png"),
+    ("docs/captures/regles.png", "captures/regles.png"),
+    ("docs/captures/trajectoires.png", "captures/trajectoires.png"),
 )
 
 

@@ -635,105 +635,11 @@ Durées   : 500ms  30s  10min  2h  1d
 ./analyseur-logs interface
 ```
 
-Démarre un petit serveur qui n'écoute **que sur cette machine** (127.0.0.1) et ouvre Chrome dans sa propre
-fenêtre. Le terminal reste occupé tant que l'interface tourne ; on l'arrête par le bouton **Quitter** de la page
-ou par Ctrl+C. Sans affichage (X11 de MobaXterm désactivé) ou sans Chrome, l'adresse à ouvrir est affichée
-(`--no-browser` pour la demander ; `--browser /chemin/de/chrome` si Chrome n'est pas trouvé). Cette adresse
-contient une clé à usage unique : elle n'ouvre l'interface qu'une fois. Aucune connexion sortante. Le serveur prend toujours le
-même port (47615, `--port N` pour un autre) : Chrome y retrouve les champs remplis la dernière fois, l'onglet
-choisi et la largeur du panneau ; si ce port est pris, un port libre est choisi et ces réglages repartent de zéro.
+Démarre un petit serveur qui n'écoute **que sur cette machine** (127.0.0.1), protégé par une clé, sans aucune
+connexion sortante, et ouvre Chrome dans sa propre fenêtre ; **Quitter** (ou Ctrl+C) l'arrête. Les onglets
+**Recherche**, **Anomalies**, **Pré-analyse** et **Trajectoires** font ce que font `search`, `anomalies`,
+`pre-analyse` et `trajectoires` ; l'onglet **Règles** modifie le profil (s'il est dans un dossier de
+`ANALYSEUR_LOGS_PROFILS`, section 4.1). Les exports s'écrivent dans un dossier choisi depuis la page.
 
-**Affichage à distance (X11).** Chaque image de la page traverse le réseau jusqu'à l'écran : sur la VM du travail
-(Windows -> MobaXterm -> machine Linux -> `ssh -X` -> VM), la vue 3D tombait à 2 images/s. Avec la compression,
-`ssh -X -C`, elle tient 30 images/s (mesuré le 2026-12-22) : ajouter `-C`, et cocher la compression dans la
-session MobaXterm. Si Chromium s'ouvre sur « refusé : clé absente ou invalide », relancer avec `--no-browser` et
-coller dans Chromium l'adresse affichée (`/ouvrir?jeton=…`), une seule fois.
-
-**Le haut de la page** porte les onglets (**Recherche**, **Anomalies**, **Pré-analyse**, **Trajectoires**, **Règles**)
-et le formulaire commun :
-- **Profil** : un nom (profils de `ANALYSEUR_LOGS_PROFILS`, proposés à la saisie) ou un chemin ; **Vérifier**
-  le valide et liste ses champs.
-- **Fichiers** : un chemin, un dossier ou un motif par ligne (`/partage/logs/app-*.log`) ; **Parcourir…**
-  ouvre un explorateur des dossiers de la machine, où l'on coche des fichiers ou ajoute un dossier entier.
-- **Du / au** : la période, dans l'heure du log (vide = tout).
-
-Dès qu'une lecture est lancée, ce formulaire se replie en une ligne (profil · fichiers · période) : **Modifier**
-le rouvre, **Lire** relance la lecture de l'onglet affiché (sur l'onglet Règles, il rouvre seulement le formulaire).
-Une erreur s'affiche sous le champ concerné et
-disparaît dès qu'on le modifie.
-
-**Onglet Recherche** : les critères de `search`, à choisir plutôt qu'à taper : expression régulière (avec
-« sans casse »), **Dans le champ** (toute l'entrée ou un champ texte du profil), **Règles** (cases à cocher, en OU ;
-aucune cochée : toutes les entrées), **Colonnes** (étiquettes ajoutées par « + colonne », retirées par ×, dans
-l'ordre choisi), **Limite**. La **condition JSON** (`search --match`) est repliée sous **Avancé**. **Rechercher** liste les résultats triés par date, 200 par page, avec saut à une date ;
-un clic sur une ligne relit l'entrée complète dans le log ; **Exporter en CSV…** écrit tous les résultats dans un
-dossier choisi (voir « Exports » plus bas).
-**Compter** donne seulement le nombre. **Annuler** arrête l'analyse en cours (une seule à la fois).
-
-**Onglet Trajectoires** : **Lire les trajectoires** (profil avec une section `trajectories`), puis la vue 3D
-occupe toute la fenêtre :
-- **Lecture** fait défiler le temps du log (vitesse ×0,1 à ×3600) ; le curseur choisit un instant ; la
-  **traînée** montre les dernières minutes de chaque entité.
-- Souris, comme une carte : glisser déplace, clic droit (ou Maj + glisser) tourne, molette zoome vers le point
-  visé, double-clic recadre. **2D (dessus)** donne la vue de dessus. Un clic sur un point donne sa date, ses
-  coordonnées et son `fichier:ligne`.
-- **Cônes joués** : les cônes actifs à l'instant, des onglets par type de cône (tous affichés au départ ; un clic
-  masque ou réaffiche un type), la liste des cônes joués (un clic y amène la lecture) et **Précédent** /
-  **Suivant**. **−10 ms** et **+10 ms** reculent ou avancent de 10 ms du temps du log : on voit l'attente, puis l'arrivée d'une réponse.
-  Avec des réponses : l'étiquette du cône donne la réponse (« En attente… » pendant la fenêtre, puis la valeur ou « Rien trouvé ») ; une réponse tardive est marquée ⚠. Des onglets par réponse se combinent avec les types ; **Bilan des réponses** (type × réponse) : un clic sur une case ne garde que ces cônes (« Tout afficher » rétablit) ; « Colorer les cônes par réponse » prend la couleur de la réponse.
-- **Plein écran** (en bas à droite de la vue) : la vue sur tout l'écran ; Échap pour revenir. Le panneau de
-  gauche se redimensionne par sa poignée et se replie par `‹‹`.
-- En haut à droite, **images/s** et le rendu utilisé (WebGL, ou Canvas 2D quand la carte graphique n'est pas
-  disponible, plus lent sur de gros volumes).
-
-**Onglet Anomalies** : les rafales (fenêtres) et les séquences du profil, comme `anomalies`. Seules les règles
-cochées sont lues (le choix est gardé par profil dans le navigateur). **Masquer les incomplets** retire les délais
-encore ouverts à la fin des fichiers ; **Toutes les entrées des rafales** garde jusqu'à 100 entrées par rafale au
-lieu de la première et de la dernière (`anomalies --details`, en ligne de commande, les garde toutes).
-**Chercher les anomalies** lance l'analyse, **Compter** donne le nombre par règle. Le bilan est celui de la ligne de
-commande ; les boutons par règle filtrent la liste (avec les incomplets, et « état plein » quand la règle a dû
-abandonner des groupes faute de place). Les détections sont rangées par date de fin, 200 par page ; **Fin à partir
-de** saute à une date ; un clic sur une ligne montre ses entrées, un clic sur une entrée la relit en entier dans le
-log. **Exporter en CSV…** donne les mêmes colonnes que `anomalies --format csv` (pour la règle affichée, ou toutes).
-
-**Onglet Pré-analyse** : les contrôles « interdit » et « attendu » du profil (section `preanalyse`), comme
-`pre-analyse`. Seuls les contrôles cochés sont vérifiés (le choix est gardé par profil) ; **Cas listés** remplace
-`max_details` du profil. **Vérifier les fichiers** donne la ligne « Verdict : … » de la ligne de commande, puis un
-verdict par contrôle (**OK**, **KO** ou **INCERTAIN**, écrit en toutes lettres) avec son résultat. Le détail du
-premier contrôle en défaut s'ouvre d'office (mêmes lignes que le terminal) ; un clic sur une ligne ouvre celui d'un
-autre contrôle, un clic sur une entrée citée la relit dans le log. **Rapport HTML…** et **Exporter en CSV…** donnent les
-fichiers de `pre-analyse --format html` et `--format csv`. Une lecture annulée ne donne aucun verdict. Profil
-d'exemple : `profiles/controle-exemple.json`, sur `tests/fixtures/sequence.log` et `rafale.log`.
-
-**Exports** (Recherche, Anomalies, Pré-analyse) : le bouton ouvre un panneau où l'on choisit le dossier (explorateur,
-ou chemin tapé puis « Aller ») et, si on veut, le nom du fichier ; sans nom, il est daté
-(`recherche-2026-12-21-2327.csv`). « Exporter ici » écrit le fichier sur la machine qui fait tourner l'interface
-(la VM) et affiche son chemin et sa taille à côté du bouton. Un fichier existant n'est jamais remplacé : « -2 »,
-« -3 »… sont ajoutés au nom. Le dernier dossier choisi est retenu par le navigateur.
-
-**Onglet Règles** : voir et modifier les règles du profil du formulaire commun. Chaque règle est racontée en
-français ; un clic sur la règle l'ouvre dans l'éditeur ; **Règle d'entrée**, **Fenêtre (rafale)** et
-**Séquence (A puis B)** en ajoutent une ; **↑** et **↓** changent l'ordre (les règles s'appliquent dans cet ordre) ;
-**Supprimer** la retire. Rien n'est écrit avant **Enregistrer dans le fichier**.
-- Une règle d'entrée s'édite comme un formulaire : conditions en arbre (**TOUTES** / **AU MOINS UNE** / **PAS** ;
-  champ · opérateur · valeur, les opérateurs proposés dépendent du type du champ ; « 500 » pour un entier,
-  « 2s » ou « 500ms » pour une durée, une valeur par ligne pour « vaut l'une de ») et champs extraits (nom, champ
-  lu, regex avec `(?P<v>…)`, type). Une fenêtre ou une séquence s'édite en JSON ; tout le profil avec **JSON brut**.
-- **Appliquer** vérifie aussitôt le profil : une erreur s'affiche sous la règle, avec le chemin donné par `check`.
-- **Tester sur les fichiers** compte les entrées retenues par la règle, sur les fichiers et la période du formulaire
-  commun, sans rien enregistrer (compte exact, 20 exemples au plus). Ce test remplace le dernier résultat de l'onglet
-  Recherche.
-- **Enregistrer dans le fichier** réécrit le profil ; une règle modifiée garde la mise en forme des exemples, le
-  fichier ne change qu'aux lignes touchées. Une copie `profil.json.AAAA-MM-JJ-HHMM.bak` des octets d'origine est
-  créée à côté et n'est jamais supprimée par l'outil (à faire le ménage soi-même). Si le fichier a changé sur disque
-  depuis son ouverture, l'enregistrement est refusé ; **Recharger** relit le fichier (les modifications non
-  enregistrées sont perdues).
-- Un profil ne s'écrit que s'il est choisi **par son nom** dans les dossiers de `ANALYSEUR_LOGS_PROFILS` (section
-  4.1) ; un profil donné par son chemin, ou qui n'est pas un fichier ordinaire directement dans son dossier, s'ouvre
-  en **lecture seule**. Pour essayer sans risque : copier le profil sous un autre nom dans un de ces dossiers.
-- Renommer une règle citée ailleurs (par une pré-analyse) est refusé par la validation, avec le chemin de la
-  citation.
-
-Pour essayer : `python3 scripts/generer_scenario.py`, puis dans la page **Profil**
-`profiles/trajectoires-exemple.json`, **Fichiers** `out/scenario/*.log`, onglet **Trajectoires**,
-**Lire les trajectoires**, **Lecture**.
+Tout le détail (démarrage sur la VM et affichage X11, chaque onglet avec une capture, exports, problèmes fréquents) :
+**[guide de l'interface](guide-interface.md)**.

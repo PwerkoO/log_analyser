@@ -190,6 +190,14 @@ class TestCapturesDuGuide(unittest.TestCase):
         self.assertLessEqual(sum(tailles.values()), 1200 * 1024)
         self.assertEqual(set(tailles) - set(essai_navigateur.CAPTURES_DOC), set())
 
+    def test_images_du_guide_presentes(self) -> None:
+        import re
+        with open(os.path.join(RACINE, "docs", "guide-interface.md"), encoding="utf-8") as f:
+            citees = re.findall(r"!\[[^\]]*\]\((captures/[^)]+)\)", f.read())
+        self.assertTrue(citees)
+        for chemin in citees:
+            self.assertTrue(os.path.isfile(os.path.join(RACINE, "docs", chemin)), chemin)
+
 
 if __name__ == "__main__":
     unittest.main()
