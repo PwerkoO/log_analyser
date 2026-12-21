@@ -32,8 +32,8 @@ class TestClasserErreur(unittest.TestCase):
         cas = [
             (ErreurConfig("p.json", [ErreurValidation("rules[0]", "inconnue")]), CODE_CONFIG_INVALIDE, "rules[0]"),
             (ErreurLecture("a.log", "introuvable"), CODE_LECTURE, "lecture impossible"),
-            (ErreurTri("plus de place"), CODE_ECRITURE, "--tmp-dir"),
-            (ErreurProcessus("fils mort"), CODE_ECRITURE, "--processes 1"),
+            (ErreurTri("plus de place"), CODE_ECRITURE, "disque des fichiers temporaires"),
+            (ErreurProcessus("fils mort"), CODE_ECRITURE, "fils mort"),
             (PermissionError(13, "Permission denied"), CODE_ECRITURE, "erreur de fichier"),
             (KeyboardInterrupt(), 130, "annulée"),
         ]
@@ -43,6 +43,11 @@ class TestClasserErreur(unittest.TestCase):
             self.assertEqual(c.code, code, erreur)
             self.assertIn(extrait, " ".join(c.lignes))
         self.assertEqual(classer_erreur(ArretStrict("a.log", 3, "r", "détail", "x")).code, 3)
+
+    def test_conseils_de_la_ligne_de_commande_seulement_pour_la_cli(self) -> None:
+        for erreur, option in ((ErreurTri("plein"), "--tmp-dir"), (ErreurProcessus("mort"), "--processes 1")):
+            self.assertNotIn("--", " ".join(classer_erreur(erreur).lignes))   # page : aucune option
+            self.assertIn(option, " ".join(classer_erreur(erreur, conseils_cli=True).lignes))
 
     def test_inattendues(self) -> None:
         self.assertIsNone(classer_erreur(ValueError("bug")))

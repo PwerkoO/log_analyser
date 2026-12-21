@@ -55,9 +55,10 @@ class Classement:
     journal: Tuple[str, ...]
 
 
-def classer_erreur(erreur: BaseException) -> Optional[Classement]:
+def classer_erreur(erreur: BaseException, conseils_cli: bool = False) -> Optional[Classement]:
     """Erreur attendue d'une analyse -> message français et code ; None si elle est inattendue (bug) ou si
-    c'est un tube fermé (`| head`, que la CLI traite à part)."""
+    c'est un tube fermé (`| head`, que la CLI traite à part). `conseils_cli` : ajoute l'option de la ligne de
+    commande qui aide (`--processes 1`, `--tmp-dir`) ; l'interface n'a pas ces options, ses messages restent neutres."""
     if isinstance(erreur, ErreurConfig):
         lignes = tuple(erreur.lignes())
         return Classement(CODE_CONFIG_INVALIDE, lignes, lignes)
@@ -68,11 +69,14 @@ def classer_erreur(erreur: BaseException) -> Optional[Classement]:
         texte = "lecture impossible : %s" % erreur
         return Classement(CODE_LECTURE, (texte,), (texte,))
     if isinstance(erreur, ErreurProcessus):
-        return Classement(CODE_ECRITURE, ("erreur de processus de lecture : %s (essayez --processes 1)" % erreur,),
+        conseil = " (essayez --processes 1)" if conseils_cli else ""
+        return Classement(CODE_ECRITURE, ("erreur de processus de lecture : %s%s" % (erreur, conseil),),
                           ("processus de lecture : %s" % erreur,))
     if isinstance(erreur, ErreurTri):
-        return Classement(CODE_ECRITURE, ("erreur de fichier temporaire : %s (essayez --tmp-dir sur un disque avec "
-                                          "plus de place)" % erreur,), ("fichier temporaire : %s" % erreur,))
+        conseil = (" (essayez --tmp-dir sur un disque avec plus de place)" if conseils_cli
+                   else " (place insuffisante sur le disque des fichiers temporaires ?)")
+        return Classement(CODE_ECRITURE, ("erreur de fichier temporaire : %s%s" % (erreur, conseil),),
+                          ("fichier temporaire : %s" % erreur,))
     if isinstance(erreur, KeyboardInterrupt):
         return Classement(CODE_INTERROMPU, ("analyse annulée",), ("interrompu (Ctrl+C)",))
     if isinstance(erreur, BrokenPipeError):

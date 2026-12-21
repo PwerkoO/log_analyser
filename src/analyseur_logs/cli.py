@@ -1070,7 +1070,7 @@ def executer_analyse(travail: Callable[[], int]) -> int:
             pass
         return CODE_OK
     except (Exception, KeyboardInterrupt) as erreur:
-        classement = classer_erreur(erreur)
+        classement = classer_erreur(erreur, conseils_cli=True)
         if classement is None:
             raise   # inattendue : le filet de `_executer` (code 70, --debug)
         for ligne in classement.journal:
