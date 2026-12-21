@@ -149,6 +149,20 @@ class TestCoherencePage(unittest.TestCase):
             self.assertIn(route, pa + self.page)
         self.assertNotIn("forbidden", pa)   # types de contrôle : textes prêts du serveur
 
+    def test_route_inconnue_reconnue_par_la_page(self) -> None:
+        # Serveur lancé avant une mise à jour : la page traduit son « introuvable » en « relancez l'interface ».
+        from analyseur_logs.api import Api
+        from analyseur_logs.ordre import Reglages
+        with tempfile.TemporaryDirectory() as tmp:
+            api = Api({"HOME": tmp}, Reglages(processus=1, dossier=tmp))
+            try:
+                reponse = api.traiter("POST", "/api/route-a-venir", {}, {})
+            finally:
+                api.fermer(10)
+        self.assertEqual((reponse.code, reponse.donnees["message"]), (404, "introuvable"))
+        self.assertIn('donnees.message === "introuvable"', self.script)
+        self.assertIn("relancez-la", self.script)
+
     def test_data_champ_reserve_aux_messages_d_erreur(self) -> None:
         # effacerErreurs vide tout élément [data-champ] : un script qui en pose sur autre chose voit son texte
         # disparaître au lancement (les étiquettes de colonnes, vu à l'essai du 2026-12-22).

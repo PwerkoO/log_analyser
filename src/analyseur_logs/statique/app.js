@@ -26,6 +26,11 @@ function api(chemin, options) {
   return fetch(chemin, reglages).then(function (reponse) {
     return reponse.json().catch(function () { return {}; }).then(function (donnees) {
       if (!reponse.ok) {
+        if (reponse.status === 404 && donnees.message === "introuvable") {
+          // Route inconnue : la page (relue sur le disque) est plus récente que le serveur, lancé avant une mise à jour.
+          donnees.message = "le serveur ne connaît pas cette action (" + chemin.split("?")[0] + ") : il a été lancé " +
+            "avant une mise à jour de l'outil ; arrêtez l'interface (Ctrl+C ou « Quitter ») et relancez-la";
+        }
         var erreur = new Error(donnees.message || ("réponse " + reponse.status));
         erreur.donnees = donnees;
         erreur.code = reponse.status;
