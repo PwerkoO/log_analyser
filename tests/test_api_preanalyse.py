@@ -168,6 +168,15 @@ class TestRoutes(Base):
         self.assertEqual([c["nom"] for c in vue["controles"]], [c["name"] for c in CONTROLES])
         self.assertEqual(vue["controles"][1], {"nom": "aucune-erreur", "type": "interdit", "description": "aucune ligne ERROR"})
 
+    def test_profil_d_exemple_du_dossier_d_essai(self) -> None:
+        # profiles/controle-exemple.json (copié en profils/essai.json pour l'essai sur la VM) : valeurs de la fiche.
+        reponse = self.appeler("POST", "/api/preanalyse", {"profile": os.path.join(RACINE, "profiles", "controle-exemple.json"),
+                                                           "files": [SEQUENCE, RAFALE]})
+        self.assertEqual(reponse.code, 202)
+        self.api.travaux.courant.join(10)
+        res = self.appeler("GET", "/api/travail").donnees["travail"]["resultat"]
+        self.assertEqual(res["verdict"], "Verdict : 3 KO, 2 OK sur 5 contrôle(s)")
+
     def test_occupe(self) -> None:
         bloque = threading.Event()
         with mock.patch("analyseur_logs.api.tache_preanalyse", side_effect=lambda f, r, ctx: bloque.wait(5)):

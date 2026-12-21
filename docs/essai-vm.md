@@ -13,7 +13,7 @@ tel quel dans le dossier personnel de la VM (`~/essai-vm`), puis `cd ~/essai-vm`
 |---|---|
 | `analyseur-logs-<version>.pyz`, `SHA256SUMS` | l'outil, en un seul fichier, et son empreinte |
 | `profils/trajectoires-exemple.json` | profil du scénario fictif (étape 5) |
-| `profils/essai.json`, `logs/rafale.log`, `logs/sequence.log` | profil fictif (copie de `exemple.json`) et ses logs (étape 6) |
+| `profils/essai.json`, `logs/rafale.log`, `logs/sequence.log` | profil fictif (copie de `controle-exemple.json` : les règles de l'exemple et cinq contrôles de pré-analyse) et ses logs (étape 6) |
 | `generer_scenario.py` | crée le scénario fictif de l'étape 5 |
 | `essai-vm.md` | cette fiche |
 
@@ -88,7 +88,9 @@ un profil choisi par son nom s'enregistre), fichiers : le dossier `logs/`.
 1. **Recherche** : cocher la règle `extraire-requete`, « Rechercher ». Nombre de résultats (attendu : 13) : `________`
 2. **Anomalies** : « Chercher les anomalies ». Première ligne du bilan (attendu : « 9 détection(s) … ») : `________`
    Un clic sur une détection, puis sur une de ses entrées : l'entrée complète s'affiche ? `________`
-3. **Règles** : ouvrir `extraire-requete`, « Tester sur les fichiers » (attendu : 13 entrées). Retirer la condition
+3. **Pré-analyse** : « Vérifier les fichiers ». Ligne « Verdict » (attendu : « 3 KO, 2 OK sur 5 contrôle(s) ») :
+   `________`. Le détail de `aucune-erreur` s'ouvre ; « Rapport HTML » télécharge une page lisible ? `________`
+4. **Règles** : ouvrir `extraire-requete`, « Tester sur les fichiers » (attendu : 13 entrées). Retirer la condition
    « commence par RESP » (bouton ×), « Appliquer », tester de nouveau (attendu : 8) : `________`
    Puis « Enregistrer dans le fichier ». Dans le terminal, `ls profils` montre une copie
    `essai.json.AAAA-MM-JJ-HHMM.bak` ? `________`
