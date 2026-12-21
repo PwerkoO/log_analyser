@@ -53,8 +53,11 @@ def ligne_position(format_: str, t: float, fichier: int, numero: int, x: float, 
 
 
 def ligne_cone(format_: str, t: float, type_: str, az1: float, az2: float, el1: float, el2: float) -> str:
-    if format_ == "enu":   # format réel : le type est le mot devant « (elStart »
+    if format_ == "enu" and type_ == "suivi":   # forme actuelle des logs : le type est le mot devant « (elStart »
         return "%s INFO  %s (elStart %r, elStop %r, azStart %r, azStop %r)" % (
+            horodatage(t, ":"), TYPES_ENU[type_], round(el1, 2), round(el2, 2), round(az1, 2), round(az2, 2))
+    if format_ == "enu":   # forme proposée (2026-12-22) : « Cone played {type=…, elStart=…, …} »
+        return "%s INFO  Cone played {type=%s, elStart=%r, elStop=%r, azStart=%r, azStop=%r}" % (
             horodatage(t, ":"), TYPES_ENU[type_], round(el1, 2), round(el2, 2), round(az1, 2), round(az2, 2))
     return "%s INFO  [conduite] joue le cone %s azimuth : %.1f -> %.1f elevation : %.1f -> %.1f" % (
         horodatage(t), type_, az1, az2, el1, el2)

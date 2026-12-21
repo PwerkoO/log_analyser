@@ -27,14 +27,14 @@
     },
     {
       "name": "cone",
-      "match": {"field": "message", "regex": "\\b[A-Za-z][\\w-]* \\(elStart "},
+      "match": {"field": "message", "regex": "\\bCone played \\{|\\b[A-Za-z][\\w-]* \\(elStart "},
       "action": "extract",
       "fields": {
-        "sorte": {"source": "message", "regex": "\\b(?P<v>[A-Za-z][\\w-]*) \\(elStart ", "type": "str"},
-        "el_debut": {"source": "message", "regex": "\\belStart\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
-        "el_fin": {"source": "message", "regex": "\\belStop\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
-        "az_debut": {"source": "message", "regex": "\\bazStart\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
-        "az_fin": {"source": "message", "regex": "\\bazStop\\s+(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true}
+        "sorte": {"source": "message", "regex": "(?:\\btype=|\\b(?=[A-Za-z][\\w-]* \\(elStart ))(?P<v>[A-Za-z][\\w-]*)", "type": "str"},
+        "el_debut": {"source": "message", "regex": "\\belStart(?:\\s*[=:]\\s*|\\s+)(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
+        "el_fin": {"source": "message", "regex": "\\belStop(?:\\s*[=:]\\s*|\\s+)(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
+        "az_debut": {"source": "message", "regex": "\\bazStart(?:\\s*[=:]\\s*|\\s+)(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
+        "az_fin": {"source": "message", "regex": "\\bazStop(?:\\s*[=:]\\s*|\\s+)(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true}
       }
     }
   ],

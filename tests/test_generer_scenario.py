@@ -28,7 +28,8 @@ class TestScenario(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dossier:
             chemins = generer_scenario.ecrire(dossier, 60.0, 3, 7, "enu")
             with open(chemins[0], encoding="utf-8") as f:
-                debut = f.read(400)
+                texte = f.read()
+            debut = texte[:400]
             with open(os.path.join(RACINE, "profiles", "trajectoires-enu.json"), encoding="utf-8") as f:
                 scene, bilan = analyser(chemins, f.read(), "p.json", Reglages(processus=1))
         self.assertRegex(debut, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d:\d{3} INFO  Entity EntitiId\{siteId=SITE-\d, "
@@ -37,6 +38,8 @@ class TestScenario(unittest.TestCase):
         self.assertGreater(len(scene.cones), 5)
         self.assertEqual((scene.positions_incompletes, scene.cones_incomplets), (0, 0))
         self.assertEqual({c.type for c in scene.cones}, {"Pixel", "Beam1", "Beam2"})
+        self.assertIn(" INFO  Pixel (elStart ", texte)                    # forme actuelle des logs
+        self.assertIn(" INFO  Cone played {type=Beam", texte)             # forme proposée
         self.assertEqual(scene.unite, "m")
 
     def test_deterministe(self) -> None:

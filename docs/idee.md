@@ -91,5 +91,13 @@ Lire à la main des logs de plusieurs Go est impossible. Un outil sans installat
 - Anomalies : règles choisies avant la lecture **et** filtre instantané par règle dans la page (un cahier par règle sur disque) ; 100 entrées au plus par rafale dans l'interface ; détections rangées par date de fin (pages et saut à une date), incomplets triés par fin.
 - Chromium en snap : profil et page d'ouverture dans `~/snap/<nom>/common/analyseur-logs`.
 
+## Ligne de cône proposée (2026-12-22)
+
+Pour distinguer les faisceaux, la ligne à écrire côté Java est
+`Cone played {type=Beam1, elStart=0.5, elStop=12, azStart=350, azStop=20.75}` : un repère fixe (« Cone played {»), puis
+des paires `clé=valeur` comme la ligne de position. Le type est une valeur nommée (pas un mot à une place donnée) ;
+l'ordre des clés est libre ; une clé ajoutée plus tard (`siteId=…`, portée) ne casse pas la lecture. Angles en degrés,
+point décimal, exposant Java admis. La forme actuelle `Pixel (elStart …)` reste lue pendant la transition.
+
 ## Prochaine étape
 Grammaire fixée (`docs/grammaire.md`), fixtures (`tests/fixtures/`, `profiles/exemple.json`), cœur, sous-commandes `check` et `search`. Étapes suivantes : `stats`, `anomalies`, `report`, puis l'interface graphique (voir `BACKLOG.md`).
