@@ -6,7 +6,7 @@ séquentiel) et écrit ses suites triées dans le dossier temporaire du parent. 
 rassemble les `ResultatFichier` **par numéro de fichier**, quel que soit l'ordre de fin des
 processus : le résultat est identique au mode séquentiel.
 
-- Méthode « spawn » partout (Python 3.9 utilise fork par défaut, 3.14 forkserver ; l'interface
+- Méthode « spawn » partout (Python 3.12 utilise fork par défaut sous Linux, 3.14 forkserver ; l'interface
   graphique lance l'analyse depuis un thread, et fork d'un processus multi-thread est risqué).
 - Si le fichier i échoue (`ErreurLecture`, `ArretStrict`), les fichiers de numéro supérieur sont
   annulés, ceux de numéro inférieur continuent : l'erreur rendue est celle du plus petit numéro,

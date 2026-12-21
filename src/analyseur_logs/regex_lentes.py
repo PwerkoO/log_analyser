@@ -9,16 +9,13 @@ Cas signalé : une répétition non bornée (`*`, `+`, `{n,}`) dont le corps con
 répétition non bornée : `(a+)+`, `(\\w+\\s?)+`, `(.*,)*`. Les alternatives qui se recouvrent, comme
 `(a|aa)+`, ne sont pas repérées : le module `re` les réécrit avant que l'arbre soit lisible.
 
-L'analyse lit l'arbre de `re` (`sre_parse`, devenu `re._parser` en Python 3.11) ; toute surprise
+L'analyse lit l'arbre de `re` (`re._parser`) ; toute surprise
 (version différente, motif très profond) donne « pas de risque connu » : la vérification ne doit jamais
 empêcher de charger un profil.
 """
 from typing import Any, Optional
 
-try:
-    from re import _parser as _arbre  # type: ignore[attr-defined]   # Python 3.11 et plus
-except ImportError:  # Python 3.9, 3.10
-    import sre_parse as _arbre  # type: ignore[no-redef]
+from re import _parser as _arbre  # type: ignore[attr-defined]
 
 IMBRIQUES = ("quantificateurs imbriqués (une répétition non bornée dans un groupe lui-même répété) : "
              "risque de lenteur extrême sur certaines lignes")

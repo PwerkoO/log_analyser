@@ -11,7 +11,7 @@ donnent le même fichier, donc la même empreinte (contrôle en réseau fermé).
 `analyseur_logs` et un `__main__.py` ; aucun module tiers. `MODULES-STDLIB.txt` liste les modules de la
 bibliothèque standard importés par le code, pour l'audit des bibliothèques autorisées.
 
-Lancement sur la machine cible (Python 3.9 ou plus) :  python3 analyseur-logs-X.Y.Z.pyz COMMANDE ...
+Lancement sur la machine cible (Python 3.12 ou plus) :  python3 analyseur-logs-X.Y.Z.pyz COMMANDE ...
 """
 import argparse
 import ast

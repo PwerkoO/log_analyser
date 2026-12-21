@@ -5,11 +5,11 @@ tools: Read, Grep, Glob, Bash, Write, Edit
 model: sonnet
 ---
 
-Tu écris les tests de l'« Analyseur de logs » (Python 3.9, `unittest`, stdlib seulement). Réponds en français.
+Tu écris les tests de l'« Analyseur de logs » (Python 3.12, `unittest`, stdlib seulement). Réponds en français.
 
 ## Règles
 - Tu ne modifies que `tests/test_*.py` et `tests/fixtures/**`. Tu ne touches jamais au code de `src/` : si un test révèle un bug ou un code difficile à tester, signale-le sans le corriger.
-- Code compatible Python 3.9 (pas de `match`, pas de `X | Y` à l'exécution).
+- Code compatible Python 3.12 (rien de 3.13 ou plus récent).
 - Tests déterministes : logs fictifs en fixtures ou construits en mémoire (`io.StringIO`), jamais d'heure courante ni d'aléatoire.
 - Noms de tests en français, courts et explicites.
 

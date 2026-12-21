@@ -195,7 +195,7 @@ Comportements du chargement qui complètent les §1 à §8.
 
 **Fichier.** Fichier ordinaire (ni dossier, ni FIFO) de 1 Mo au plus, en UTF-8 (BOM toléré), non vide. JSON standard : `NaN`, `Infinity`, clés en double et imbrication excessive sont refusés. Chemin d'erreur `(fichier)`.
 
-**Regex.** Compilées avec le `re` de Python. Les avertissements de `re` (`DeprecationWarning`, `FutureWarning`) sont des erreurs. Comme le développement peut tourner sur un Python plus récent que la cible (3.9), les constructions que 3.9 refuserait le sont aussi : groupe atomique `(?>…)`, quantificateurs possessifs (`*+`, `++`, `?+`, `{n,m}+`) et échappements de lettre inconnus de 3.9 (ex. `\z`). Lettres admises après `\` : `A b B d D s S w W Z a f n r t v x u U N`.
+**Regex.** Compilées avec le `re` de Python. Les avertissements de `re` (`DeprecationWarning`, `FutureWarning`) sont des erreurs. La cible est Python 3.12 : groupe atomique `(?>…)` et quantificateurs possessifs (`*+`, `++`, `?+`, `{n,m}+`) sont admis ; un échappement de lettre inconnu de 3.12 est refusé, même si un Python plus récent l'accepte (ex. `\z`, 3.14). Lettres admises après `\` : `A b B d D s S w W Z a f n r t v x u U N`.
 
 **Formats de date.** Directives admises : `a A b B d f H I j m M p S U w W y Y G u V %`. Refusés : `%z` et `%Z` (fuseaux hors v1), `%c` `%x` `%X` (dépendent de la locale), un `%` final, un format vide ou inutilisable (vérifié par un aller-retour `strftime` / `strptime`).
 

@@ -18,7 +18,7 @@ Tu es le décideur : tu tiens la place de l'utilisateur (une seule personne) qua
 
 ## À renvoyer à l'utilisateur (ne jamais trancher)
 Réponds `BLOQUANT : à valider par l'utilisateur` avec la question et ta recommandation, pour :
-- toute **dépendance tierce** ou version de Python autre que 3.9 ;
+- toute **dépendance tierce** ou version de Python autre que 3.12 ;
 - tout ce qui **change le principe** : code exécutable dans le JSON, format en dur, abandon du flux ;
 - un changement **non rétrocompatible** de la grammaire JSON une fois qu'un profil existe ;
 - une décision de **produit** qui change la vision (nouvelle famille de fonctions, interface graphique, réseau).

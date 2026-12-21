@@ -46,7 +46,7 @@ def lire_date(texte: str, option: str, source: str = SOURCE_RECHERCHE) -> int:
     """`AAAA-MM-JJ[ HH:MM[:SS]]` -> microsecondes depuis 1970 (même forme sur tous les Python 3.x)."""
     if _DATE.fullmatch(texte):
         entier, point, fraction = texte.partition(".")
-        try:   # Python 3.9 n'accepte que 3 ou 6 chiffres de fraction : on complète à 6
+        try:   # fraction complétée à 6 chiffres (même résultat quelle que soit la version)
             return microsecondes(datetime.datetime.fromisoformat(entier + point + fraction.ljust(6, "0") if point else texte))
         except ValueError:
             pass   # jour ou heure impossible : même message que pour une forme incorrecte

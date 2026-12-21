@@ -1,5 +1,11 @@
 """Analyseur de logs en ligne de commande (bibliothèque standard seulement)."""
 import logging
+import sys
+
+PYTHON_MINIMUM = (3, 12)   # cible : Python 3.12.7 (VM) ; vérifié ici, avant tout autre module du paquet
+if sys.version_info < PYTHON_MINIMUM:
+    sys.exit("analyseur-logs demande Python %d.%d ou plus récent (ici %s)."
+             % (PYTHON_MINIMUM + (".".join(str(n) for n in sys.version_info[:3]),)))
 
 __version__ = "0.10.0"   # majeur.mineur.correctif ; 1.0.0 à la livraison
 

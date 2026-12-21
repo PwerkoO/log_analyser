@@ -110,9 +110,7 @@ class TestModules(unittest.TestCase):
     def test_aucun_module_tiers(self) -> None:
         modules = construire_pyz.modules_stdlib()
         self.assertNotIn("analyseur_logs", modules)
-        if not hasattr(sys, "stdlib_module_names"):
-            self.skipTest("sys.stdlib_module_names absent avant Python 3.10")
-        self.assertEqual([m for m in modules if m not in sys.stdlib_module_names and m != "sre_parse"], [])
+        self.assertEqual([m for m in modules if m not in sys.stdlib_module_names], [])
 
     def test_modules_interdits_absents(self) -> None:
         modules = set(construire_pyz.modules_stdlib())

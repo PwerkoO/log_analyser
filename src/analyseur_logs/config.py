@@ -88,8 +88,7 @@ CLES_CHAMP_DEBUT = ("type", "format", "unit", "decimal", "exponent")
 CLES_CHAMP_EXTRAIT = CLES_CHAMP_DEBUT + ("source", "regex")
 
 _IDENTIFIANT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
-_QUANTIFICATEUR_ACCOLADES = re.compile(r"\{[0-9]*(?:,[0-9]*)?\}\+")
-_ECHAPPEMENTS_39 = "AbBdDsSwWZafnrtvxuUN"  # lettres valides après « \\ » dans une regex 3.9
+_ECHAPPEMENTS_312 = "AbBdDsSwWZafnrtvxuUN"  # lettres valides après « \\ » dans une regex 3.12
 _MANQUANT = object()
 
 
@@ -567,34 +566,15 @@ def _est_nombre(valeur: Any) -> bool:
 
 
 def _construction_posterieure(motif: str) -> Optional[str]:
-    """Repère les constructions de regex acceptées par Python 3.11+ mais pas par 3.9."""
-    i, n, dans_classe = 0, len(motif), False
+    """Repère un échappement inconnu de Python 3.12 (la cible) mais accepté par une version plus récente (`\\z` en 3.14)."""
+    i, n = 0, len(motif)
     while i < n:
-        c = motif[i]
-        if c == "\\":
+        if motif[i] == "\\":
             suivant = motif[i + 1:i + 2]
-            if suivant.isascii() and suivant.isalpha() and suivant not in _ECHAPPEMENTS_39:
-                return "échappement « \\%s » inconnu de Python 3.9 (accepté seulement par des versions plus récentes)" % suivant
+            if suivant.isascii() and suivant.isalpha() and suivant not in _ECHAPPEMENTS_312:
+                return "échappement « \\%s » inconnu de Python 3.12 (accepté seulement par des versions plus récentes)" % suivant
             i += 2
             continue
-        if dans_classe:
-            if c == "]":
-                dans_classe = False
-        elif c == "[":
-            dans_classe = True
-            j = i + 1
-            if j < n and motif[j] == "^":
-                j += 1
-            if j < n and motif[j] == "]":
-                j += 1
-            i = j
-            continue
-        elif motif.startswith("(?>", i):
-            return "groupe atomique « (?>…) » : Python 3.11 minimum, absent de la cible 3.9"
-        elif c in "*+?" and motif[i + 1:i + 2] == "+":
-            return "quantificateur possessif « %s+ » : Python 3.11 minimum, absent de la cible 3.9" % c
-        elif c == "{" and _QUANTIFICATEUR_ACCOLADES.match(motif, i):
-            return "quantificateur possessif « {…}+ » : Python 3.11 minimum, absent de la cible 3.9"
         i += 1
     return None
 

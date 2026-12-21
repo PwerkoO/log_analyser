@@ -5,11 +5,11 @@ paths:
   - "scripts/**/*.py"
 ---
 
-# Python 3.9, bibliothèque standard
+# Python 3.12, bibliothèque standard
 
-- Pas de syntaxe ni d'API postérieure à 3.9 : pas de `match`, pas de `int | None` évalué à l'exécution (utiliser `Optional[int]` ou `from __future__ import annotations`), pas de `zip(strict=)`, pas de `str.removeprefix` avant 3.9 (ok en 3.9), pas de `tomllib`. Parenthèses multi-`with` à éviter.
+- Cible Python 3.12.7, et le même interpréteur sur le poste (`python3` = `~/opt/cpython-3.12.7`) : pas d'API postérieure à 3.12 (ex. `\z` en regex, 3.14). La syntaxe de 3.12 est permise (`X | Y`, `match`, `zip(strict=)`).
 - Modules autorisés : uniquement la stdlib (`argparse`, `re`, `json`, `csv`, `gzip`, `bz2`, `collections`, `datetime`, `html`, `itertools`, `heapq`, `unittest`…).
-- Cible : réseau fermé, Python 3.9, contrôle strict des bibliothèques. Certains modules stdlib dépendent de bibliothèques système et peuvent manquer sur un Python minimal.
+- Cible : réseau fermé, Python 3.12.7, contrôle strict des bibliothèques. Certains modules stdlib dépendent de bibliothèques système et peuvent manquer sur un Python minimal.
   - Modules socle, toujours présents : `re`, `json`, `argparse`, `csv`, `html`, `collections`, `datetime`, `sys`, `itertools`, `heapq`, `unittest`, `logging`, `hashlib` (SHA-256 du profil ; repli interne sans OpenSSL), `shlex`, `platform`.
   - Interdits (inutiles ici et dépendants du système) : `curses`, `readline`, `sqlite3`, `ssl`, `tkinter`.
   - Réseau : aucune connexion sortante, jamais. Seule exception : le serveur local de l'interface (`serveur.py`, **seul** module autorisé à importer `http.server` et `socketserver`), qui écoute uniquement sur `127.0.0.1` (jamais `0.0.0.0` ni une autre adresse), protégé par une clé aléatoire (`secrets`) et par la vérification de `Host` et `Origin`. Interdits partout dans `src/` : `http.client`, `urllib.request`, `ssl`, `ftplib`, `smtplib`, `webbrowser`, et `socket` utilisé directement ; `urllib.parse` (sans réseau) est permis. Les tests peuvent utiliser `http.client`, vers `127.0.0.1` seulement. Un test vérifie ces imports.

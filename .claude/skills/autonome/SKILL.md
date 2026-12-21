@@ -8,7 +8,7 @@ Argument : l'idée de l'utilisateur, en une ou deux phrases (ou un ticket du `BA
 
 ## Garde-fous (non négociables)
 - Travail **uniquement sur une branche `auto/<nom-court>`** créée depuis `main`. Jamais de commit sur `main`, jamais de `git push`, `git merge`, `git reset --hard`, `git rebase`, `--no-verify`, ni de suppression de branche.
-- **Aucune dépendance tierce**, pas de version de Python autre que 3.9, pas de code exécutable dans le JSON, pas de format de log en dur : ce sont des points `BLOQUANT` du décideur. Un point bloquant central arrête le chantier ; un point annexe est laissé de côté et noté.
+- **Aucune dépendance tierce**, pas de version de Python autre que 3.12, pas de code exécutable dans le JSON, pas de format de log en dur : ce sont des points `BLOQUANT` du décideur. Un point bloquant central arrête le chantier ; un point annexe est laissé de côté et noté.
 - Rien n'est jamais demandé à l'utilisateur pendant le chantier : si une décision manque, le décideur tranche, ou le chantier s'arrête avec un rapport.
 
 ## Déroulé

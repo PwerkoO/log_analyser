@@ -430,15 +430,22 @@ class TestStartLine(unittest.TestCase):
         d["start_line"] = "a(?i)b(?P<x>.)"
         self.assertIn("start_line", chemins(refuse(d)))
 
-    def test_constructions_posterieures_refusees(self) -> None:
+    def test_constructions_de_python_3_11_acceptees(self) -> None:
         for motif in ["(?P<x>a++)", "(?P<x>(?>a))", "(?P<x>b{2}+)", "(?P<x>a*+)", "(?P<x>a?+)"]:
             with self.subTest(motif=motif):
                 d = base()
                 d["start_line"] = motif
                 d["fields"] = {}
-                e = refuse(d)
-                self.assertIn("start_line", chemins(e))
-                self.assertIn("3.11", e.erreurs[0].message)
+                del d["levels"]
+                valider_profil(d)
+
+    def test_echappement_de_python_3_14_refuse(self) -> None:
+        d = base()
+        d["start_line"] = r"(?P<x>a)\z"
+        d["fields"] = {}
+        e = refuse(d)
+        self.assertIn("start_line", chemins(e))
+        self.assertIn("inconnu de Python 3.12", e.erreurs[0].message)
 
     def test_constructions_voisines_acceptees(self) -> None:
         for motif in [r"(?P<x>a\++)", r"(?P<x>[+]+)", r"(?P<x>\w+?)", r"(?P<x>[]+]+)", r"(?P<x>a{2,}b)"]:
@@ -547,14 +554,13 @@ class TestRegexMatcher(unittest.TestCase):
         self.assertEqual(len(selection.avertissements), 1)
         self.assertEqual(valider_selection(profil, {"match": {"regex": "ERROR"}}).avertissements, ())
 
-    def test_possessifs_et_atomiques_refuses_partout(self) -> None:
+    def test_possessifs_et_atomiques_acceptes_partout(self) -> None:
+        # Cible Python 3.12 : ces constructions (3.11+) sont admises dans match et dans les champs extraits.
         for motif in ["a++", "(?>a)", "x{2}+", "x{2,}+", "a*+"]:
             with self.subTest(motif=motif):
-                e = refuse(self.match_regex(motif))
-                self.assertIn("rules[0].match.regex", chemins(e))
-                d = avec_regles({"name": "x", "action": "extract", "match": {"contains": "a"},
-                                 "fields": {"v": {"regex": "(?P<v>%s)" % motif, "type": "str"}}})
-                self.assertIn("rules[0].fields.v.regex", chemins(refuse(d)))
+                valider_profil(self.match_regex(motif))
+                valider_profil(avec_regles({"name": "x", "action": "extract", "match": {"contains": "a"},
+                                            "fields": {"v": {"regex": "(?P<v>%s)" % motif, "type": "str"}}}))
 
     def test_constructions_voisines_acceptees(self) -> None:
         for motif in [r"a\++", "[+]+", r"\w+?", "a+b+"]:
@@ -572,8 +578,8 @@ class TestRegexMatcher(unittest.TestCase):
 
     def test_start_line_possessive(self) -> None:
         d = base()
-        d["start_line"] = r"^(?P<date>\d++) (?P<level>\w+)"
-        self.assertIn("start_line", chemins(refuse(d)))
+        d["start_line"] = r"^(?P<date>\S++ \S++) (?P<level>\w+) (?P<message>.*)$"
+        valider_profil(d)
 
 
 class TestMatchers(unittest.TestCase):
@@ -1046,7 +1052,7 @@ class TestEchappementsRegex(unittest.TestCase):
                 with self.subTest(motif=motif, chemin=chemin):
                     e = refuse(d)
                     self.assertEqual(chemins(e), [chemin])
-                    self.assertIn("3.9", e.erreurs[0].message)
+                    self.assertIn("3.12", e.erreurs[0].message)
 
     def test_echappements_valides_acceptes(self) -> None:
         for motif in ["\\d\\w\\s\\b\\B\\A\\Z\\n\\t\\x41\\u00e9\\.", "\\\\z"]:
@@ -1056,19 +1062,18 @@ class TestEchappementsRegex(unittest.TestCase):
 
     def test_echappement_inconnu_dans_une_classe(self) -> None:
         # Comportement constaté : « [\\z] » est refusé (l'analyse des échappements précède celle des
-        # classes). C'est cohérent avec Python 3.9 (« bad escape \\z »), donc non imposé ici.
+        # classes). C'est cohérent avec Python 3.12 (« bad escape \\z »), donc non imposé ici.
         d = avec_regles(regle_match({"field": "message", "regex": "[\\z]"}))
         try:
             valider_profil(d)
         except ErreurConfig as e:
             self.assertEqual(chemins(e), ["rules[0].match.regex"])
 
-    def test_messages_de_version(self) -> None:
-        for motif in ["a++", "(?>a)", "x{2}+"]:
+    def test_constructions_de_python_3_11_acceptees(self) -> None:
+        # Cible Python 3.12 : groupes atomiques et quantificateurs possessifs (3.11+) sont admis.
+        for motif in ["a++", "(?>a)", "x{2}+", "\\d*+", "[a+]+"]:
             with self.subTest(motif=motif):
-                e = refuse(avec_regles(regle_match({"field": "message", "regex": motif})))
-                self.assertIn("3.11", e.erreurs[0].message)
-                self.assertNotIn("3.9 (", e.erreurs[0].message)
+                valider_profil(avec_regles(regle_match({"field": "message", "regex": motif})))
 
 
 class TestPrePasse(unittest.TestCase):
@@ -1262,10 +1267,11 @@ class TestValiderSelection(unittest.TestCase):
         self.assertEqual(chemins(e), ["match.regex"])
         self.assertIn("regex invalide", e.erreurs[0].message)
 
-    def test_regex_posterieure_a_python_39(self) -> None:
-        for motif in ("(?>a)", "a++", r"a\z"):
-            e = refuse_selection({"match": {"regex": motif}})
-            self.assertEqual(chemins(e), ["match.regex"], motif)
+    def test_regex_selon_la_cible_python_3_12(self) -> None:
+        e = refuse_selection({"match": {"regex": r"a\z"}})   # \z : Python 3.14 seulement
+        self.assertEqual(chemins(e), ["match.regex"])
+        for motif in ("(?>a)", "a++"):   # Python 3.11+ : admis
+            valider_selection(profil_recherche(), {"match": {"regex": motif}}, "recherche")
 
     def test_match_imbrique_avec_chemin(self) -> None:
         e = refuse_selection({"match": {"all": [{"contains": "x"}, {"field": "duree", "gte": "abc"}]}})

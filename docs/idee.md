@@ -4,13 +4,13 @@
 **Date :** 2026-10-28
 
 ## L'idée
-Un logiciel en ligne de commande, en Python 3.9 pur (bibliothèque standard uniquement, aucune dépendance), qui analyse des fichiers `.log` d'un logiciel dont chaque entrée commence par un format précis. Il filtre, calcule des statistiques, repère des anomalies et produit un rapport.
+Un logiciel en ligne de commande, en Python 3.12 pur (bibliothèque standard uniquement, aucune dépendance), qui analyse des fichiers `.log` d'un logiciel dont chaque entrée commence par un format précis. Il filtre, calcule des statistiques, repère des anomalies et produit un rapport.
 
 ## Pourquoi
-Lire à la main des logs de plusieurs Go est impossible. Un outil sans installation, utilisable sur n'importe quelle machine avec Python 3.9.
+Lire à la main des logs de plusieurs Go est impossible. Un outil sans installation, utilisable sur n'importe quelle machine avec Python 3.12.
 
 ## Décisions prises
-- **Langage** : Python 3.9, stdlib seulement (`argparse`, `re`, `json`, `csv`, `gzip`/`bz2` si utile, `collections`, `html`).
+- **Langage** : Python 3.12 (3.12.7 sur la VM ; 3.9 visé jusqu'au 2026-12-22), stdlib seulement (`argparse`, `re`, `json`, `csv`, `gzip`/`bz2` si utile, `collections`, `html`).
 - **Interface** : ligne de commande, avec sous-commandes.
 - **Principe** : tout est configurable depuis le JSON, mais le logiciel n'exécute que des comportements prédéfinis. Le JSON décrit des **règles** (matchers dynamiques) ; le code fournit un jeu fixe d'**actions**. Pas de code dans le JSON.
 - **Format** : entièrement configurable depuis un **fichier de profil JSON** (un profil par logiciel, réutilisable), sans rien coder en dur. Clé principale : `start_line`, une expression régulière avec groupes nommés qui marque le début d'une entrée. Exemple :
@@ -39,7 +39,7 @@ Lire à la main des logs de plusieurs Go est impossible. Un outil sans installat
 - **Entrée non reconnue** : réglage dans le JSON (`strict`, `liste` ou `ignore`).
 - **Rapports** : texte dans le terminal, CSV, HTML (page autonome).
 
-- **Déploiement** : réseau fermé, Python 3.9 sur la cible, contrôle strict des bibliothèques. Stdlib seule, modules système-dépendants (`gzip`, `bz2`, `lzma`) en import différé, aucune connexion sortante (seule exception : le serveur local de l'interface, `127.0.0.1` uniquement), HTML autonome sans ressource externe. Livraison envisagée en `.pyz` (voir BACKLOG).
+- **Déploiement** : réseau fermé, Python 3.12.7 sur la cible, contrôle strict des bibliothèques. Stdlib seule, modules système-dépendants (`gzip`, `bz2`, `lzma`) en import différé, aucune connexion sortante (seule exception : le serveur local de l'interface, `127.0.0.1` uniquement), HTML autonome sans ressource externe. Livraison envisagée en `.pyz` (voir BACKLOG).
 - **Rendu terminal** : couleurs ANSI sans bibliothèque, désactivées hors terminal ou avec `NO_COLOR` ; la couleur n'est jamais la seule information. Détails du rendu (HTML interactif ou non, plafond d'entrées) encore à trancher.
 
 ## Premières pistes

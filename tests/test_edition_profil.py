@@ -121,8 +121,7 @@ class TestSaisies(unittest.TestCase):
         self.assertEqual(scalaire("1e999", None), "1e999")
         self.assertEqual(scalaire("nan", "float"), "nan")
         geant = "9" * 5000
-        resultat = scalaire(geant, "int")   # entier en 3.9, texte en 3.11+ (limite de conversion)
-        self.assertTrue(resultat == geant or isinstance(resultat, int))
+        self.assertEqual(scalaire(geant, "int"), geant)   # texte : limite de conversion des grands entiers (3.11+)
 
     def test_conditions_converties(self) -> None:
         regles = [{"name": "x", "match": {"all": [

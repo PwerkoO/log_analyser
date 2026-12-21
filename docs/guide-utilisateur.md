@@ -525,7 +525,7 @@ quand même la date telle qu'elle apparaît dans le fichier.
   laisser un dossier `analyseur-logs-*` : il est supprimé automatiquement au lancement suivant.
 - **Arrêter proprement** : `Ctrl+C` annule l'analyse et nettoie les fichiers temporaires. Fermer le terminal ou
   un `kill` normal font de même.
-- Ordre de grandeur mesuré (logs fictifs, Python 3.9) : environ 10 Mo/s pour un fichier, jusqu'à 32 Mo/s avec
+- Ordre de grandeur mesuré (logs fictifs, mesuré sous Python 3.9 ; à refaire sous 3.12) : environ 10 Mo/s pour un fichier, jusqu'à 32 Mo/s avec
   4 fichiers lus en parallèle. Les règles qui lisent tout le texte d'une entrée (`_raw`) coûtent davantage.
 - **Suivre l'avancement** : dans un terminal, la ligne de progression affiche le volume lu sur le total, le
   pourcentage, le débit moyen et, après quelques secondes, le temps restant estimé, par exemple
@@ -585,7 +585,7 @@ laissé à moitié écrit, et un log d'entrée n'est jamais écrasé.
 | Symptôme | Cause probable et remède |
 |---|---|
 | `check` refuse le profil | lisez le **chemin** du message : `rules[2].match.all[0].regex : regex invalide...`. Pour un nom mal écrit, suivez la suggestion |
-| `échappement « \x » inconnu de Python 3.9`, ou une regex refusée alors qu'elle marche ailleurs | la cible est Python 3.9 : évitez `(?>...)`, les quantificateurs possessifs et `\z` |
+| `échappement « \x » inconnu de Python 3.12`, ou une regex refusée alors qu'elle marche ailleurs | la cible est Python 3.12 : évitez `\z` (utilisez `\Z`) |
 | Aucun résultat alors qu'il devrait y en avoir | vérifiez `start_line` avec `--count` sans critère : si le nombre d'entrées lues est très inférieur au nombre de lignes, le début d'entrée ne correspond pas |
 | Beaucoup d'« éléments non reconnus » dans le bilan | des lignes ne correspondent à aucune entrée avant la première (`unmatched`) ou une date est illisible : comparez `date_format` à une vraie ligne |
 | Une entrée n'est pas affichée par `search` | sa date est illisible : le bilan en donne le nombre |

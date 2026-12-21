@@ -1,6 +1,6 @@
 # Analyseur de logs
 
-Outil en ligne de commande, Python 3.9 sans aucune dépendance (bibliothèque standard seulement), qui analyse de
+Outil en ligne de commande, Python 3.12 sans aucune dépendance (bibliothèque standard seulement), qui analyse de
 gros fichiers `.log` (plusieurs Go, plusieurs fichiers à la fois) à partir d'un **profil JSON** : le profil décrit
 le format des logs, l'outil n'en connaît aucun en dur. Lecture en flux, mémoire bornée.
 
@@ -15,7 +15,7 @@ Pour les développeurs : `CLAUDE.md` (conventions), `BACKLOG.md` (priorités), `
 Rien à installer. Deux façons de l'utiliser :
 
 - **Livraison** (réseau fermé) : copier `analyseur-logs-X.Y.Z.pyz` sur la machine, puis
-  `python3 analyseur-logs-X.Y.Z.pyz COMMANDE ...` (Python 3.9 ou plus). Les fichiers `SHA256SUMS` et
+  `python3 analyseur-logs-X.Y.Z.pyz COMMANDE ...` (Python 3.12 ou plus). Les fichiers `SHA256SUMS` et
   `MODULES-STDLIB.txt` l'accompagnent : voir « Contrôler la livraison ».
 - **Dépôt** : `./analyseur-logs COMMANDE ...` depuis le dossier du projet (ou
   `PYTHONPATH=src python3 -m analyseur_logs ...`).
@@ -111,6 +111,6 @@ modules de la bibliothèque standard utilisés, pour l'audit ; l'outil n'ouvre j
 
 ## Développement
 
-`python3 scripts/check.py` (compatibilité 3.9, compilation, tests `unittest`). `PYTHON39=<chemin>/python3.9` lance
-aussi la suite sous Python 3.9 (voir `CLAUDE.md` pour le build autonome). Les logs d'exemple sont fictifs
+`python3 scripts/check.py` (syntaxe 3.12, compilation, tests `unittest`), sous Python 3.12 (voir `CLAUDE.md` pour le
+build autonome 3.12.7). Les logs d'exemple sont fictifs
 (`tests/fixtures/`, générés par `scripts/generer_fixtures.py`).

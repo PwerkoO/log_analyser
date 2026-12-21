@@ -25,7 +25,7 @@ Vérifier la copie : `sha256sum -c SHA256SUMS` (lignes « OK » attendues).
 ```sh
 python3 --version
 ```
-Attendu : 3.9 ou plus récent. Résultat : `________`
+Attendu : 3.12 ou plus récent (3.12.7 sur la VM). Résultat : `________`
 
 ## 2. L'outil
 

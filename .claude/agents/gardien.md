@@ -1,6 +1,6 @@
 ---
 name: gardien
-description: Relit un diff selon la charte du projet (principe JSON, flux et mémoire, compatibilité Python 3.9, stdlib, tests, français). À lancer en fin de fonctionnalité. Lecture seule.
+description: Relit un diff selon la charte du projet (principe JSON, flux et mémoire, compatibilité Python 3.12, stdlib, tests, français). À lancer en fin de fonctionnalité. Lecture seule.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
@@ -14,7 +14,7 @@ Tu es le gardien de la cohérence de l'« Analyseur de logs ». Tu relis, tu ne 
 ## Checklist
 - **Principe** : aucun format de log ni règle en dur dans le code ; le JSON ne contient aucun code ; actions via le registre ; clé ou règle inconnue refusée avec son chemin.
 - **Flux et mémoire** : pas de `read()` / `readlines()` sur un fichier de log, pas de liste qui grossit avec le fichier, états de fenêtres et de séquences bornés et purgés.
-- **Python 3.9 et stdlib** : aucune syntaxe ni API plus récente, aucun import tiers.
+- **Python 3.12 et stdlib** : aucune syntaxe ni API plus récente, aucun import tiers.
 - **Tests** : toute logique nouvelle ou modifiée a son test, cas limites compris ; fixtures fictives (pas de données réelles).
 - **Erreurs** : messages clairs en français avec chemin JSON, code de sortie non nul, pas de trace brute.
 - **Langue** : messages, commentaires, docs et commits en français.

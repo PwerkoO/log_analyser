@@ -56,7 +56,7 @@ class ServeurLocal(socketserver.ThreadingMixIn, http.server.HTTPServer):
     # SO_REUSEADDR : relancer aussitôt sur le même port après un arrêt (TIME_WAIT) ; sous Linux, il n'autorise
     # pas deux serveurs à écouter ensemble. SO_REUSEPORT (qui le permettrait) reste désactivé.
     allow_reuse_address = True
-    allow_reuse_port = False   # lu à partir de Python 3.11 seulement ; en 3.9, seul SO_REUSEADDR est posé
+    allow_reuse_port = False   # jamais SO_REUSEPORT : un autre processus ne doit pas écouter le même port
 
     def __init__(self, port: int = 0, gardien: Optional[Gardien] = None, api: Optional[Api] = None) -> None:
         self.api = api if api is not None else Api(os.environ)
