@@ -18,6 +18,7 @@ codes de sortie en un coup d'œil, voir le [`README.md`](../README.md).
 7. [Automatiser et garder une trace](#7-automatiser-et-garder-une-trace)
 8. [En cas de problème](#8-en-cas-de-problème)
 9. [Aide-mémoire](#9-aide-mémoire)
+10. [L'interface (Chrome)](#10-linterface-chrome)
 
 ---
 
@@ -461,6 +462,28 @@ en `texte`, `csv` ou `html`. Il porte lui aussi sa provenance. Les options de st
 > Un rapport ou un export contient donc les **chemins** et les **arguments** de la commande, y compris une
 > regex saisie : relisez-les avant de le partager.
 
+### 4.8 `trajectoires` : positions et cônes
+
+```
+./analyseur-logs trajectoires profil.json radar-*.log
+./analyseur-logs trajectoires profil.json radar-*.log --format json -o scene.json
+```
+
+Lit les **positions** d'entités (x, y, z) et les **cônes** joués depuis l'origine du repère, décrits par la
+section `trajectories` du profil (grammaire : `docs/grammaire.md` §13), sur tous les fichiers triés par date.
+Le résumé donne, par entité, la période, le nombre de positions, les points gardés pour l'affichage (au plus
+`max_points` points réels : premier, dernier et extrêmes de chaque tranche de temps), les morceaux de
+trajectoire (coupés par un silence plus long que `break_after`) et la portée ; puis les cônes par type.
+`--format csv` donne une ligne par entité, `--format json` la scène complète (celle de la vue 3D).
+
+La section ne contient aucun format de ligne : elle nomme une règle d'entrée pour les positions et une pour les
+cônes, et les champs qu'elles extraient (identifiant, x, y, z ; type, azimut et élévation de début et de fin).
+Repère : X vers l'est, Y vers le nord, Z vers le haut ; azimut en degrés depuis le nord, dans le sens horaire ;
+élévation depuis l'horizontale. Exemple complet, au format de ligne inventé : `profiles/trajectoires-exemple.json`.
+
+Pour essayer sans vrais logs : `python3 scripts/generer_scenario.py` écrit un scénario fictif de 10 minutes dans
+`out/scenario/` (6 entités, une centaine de cônes de trois types) ; `--duree 8h --entites 10` donne un vrai volume.
+
 ---
 
 ## 5. Choisir fichiers et période
@@ -580,8 +603,8 @@ laissé à moitié écrit, et un log d'entrée n'est jamais écrasé.
 - Les fichiers compressés (`.gz`, `.bz2`) et le suivi en direct (`tail -f`) ne sont pas encore pris en charge.
 - Un seul très gros fichier est lu par un seul processus.
 - Il n'y a pas encore de contrôle « au plus N par heure » dans la pré-analyse.
-- L'interface graphique (application web locale, ouverte dans Chrome sur la VM) est en préparation ; la ligne de
-  commande est complète.
+- L'interface (section 10) propose la recherche et les trajectoires ; les autres commandes (`run`, `stats`,
+  `anomalies`, `pre-analyse`, `report`) ne sont encore qu'en ligne de commande.
 
 ---
 
@@ -595,9 +618,60 @@ analyseur-logs stats       PROFIL FICHIERS [--count-by A,B] [--summary A,B] [--b
 analyseur-logs anomalies   PROFIL FICHIERS [--rule N] [--details] [--count] [--fail-on-detection]
 analyseur-logs pre-analyse PROFIL FICHIERS [--only N] [--details N] [--fail-on-ko] [--format csv|html] [-o F]
 analyseur-logs report      PROFIL FICHIERS [--format texte|csv|html] [-o F]
+analyseur-logs trajectoires PROFIL FICHIERS [--format texte|csv|json] [-o F]
+analyseur-logs interface   [--port N] [--no-browser] [--browser CHROME]
 
 Communes : --from D --to D · --include M --recursive · --processes N --memory 1G --tmp-dir D
            --quiet · --color / --no-color · --log F · --debug · -h
 Dates    : AAAA-MM-JJ  ou  "AAAA-MM-JJ HH:MM[:SS]"   (début inclus, fin exclue, heure du log)
 Durées   : 500ms  30s  10min  2h  1d
 ```
+
+---
+
+## 10. L'interface (Chrome)
+
+```
+./analyseur-logs interface
+```
+
+Démarre un petit serveur qui n'écoute **que sur cette machine** (127.0.0.1) et ouvre Chrome dans sa propre
+fenêtre. Le terminal reste occupé tant que l'interface tourne ; on l'arrête par le bouton **Quitter** de la page
+ou par Ctrl+C. Sans affichage (X11 de MobaXterm désactivé) ou sans Chrome, l'adresse à ouvrir est affichée
+(`--no-browser` pour la demander ; `--browser /chemin/de/chrome` si Chrome n'est pas trouvé). Cette adresse
+contient une clé à usage unique : elle n'ouvre l'interface qu'une fois. Aucune connexion sortante.
+
+**Le haut de la page** porte les onglets (**Recherche**, **Trajectoires**) et le formulaire commun :
+- **Profil** : un nom (profils de `ANALYSEUR_LOGS_PROFILS`, proposés à la saisie) ou un chemin ; **Vérifier**
+  le valide et liste ses champs.
+- **Fichiers** : un chemin, un dossier ou un motif par ligne (`/partage/logs/app-*.log`) ; **Parcourir…**
+  ouvre un explorateur des dossiers de la machine, où l'on coche des fichiers ou ajoute un dossier entier.
+- **Du / au** : la période, dans l'heure du log (vide = tout).
+
+Dès qu'une lecture est lancée, ce formulaire se replie en une ligne (profil · fichiers · période) : **Modifier**
+le rouvre, **Lire** relance la lecture de l'onglet affiché. Une erreur s'affiche sous le champ concerné et
+disparaît dès qu'on le modifie.
+
+**Onglet Recherche** : les critères de `search` (expression régulière, champ, règles, condition JSON,
+colonnes, limite). **Rechercher** liste les résultats triés par date, 200 par page, avec saut à une date ;
+un clic sur une ligne relit l'entrée complète dans le log ; **Exporter en CSV** télécharge tous les résultats.
+**Compter** donne seulement le nombre. **Annuler** arrête l'analyse en cours (une seule à la fois).
+
+**Onglet Trajectoires** : **Lire les trajectoires** (profil avec une section `trajectories`), puis la vue 3D
+occupe toute la fenêtre :
+- **Lecture** fait défiler le temps du log (vitesse ×1 à ×3600) ; le curseur choisit un instant ; la
+  **traînée** montre les dernières minutes de chaque entité.
+- Souris, comme une carte : glisser déplace, clic droit (ou Maj + glisser) tourne, molette zoome vers le point
+  visé, double-clic recadre. **2D (dessus)** donne la vue de dessus. Un clic sur un point donne sa date, ses
+  coordonnées et son `fichier:ligne`.
+- **Cônes joués** : les cônes actifs à l'instant, des onglets par type de cône (tous affichés au départ ; un clic
+  masque ou réaffiche un type), la liste des cônes joués (un clic y amène la lecture) et **Précédent** /
+  **Suivant**.
+- **Plein écran** (en bas à droite de la vue) : la vue sur tout l'écran ; Échap pour revenir. Le panneau de
+  gauche se redimensionne par sa poignée et se replie par `‹‹`.
+- En haut à droite, **images/s** et le rendu utilisé (WebGL, ou Canvas 2D quand la carte graphique n'est pas
+  disponible, plus lent sur de gros volumes).
+
+Pour essayer : `python3 scripts/generer_scenario.py`, puis dans la page **Profil**
+`profiles/trajectoires-exemple.json`, **Fichiers** `out/scenario/*.log`, onglet **Trajectoires**,
+**Lire les trajectoires**, **Lecture**.

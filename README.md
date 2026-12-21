@@ -36,6 +36,8 @@ Toutes s'écrivent `COMMANDE PROFIL FICHIER [FICHIER ...] [options]` ; un dossie
 | `anomalies` | rafales d'erreurs et requêtes sans réponse (règles du profil) ; `--fail-on-detection` pour un script |
 | `pre-analyse` | applique les contrôles « interdit » / « attendu » du profil (clé `preanalyse`) et donne un verdict OK / KO par contrôle ; `--fail-on-ko` pour un script, `--format csv` ou `html` et `-o` pour un export |
 | `report` | bilan + statistiques + anomalies en texte, CSV ou page HTML autonome (`-o rapport.html`) |
+| `trajectoires` | positions d'entités (x, y, z) et cônes depuis l'origine (section `trajectories` du profil, `docs/grammaire.md` §13) : résumé par entité, `--format csv` ou `json` |
+| `interface` | ouvre l'interface dans Chrome (serveur sur 127.0.0.1 seulement) : onglets Recherche et Trajectoires (vue 3D) ; voir `docs/guide-utilisateur.md` §10 |
 
 Exemples :
 
@@ -44,7 +46,12 @@ analyseur-logs check profiles/exemple.json
 analyseur-logs search profiles/exemple.json app-*.log --regex ERROR --limit 20
 analyseur-logs pre-analyse profiles/java-logback.json app-*.log --fail-on-ko
 analyseur-logs report profiles/exemple.json /mnt/partage/logs --format html -o rapport.html --log run.log
+analyseur-logs trajectoires profiles/trajectoires-exemple.json out/scenario/*.log
+analyseur-logs interface
 ```
+
+Pour essayer les trajectoires sans vrais logs : `python3 scripts/generer_scenario.py` (scénario fictif dans
+`out/scenario/`, au format de `profiles/trajectoires-exemple.json`).
 
 `COMMANDE --help` donne toutes les options, avec des exemples. Les résultats vont sur la sortie standard ; le
 bilan et la progression vont sur la sortie d'erreur (`--quiet` pour les masquer ; la progression n'apparaît que dans un terminal).
