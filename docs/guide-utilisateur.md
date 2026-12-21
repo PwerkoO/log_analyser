@@ -603,8 +603,8 @@ laissé à moitié écrit, et un log d'entrée n'est jamais écrasé.
 - Les fichiers compressés (`.gz`, `.bz2`) et le suivi en direct (`tail -f`) ne sont pas encore pris en charge.
 - Un seul très gros fichier est lu par un seul processus.
 - Il n'y a pas encore de contrôle « au plus N par heure » dans la pré-analyse.
-- L'interface (section 10) propose la recherche, les anomalies, les trajectoires et l'édition des règles ; les
-  autres commandes (`run`, `stats`, `pre-analyse`, `report`) ne sont encore qu'en ligne de commande.
+- L'interface (section 10) propose la recherche, les anomalies, la pré-analyse, les trajectoires et l'édition des
+  règles ; les autres commandes (`run`, `stats`, `report`) ne sont encore qu'en ligne de commande.
 
 ---
 
@@ -643,8 +643,8 @@ contient une clé à usage unique : elle n'ouvre l'interface qu'une fois. Aucune
 même port (47615, `--port N` pour un autre) : Chrome y retrouve les champs remplis la dernière fois, l'onglet
 choisi et la largeur du panneau ; si ce port est pris, un port libre est choisi et ces réglages repartent de zéro.
 
-**Le haut de la page** porte les onglets (**Recherche**, **Anomalies**, **Trajectoires**, **Règles**) et le formulaire
-commun :
+**Le haut de la page** porte les onglets (**Recherche**, **Anomalies**, **Pré-analyse**, **Trajectoires**, **Règles**)
+et le formulaire commun :
 - **Profil** : un nom (profils de `ANALYSEUR_LOGS_PROFILS`, proposés à la saisie) ou un chemin ; **Vérifier**
   le valide et liste ses champs.
 - **Fichiers** : un chemin, un dossier ou un motif par ligne (`/partage/logs/app-*.log`) ; **Parcourir…**
@@ -687,6 +687,15 @@ commande ; les boutons par règle filtrent la liste (avec les incomplets, et « 
 abandonner des groupes faute de place). Les détections sont rangées par date de fin, 200 par page ; **Fin à partir
 de** saute à une date ; un clic sur une ligne montre ses entrées, un clic sur une entrée la relit en entier dans le
 log. **Exporter en CSV** donne les mêmes colonnes que `anomalies --format csv` (pour la règle affichée, ou toutes).
+
+**Onglet Pré-analyse** : les contrôles « interdit » et « attendu » du profil (section `preanalyse`), comme
+`pre-analyse`. Seuls les contrôles cochés sont vérifiés (le choix est gardé par profil) ; **Cas listés** remplace
+`max_details` du profil. **Vérifier les fichiers** donne la ligne « Verdict : … » de la ligne de commande, puis un
+verdict par contrôle (**OK**, **KO** ou **INCERTAIN**, écrit en toutes lettres) avec son résultat. Le détail du
+premier contrôle en défaut s'ouvre d'office (mêmes lignes que le terminal) ; un clic sur une ligne ouvre celui d'un
+autre contrôle, un clic sur une entrée citée la relit dans le log. **Rapport HTML** et **Exporter en CSV** donnent les
+fichiers de `pre-analyse --format html` et `--format csv`. Une lecture annulée ne donne aucun verdict. Profil
+d'exemple : `profiles/controle-exemple.json`, sur `tests/fixtures/sequence.log` et `rafale.log`.
 
 **Onglet Règles** : voir et modifier les règles du profil du formulaire commun. Chaque règle est racontée en
 français ; un clic sur la règle l'ouvre dans l'éditeur ; **Règle d'entrée**, **Fenêtre (rafale)** et
