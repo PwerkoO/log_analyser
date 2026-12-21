@@ -187,6 +187,9 @@ tr.choisi { background: var(--choisi) !important; }
 .v3-evenements button:hover { background: #18212d; }
 .v3-evenements button.courant { background: #1d2633; box-shadow: inset 3px 0 0 var(--teinte, var(--v3-cone)); }
 .v3-evenements .v3-tete { display: flex; align-items: center; gap: 8px; }
+/* Hauteur de ligne fixe (liste virtuelle) : un texte trop long est coupé par « … », jamais renvoyé à la ligne. */
+.v3-evenements button { overflow: hidden; }
+.v3-evenements .v3-tete, .v3-evenements .v3-angles { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .v3-evenements .v3-angles { color: var(--v3-doux); }
 .v3-evenements .v3-vide { padding: 10px 8px; color: var(--v3-doux); font-family: var(--sans, system-ui); }
 .v3-badge {
