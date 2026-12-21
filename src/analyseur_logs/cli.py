@@ -412,7 +412,10 @@ def commande_interface(args: argparse.Namespace) -> int:
                           else "Chrome introuvable (google-chrome, chromium) : précisez --browser")
             if raison is None and chrome is not None:
                 try:
-                    session = tempfile.mkdtemp(prefix="analyseur-logs-interface-")
+                    snap = navigateur.dossier_snap(chrome, os.environ)   # Chromium en snap : pas de /tmp
+                    if snap is not None:
+                        navigateur.preparer_profil(snap)
+                    session = tempfile.mkdtemp(prefix="analyseur-logs-interface-", dir=snap)
                     page = navigateur.ecrire_page_ouverture(session, url_ouverture)
                     chrome_lance = navigateur.lancer_chrome(chrome, page, os.environ)
                     journal.info("interface : Chrome lancé (%s)", chrome)

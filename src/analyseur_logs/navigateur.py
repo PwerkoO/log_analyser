@@ -7,6 +7,9 @@ fenêtre d'application (`--app`, sans barre d'adresse). Sans Chrome ou sans `DIS
 Le jeton d'ouverture ne passe **jamais** dans les arguments de Chrome : ils sont lisibles par tous les
 utilisateurs de la VM (`ps`, `/proc/<pid>/cmdline`). Chrome reçoit le chemin d'une page locale (droits 0600,
 dans un dossier 0700 propre à la session) qui le redirige vers l'adresse à jeton.
+
+Chromium installé en **snap** (Ubuntu) ne lit ni `/tmp` ni les dossiers cachés du dossier personnel : son
+profil et la page d'ouverture vont alors dans `~/snap/<nom>/common/analyseur-logs`, qu'il a le droit de lire.
 """
 import html
 import os
@@ -41,8 +44,43 @@ def trouver_chrome(explicite: Optional[str] = None, chemin_recherche: Optional[s
     return None
 
 
-def dossier_profil(env: Mapping[str, str]) -> str:
-    """Dossier de profil Chrome propre à l'outil : `$XDG_CACHE_HOME/analyseur-logs/chrome` (défaut `~/.cache`)."""
+def nom_snap(chrome: str) -> Optional[str]:
+    """Nom du snap qui fournit `chrome` (`chromium`), ou None si ce n'est pas un snap : chemin sous `/snap/`,
+    lien vers `/usr/bin/snap`, ou petit script qui lance `/snap/bin/<nom>` (`chromium-browser` d'Ubuntu)."""
+    if chrome.startswith("/snap/bin/"):
+        return os.path.basename(chrome)
+    reel = os.path.realpath(chrome)
+    if reel.startswith("/snap/"):
+        morceaux = reel.split("/")
+        return morceaux[2] if len(morceaux) > 2 and morceaux[2] != "bin" else os.path.basename(chrome)
+    if os.path.basename(reel) == "snap":
+        return os.path.basename(chrome)
+    try:
+        with open(reel, "rb") as f:
+            debut = f.read(4096)
+    except OSError:
+        return None
+    if debut.startswith(b"#!"):
+        for mot in debut.split():
+            if mot.startswith(b"/snap/bin/"):
+                return os.path.basename(mot.decode("utf-8", "replace"))
+    return None
+
+
+def dossier_snap(chrome: Optional[str], env: Mapping[str, str]) -> Optional[str]:
+    """Dossier lisible par un Chrome en snap (`~/snap/<nom>/common/analyseur-logs`), None sinon."""
+    nom = nom_snap(chrome) if chrome else None
+    if nom is None:
+        return None
+    return os.path.join(env.get("HOME") or os.path.expanduser("~"), "snap", nom, "common", "analyseur-logs")
+
+
+def dossier_profil(env: Mapping[str, str], chrome: Optional[str] = None) -> str:
+    """Dossier de profil Chrome propre à l'outil : `$XDG_CACHE_HOME/analyseur-logs/chrome` (défaut `~/.cache`),
+    ou dans le dossier du snap si Chrome en est un."""
+    snap = dossier_snap(chrome, env)
+    if snap is not None:
+        return os.path.join(snap, "chrome")
     cache = env.get("XDG_CACHE_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".cache")
     return os.path.join(cache, "analyseur-logs", "chrome")
 
@@ -87,7 +125,7 @@ def raison_sans_affichage(env: Mapping[str, str]) -> Optional[str]:
 def lancer_chrome(chrome: str, page: str, env: Mapping[str, str]) -> "subprocess.Popen[bytes]":
     """Lance Chrome sur la page locale `page` (jamais une URL à jeton), détaché du terminal (Ctrl+C ne lui
     parvient pas) ; OSError si impossible."""
-    profil = dossier_profil(env)
+    profil = dossier_profil(env, chrome)
     preparer_profil(profil)
     return subprocess.Popen(commande_chrome(chrome, url_fichier(page), profil), stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,

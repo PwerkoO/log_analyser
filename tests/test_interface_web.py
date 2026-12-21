@@ -418,6 +418,24 @@ class TestNavigateur(unittest.TestCase):
             self.assertIsNone(navigateur.trouver_chrome("google-chrome", chemin_recherche=dossier))
             self.assertEqual(navigateur.trouver_chrome(chrome, chemin_recherche=dossier), chrome)
 
+    def test_chromium_en_snap(self) -> None:
+        with tempfile.TemporaryDirectory() as dossier:
+            script = os.path.join(dossier, "chromium-browser")
+            with open(script, "w") as f:
+                f.write("#!/bin/sh\n# wrapper Ubuntu\nexec /snap/bin/chromium \"$@\"\n")
+            normal = os.path.join(dossier, "google-chrome")
+            with open(normal, "wb") as f:
+                f.write(b"\x7fELF binaire")
+            self.assertEqual(navigateur.nom_snap(script), "chromium")
+            self.assertEqual(navigateur.nom_snap("/snap/bin/chromium"), "chromium")
+            self.assertIsNone(navigateur.nom_snap(normal))
+            self.assertIsNone(navigateur.nom_snap(os.path.join(dossier, "absent")))
+            self.assertEqual(navigateur.dossier_snap(script, {"HOME": "/h"}), "/h/snap/chromium/common/analyseur-logs")
+            self.assertEqual(navigateur.dossier_profil({"HOME": "/h"}, script),
+                             "/h/snap/chromium/common/analyseur-logs/chrome")
+            self.assertEqual(navigateur.dossier_profil({"HOME": "/h"}, normal), "/h/.cache/analyseur-logs/chrome")
+            self.assertIsNone(navigateur.dossier_snap(None, {"HOME": "/h"}))
+
     def test_dossier_profil(self) -> None:
         self.assertEqual(navigateur.dossier_profil({"XDG_CACHE_HOME": "/c", "HOME": "/h"}), "/c/analyseur-logs/chrome")
         self.assertEqual(navigateur.dossier_profil({"HOME": "/h"}), "/h/.cache/analyseur-logs/chrome")
