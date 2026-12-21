@@ -643,6 +643,12 @@ contient une clé à usage unique : elle n'ouvre l'interface qu'une fois. Aucune
 même port (47615, `--port N` pour un autre) : Chrome y retrouve les champs remplis la dernière fois, l'onglet
 choisi et la largeur du panneau ; si ce port est pris, un port libre est choisi et ces réglages repartent de zéro.
 
+**Affichage à distance (X11).** Chaque image de la page traverse le réseau jusqu'à l'écran : sur la VM du travail
+(Windows -> MobaXterm -> machine Linux -> `ssh -X` -> VM), la vue 3D tombait à 2 images/s. Avec la compression,
+`ssh -X -C`, elle tient 30 images/s (mesuré le 2026-12-22) : ajouter `-C`, et cocher la compression dans la
+session MobaXterm. Si Chromium s'ouvre sur « refusé : clé absente ou invalide », relancer avec `--no-browser` et
+coller dans Chromium l'adresse affichée (`/ouvrir?jeton=…`), une seule fois.
+
 **Le haut de la page** porte les onglets (**Recherche**, **Anomalies**, **Pré-analyse**, **Trajectoires**, **Règles**)
 et le formulaire commun :
 - **Profil** : un nom (profils de `ANALYSEUR_LOGS_PROFILS`, proposés à la saisie) ou un chemin ; **Vérifier**

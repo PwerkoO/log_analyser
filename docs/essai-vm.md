@@ -56,6 +56,11 @@ echo "$DISPLAY"
 Attendu : non vide (par exemple `localhost:10.0`). Vide : activer le X11 de MobaXterm (bouton « X server » vert)
 et rouvrir la session. Résultat : `________`
 
+Fluidité : se connecter à la VM avec **compression**, `ssh -X -C` (et la compression cochée dans MobaXterm). Sans
+`-C`, à travers deux sauts X11, la vue 3D tombait à 2 images/s ; avec, 30 images/s (essai du 2026-12-22).
+Lancer l'interface avec `--no-browser` et coller l'adresse `/ouvrir?jeton=…` dans Chromium : l'ouverture
+automatique s'arrête sur « clé absente ou invalide » avec le Chromium de la VM (à corriger).
+
 ## 5. Interface et fluidité
 
 ```sh
