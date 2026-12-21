@@ -557,8 +557,7 @@
       lignes.push("▸ " + d.parCle[c.type].nom.toLowerCase() + (c.id !== null ? " #" + c.id : "") +
                   (c.simultanes > 1 ? "  " + c.rang + "/" + c.simultanes + " même instant" : ""));
       if (d.resultats) lignes.push(e ? "  → " + e.symbole + " " + e.nom + (c.res !== null && e.cle === c.res ? " · " + texteDelai(c) : "") : "  (sans id : pas de réponse)");
-      lignes.push(
-                  "  az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "° · él " + nombreFr(c.el1, 1) + "→" + nombreFr(c.el2, 1) + "°");
+      lignes.push("  az " + nombreFr(c.az1, 1) + "→" + nombreFr(c.az2, 1) + "° · él " + nombreFr(c.el1, 1) + "→" + nombreFr(c.el2, 1) + "°");
     }
     return lignes.join("\n");
   }

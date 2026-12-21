@@ -160,6 +160,18 @@ class TestRattachement(unittest.TestCase):
         self.assertEqual((s.cones[0].id, s.cones[0].resultat, s.fenetre_resultats, s.reponses_orphelines), ("42", None, None, 0))
         self.assertIsNone(vue_scene(s)["resultats"])
 
+    def test_regle_partagee_cone_et_reponse(self) -> None:
+        """`results.rule` = règle des cônes : la réponse est sur la ligne du cône ; sans valeur, rien d'incomplet."""
+        d = copy.deepcopy(ENU)
+        r = d["trajectories"]["cones"]["results"]
+        r.update(rule=d["trajectories"]["cones"]["rule"], id="cone_id", value="resultat_cone")
+        regle = next(x for x in d["rules"] if x["name"] == r["rule"])
+        regle["fields"]["resultat_cone"] = {"source": "message", "regex": r"\bresult\s*[=:]\s*(?P<v>\d+)", "type": "str"}
+        s = lire([cone("10:00:00:000", 1), cone("10:00:01:000", 2)[:-1] + ", result=4}", cone("10:00:02:000")],
+                 json.dumps(d))
+        self.assertEqual([(c.id, c.resultat, c.delai) for c in s.cones], [("1", None, None), ("2", "4", 0), (None, None, None)])
+        self.assertEqual((s.reponses, s.reponses_incompletes, s.reponses_orphelines), (1, 0, 0))
+
     def test_attente_bornee(self) -> None:
         """Les cônes joués depuis plus de max(within, display) sont purgés : l'état ne grossit pas avec le fichier."""
         param = charger_profil_texte(json.dumps(ENU), "p.json").trajectoires
