@@ -87,6 +87,16 @@ class TestCoherencePage(unittest.TestCase):
         self.assertEqual(champs - set(table), set())
         self.assertEqual(set(table.values()) - ids, set())
 
+    def test_grille_garde_les_aides_vides(self) -> None:
+        import re
+        style = lire_statique("style.css").decode("utf-8")
+        # Une aide vide retirée de la grille décalait tout le formulaire d'une colonne (essai du 2026-12-21).
+        self.assertRegex(style, r"\.grille \.aide:empty\s*\{[^}]*display:\s*block")
+        # Chaque saisie de la grille est suivie d'une case vide et de son aide : quatre cellules par champ.
+        grille = self.page.split('<div class="grille">')[1].split("<datalist")[0]
+        self.assertEqual(len(re.findall(r"<span></span><p class=\"aide\"", grille)),
+                         len(re.findall(r"^      <label for=", grille, re.M)))
+
     def test_aucun_symbole_absent_des_polices_courantes(self) -> None:
         for texte in [self.page] + list(self.scripts.values()):   # ⏸ s'affichait en carré vide sous WSL
             self.assertNotIn("\u23f8", texte)

@@ -72,6 +72,8 @@ main { max-width: 1280px; margin: 16px auto; padding: 0 16px; }
   row-gap: 2px;
 }
 .grille .aide { margin: 0 0 4px; }
+/* Dans la grille, une aide vide garde sa case (sinon tout ce qui suit glisse d'une colonne). */
+.grille .aide:empty { display: block; margin: 0; }
 input, textarea, button, .bouton {
   font: inherit;
   color: var(--texte);
