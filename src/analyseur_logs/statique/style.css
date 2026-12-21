@@ -105,6 +105,7 @@ input:focus, textarea:focus, button:focus-visible, .bouton:focus-visible {
 button, .bouton { cursor: pointer; padding: 5px 12px; text-decoration: none; display: inline-block; }
 button:hover:not(:disabled), .bouton:hover { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
+button.lien { padding: 0; border: none; background: none; color: var(--accent); text-decoration: underline; font: inherit; }
 button.principal { background: var(--accent); color: var(--accent-texte); border-color: var(--accent); }
 #quitter:hover { border-color: var(--danger); color: var(--danger); }
 .case { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }

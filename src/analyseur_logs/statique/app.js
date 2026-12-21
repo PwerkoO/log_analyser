@@ -158,6 +158,14 @@ function remplirListes(p) {
   });
   zone.appendChild(element("span", p.regles_entree.length ? "aucune cochée : toutes les entrées"
                                                           : "aucune règle d'entrée dans ce profil", "discret"));
+  if (p.regles_anomalies.length) {   // fenêtres et séquences : pas des critères de recherche, dire où elles sont
+    var renvoi = element("span", "fenêtres et séquences (" + p.regles_anomalies.join(", ") + ") : ", "discret");
+    var lien = element("button", "onglet Anomalies", "lien");
+    lien.type = "button";
+    lien.addEventListener("click", function () { choisirOnglet("anomalies"); });
+    renvoi.appendChild(lien);
+    zone.appendChild(renvoi);
+  }
 
   var ajout = $("colonnes-ajout");
   while (ajout.options.length > 1) { ajout.remove(1); }
