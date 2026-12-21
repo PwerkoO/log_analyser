@@ -148,6 +148,13 @@ class TestCoherencePage(unittest.TestCase):
             self.assertIn(route, pa + self.page)
         self.assertNotIn("forbidden", pa)   # types de contrôle : textes prêts du serveur
 
+    def test_data_champ_reserve_aux_messages_d_erreur(self) -> None:
+        # effacerErreurs vide tout élément [data-champ] : un script qui en pose sur autre chose voit son texte
+        # disparaître au lancement (les étiquettes de colonnes, vu à l'essai du 2026-12-22).
+        for nom, script in self.scripts.items():
+            self.assertNotIn("dataset.champ", script, nom)
+            self.assertNotIn('setAttribute("data-champ"', script, nom)
+
     def test_aucun_symbole_absent_des_polices_courantes(self) -> None:
         for texte in [self.page] + list(self.scripts.values()):   # ⏸ s'affichait en carré vide sous WSL
             self.assertNotIn("\u23f8", texte)

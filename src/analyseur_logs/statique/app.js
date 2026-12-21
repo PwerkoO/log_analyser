@@ -93,13 +93,13 @@ function reglesCochees() {
 }
 
 function colonnesChoisies() {
-  return Array.prototype.slice.call($("colonnes").children).map(function (e) { return e.dataset.champ; });
+  return Array.prototype.slice.call($("colonnes").children).map(function (e) { return e.dataset.colonne; });
 }
 
 function ajouterColonne(nom) {
   if (!nom || colonnesChoisies().indexOf(nom) >= 0) { return; }
   var etiquette = element("span", null, "etiquette");
-  etiquette.dataset.champ = nom;
+  etiquette.dataset.colonne = nom;   // pas data-champ : réservé aux messages d'erreur (vidés au lancement)
   etiquette.appendChild(element("span", nom));
   var retirer = element("button", "×");
   retirer.type = "button";
