@@ -78,11 +78,11 @@ LONGUEUR_MAX_NOMBRE = 64  # au-delà, int et float sont invalides : même résul
 
 
 def convertisseur(type_: str, format_date: Optional[str] = None, unite: Optional[str] = None,
-                  decimal: str = ".") -> Optional[Callable[[str], Optional[Any]]]:
+                  decimal: str = ".", exposant: bool = False) -> Optional[Callable[[str], Optional[Any]]]:
     """Fonction texte -> valeur typée (None si invalide) pour un type de champ ; None pour `str`.
 
-    Stricte : chiffres ASCII seulement, 64 caractères au plus, ni `_`, ni espaces, ni exposant,
-    ni `nan` / `inf` (un nombre trop grand pour un flottant est invalide).
+    Stricte : chiffres ASCII seulement, 64 caractères au plus, ni `_`, ni espaces, ni exposant (sauf `exposant`
+    pour un float : `1.0E-4`), ni `nan` / `inf` (un nombre trop grand pour un flottant est invalide).
     Partagée par le parser (groupes de `start_line`) et l'action `extract`, pour que
     les deux convertissent exactement de la même façon.
     """
@@ -93,7 +93,7 @@ def convertisseur(type_: str, format_date: Optional[str] = None, unite: Optional
             return int(texte)
         return en_entier
     if type_ == "float":
-        modele = re.compile(r"[+-]?[0-9]+(?:" + re.escape(decimal) + r"[0-9]+)?")
+        modele = re.compile(r"[+-]?[0-9]+(?:" + re.escape(decimal) + r"[0-9]+)?" + (r"(?:[eE][+-]?[0-9]+)?" if exposant else ""))
 
         def en_flottant(texte: str) -> Optional[float]:
             if len(texte) > LONGUEUR_MAX_NOMBRE or modele.fullmatch(texte) is None:

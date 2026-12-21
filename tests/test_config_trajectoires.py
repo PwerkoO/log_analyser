@@ -39,12 +39,35 @@ class TestValide(unittest.TestCase):
     def test_exemple(self) -> None:
         p = charger_profil_texte(json.dumps(EXEMPLE), "p.json").trajectoires
         self.assertEqual((p.unite, p.max_points, p.max_entites), ("km", 20000, 100))
-        self.assertEqual((p.positions.regle, p.positions.entite, p.positions.z), ("position", "objet", "z"))
+        self.assertEqual((p.positions.regle, p.positions.entite, p.positions.z), ("position", ("objet",), "z"))
         self.assertEqual(p.positions.coupure, datetime.timedelta(seconds=5))
         self.assertEqual((p.cones.regle, p.cones.type, p.cones.portee), ("cone", "type_cone", 300.0))
         self.assertEqual(p.cones.affichage, datetime.timedelta(seconds=1))
         self.assertEqual([(t.cle, t.libelle, t.couleur) for t in p.cones.types],
                          [("suivi", "Suivi", "#ffb547"), ("recherche", "Recherche", "#4fd1c5")])
+
+    def test_entite_en_liste_de_champs(self) -> None:
+        d = profil(positions__entity=["objet", "type_cone"], positions__entity_separator="/")
+        p = charger_profil_texte(json.dumps(d), "p.json").trajectoires.positions
+        self.assertEqual((p.entite, p.separateur), (("objet", "type_cone"), "/"))
+        d = profil(positions__entity=["objet"])
+        self.assertEqual(charger_profil_texte(json.dumps(d), "p.json").trajectoires.positions.separateur, ".")
+
+    def test_entite_en_liste_refusee(self) -> None:
+        cas = [
+            (profil(positions__entity=[]), ["trajectories.positions.entity : liste non vide de noms de champs attendue"]),
+            (profil(positions__entity=["objet", "objet"]), ["trajectories.positions.entity[1] : champ « objet » déjà cité"]),
+            (profil(positions__entity=["objet", 3]), ["trajectories.positions.entity[1] : nom de champ (texte) attendu"]),
+            (profil(positions__entity=["objet", "x"]), None),   # float : refusé, type
+            (profil(positions__entity_separator=1), ["trajectories.positions.entity_separator : texte attendu (ex. « . »)"]),
+        ]
+        for d, attendu in cas:
+            trouve = erreurs(d)
+            if attendu is None:
+                self.assertEqual(len(trouve), 1, trouve)
+                self.assertTrue(trouve[0].startswith("trajectories.positions.entity[1] : "), trouve)
+            else:
+                self.assertEqual(trouve, attendu)
 
     def test_minimal(self) -> None:
         d = profil(cones=None, positions={"rule": "position", "entity": "objet", "x": "x", "y": "y"}, unit=None,

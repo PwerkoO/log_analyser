@@ -57,7 +57,8 @@ CLES_RACINE = (
 )
 # Section `trajectories` : positions d'entités (x, y, z) et cônes depuis l'origine, lus dans des champs extraits.
 CLES_TRAJECTOIRES = ("unit", "max_points", "max_entities", "max_cones", "positions", "cones")
-CLES_POSITIONS = ("rule", "entity", "x", "y", "z", "break_after")
+CLES_POSITIONS = ("rule", "entity", "entity_separator", "x", "y", "z", "break_after")
+SEPARATEUR_ENTITE_DEFAUT = "."   # `entity` en liste de champs : valeurs jointes (grammaire §13)
 CLES_CONES = ("rule", "type", "azimuth_start", "azimuth_end", "elevation_start", "elevation_end", "range", "display",
               "types")
 CLES_TYPE_CONE = ("label", "color")
@@ -83,7 +84,7 @@ CLES_REGLE = {
     "window": ("name", "kind", "match", "count", "within", "group_by", "max_groups"),
     "sequence": ("name", "kind", "mode", "first", "then", "correlate", "within", "max_pending"),
 }  # type: Dict[str, Tuple[str, ...]]
-CLES_CHAMP_DEBUT = ("type", "format", "unit", "decimal")
+CLES_CHAMP_DEBUT = ("type", "format", "unit", "decimal", "exponent")
 CLES_CHAMP_EXTRAIT = CLES_CHAMP_DEBUT + ("source", "regex")
 
 _IDENTIFIANT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -143,6 +144,7 @@ class TypeChamp:
     format: Optional[str] = None   # date : format effectif (propre au champ, sinon date_format)
     unit: Optional[str] = None     # duration
     decimal: str = "."             # float
+    exposant: bool = False         # float : « 1.0E-4 » admis (notation de Java pour les très petits ou grands nombres)
 
 
 @dataclass(frozen=True)
@@ -259,11 +261,12 @@ class ParamPreanalyse:
 class ParamPositions:
     """`trajectories.positions` : règle d'entrée qui porte les positions et champs à lire."""
     regle: str
-    entite: str                         # champ str ou int : identifiant de l'entité
+    entite: Tuple[str, ...]             # champs str ou int dont les valeurs, jointes, nomment l'entité
     x: str
     y: str
     z: Optional[str]                    # None : trajectoires à plat (z = 0)
     coupure: Optional[datetime.timedelta]   # silence au-delà duquel la trajectoire est coupée
+    separateur: str = SEPARATEUR_ENTITE_DEFAUT   # entre les valeurs de `entite` (« A.B.C »)
 
 
 @dataclass(frozen=True)
@@ -855,6 +858,16 @@ class _Validateur:
                 self.err(c, "séparateur décimal attendu : « . » ou « , »")
             else:
                 decimal = v
+        exposant = False
+        if "exponent" in definition:
+            c = _cle(chemin, "exponent")
+            v = definition["exponent"]
+            if nom is not None and nom != "float":
+                self.err(c, "option réservée au type float")
+            elif not isinstance(v, bool):
+                self.err(c, "vrai ou faux attendu")
+            else:
+                exposant = v
         if nom == "date" and "format" not in definition and self.date_format_ok:
             if self.date_format is None:
                 self.err(chemin, "type date : « format » ou « date_format » (racine) obligatoire")
@@ -864,7 +877,7 @@ class _Validateur:
             unit = "s"
         if nom is None or len(self.erreurs) > avant:
             return TypeChamp(INCONNU)
-        return TypeChamp(nom, format_, unit, decimal)
+        return TypeChamp(nom, format_, unit, decimal, exposant)
 
     def champ_special(self, d: Dict[str, Any], cle: str, defaut: str, types: Dict[str, TypeChamp],
                       exige_date: bool) -> Optional[str]:
@@ -1395,9 +1408,10 @@ class _Validateur:
         return any(e.chemin.startswith("rules") for e in self.erreurs)
 
     def champ_lu(self, v: Dict[str, Any], cle: str, chemin: str, types: Tuple[str, ...],
-                 obligatoire: bool = True) -> Optional[str]:
-        """Nom d'un champ connu (de start_line ou extrait par une règle), d'un des `types`."""
-        c = _cle(chemin, cle)
+                 obligatoire: bool = True, chemin_complet: Optional[str] = None) -> Optional[str]:
+        """Nom d'un champ connu (de start_line ou extrait par une règle), d'un des `types`. `chemin_complet` :
+        chemin d'erreur à utiliser tel quel (élément de liste, `entity[1]`)."""
+        c = chemin_complet or _cle(chemin, cle)
         if cle not in v:
             if obligatoire:
                 self.err(c, "obligatoire (nom d'un champ)")
@@ -1429,14 +1443,36 @@ class _Validateur:
             if cle not in CLES_POSITIONS:
                 self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_POSITIONS))
         regle = self.regle_d_entree(v, chemin, par_nom)
-        entite = self.champ_lu(v, "entity", chemin, ("str", "int"))
+        entite = self.champs_entite(v, chemin)
+        separateur = v.get("entity_separator", SEPARATEUR_ENTITE_DEFAUT)
+        if not isinstance(separateur, str):
+            self.err(_cle(chemin, "entity_separator"), "texte attendu (ex. « . »)")
         x = self.champ_lu(v, "x", chemin, ("int", "float"))
         y = self.champ_lu(v, "y", chemin, ("int", "float"))
         z = self.champ_lu(v, "z", chemin, ("int", "float"), obligatoire=False)
         coupure = self.duree(v, "break_after", chemin) if "break_after" in v else None
         if len(self.erreurs) != avant or None in (regle, entite, x, y):
             return None
-        return ParamPositions(regle, entite, x, y, z, coupure)   # type: ignore[arg-type]
+        return ParamPositions(regle, entite, x, y, z, coupure, separateur)   # type: ignore[arg-type]
+
+    def champs_entite(self, v: Dict[str, Any], chemin: str) -> Optional[Tuple[str, ...]]:
+        """`entity` : un nom de champ, ou une liste non vide de noms (valeurs jointes par `entity_separator`)."""
+        valeur = v.get("entity")
+        if not isinstance(valeur, list):
+            nom = self.champ_lu(v, "entity", chemin, ("str", "int"))
+            return (nom,) if nom is not None else None
+        if not valeur:
+            self.err(_cle(chemin, "entity"), "liste non vide de noms de champs attendue")
+            return None
+        noms = []  # type: List[str]
+        for j, nom in enumerate(valeur):
+            c = "%s[%d]" % (_cle(chemin, "entity"), j)
+            lu = self.champ_lu({"entity": nom}, "entity", chemin, ("str", "int"), chemin_complet=c)
+            if lu is not None and lu in noms:
+                self.err(c, "champ « %s » déjà cité" % lu)
+            elif lu is not None:
+                noms.append(lu)
+        return tuple(noms) if len(noms) == len(valeur) else None
 
     def cones(self, v: Any, par_nom: Dict[str, Regle]) -> Optional[ParamCones]:
         chemin = "trajectories.cones"

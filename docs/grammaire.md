@@ -57,7 +57,7 @@ Un champ absent ou `null` donne `false` pour la feuille (et `true` sous un `not`
 Définition de type : `{"type": "str"|"int"|"float"|"date"|"duration", …}`.
 - `date` : option `format` (`strptime`).
 - `duration` : option `unit` (`ms`, `s`, `min`, `h` ; défaut `s`) ; stockée en secondes.
-- `float` : option `decimal` (`"."` par défaut, ou `","`).
+- `float` : option `decimal` (`"."` par défaut, ou `","`) ; option `exponent` (booléen, défaut `false`) : admet un exposant, `1.0E-4` ou `-2.5e3`, comme les écrit Java pour les très petits ou très grands nombres. Sans elle, une valeur avec exposant est invalide.
 
 Une règle d'entrée a un `match` et une `action` **facultative** : sans `action`, elle sélectionne et compte les entrées (détection simple, ex. `erreur-lente`). Action `extract` (seule action de la v1) :
 
@@ -342,7 +342,8 @@ Repère : X vers l'est, Y vers le nord, Z vers le haut, origine (0, 0, 0) au cen
 | Clé | Type | Obligatoire | Rôle |
 |---|---|---|---|
 | `rule` | nom d'une règle d'entrée | oui | Entrées qui portent une position. |
-| `entity` | champ `str` ou `int` | oui | Identifiant de l'entité (une entité par entrée). |
+| `entity` | champ `str` ou `int`, ou liste non vide de tels champs | oui | Identifiant de l'entité (une entité par entrée). Une liste joint les valeurs dans l'ordre : `["site", "application", "entite"]` donne « A.B.C ». Une valeur absente rend la position incomplète. |
+| `entity_separator` | texte | non | Entre les valeurs d'une liste `entity` (défaut `"."`). |
 | `x`, `y` | champ `int` ou `float` | oui | Coordonnées. |
 | `z` | champ `int` ou `float` | non | Altitude ; sans `z`, les trajectoires sont à plat (z = 0). |
 | `break_after` | durée | non | Silence d'une entité au-delà duquel sa trajectoire est coupée (pas de trait entre les deux morceaux). |

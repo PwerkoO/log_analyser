@@ -155,7 +155,8 @@ class Collecteur:
         self.index_cones = index_cones
         rang = {nom: i for i, nom in enumerate(champs)}
         p = param.positions
-        self._pos = (rang[p.entite], rang[p.x], rang[p.y], rang[p.z] if p.z is not None else None)
+        self._pos = (tuple(rang[n] for n in p.entite), rang[p.x], rang[p.y], rang[p.z] if p.z is not None else None)
+        self._separateur = p.separateur
         c = param.cones
         self._cone = None if c is None else (rang[c.type] if c.type is not None else None, rang[c.azimut_debut],
                                              rang[c.azimut_fin], rang[c.elevation_debut], rang[c.elevation_fin])
@@ -180,12 +181,12 @@ class Collecteur:
 
     def _position(self, t: int, fichier: int, ligne: int, valeurs: Tuple[Any, ...]) -> None:
         i_ent, i_x, i_y, i_z = self._pos
-        ident, x, y = valeurs[i_ent], valeurs[i_x], valeurs[i_y]
+        idents, x, y = [valeurs[i] for i in i_ent], valeurs[i_x], valeurs[i_y]
         z = valeurs[i_z] if i_z is not None else 0.0
-        if ident is None or x is None or y is None or z is None:
+        if None in idents or x is None or y is None or z is None:
             self.scene.positions_incompletes += 1
             return
-        nom = str(ident)
+        nom = self._separateur.join(str(v) for v in idents)
         entite = self._entites.get(nom)
         if entite is None:
             if nom in self._ignorees or len(self._entites) >= self.param.max_entites:
@@ -236,7 +237,7 @@ def demande(param: ParamTrajectoires, depuis: Optional[int] = None, jusqua: Opti
     """Règles et champs à lire : ceux des positions, puis ceux des cônes (sans doublon)."""
     p, c = param.positions, param.cones
     regles = [p.regle] + ([c.regle] if c is not None and c.regle != p.regle else [])
-    champs = [p.entite, p.x, p.y] + ([p.z] if p.z is not None else [])
+    champs = list(p.entite) + [p.x, p.y] + ([p.z] if p.z is not None else [])
     if c is not None:
         champs += ([c.type] if c.type is not None else []) + [c.azimut_debut, c.azimut_fin, c.elevation_debut,
                                                               c.elevation_fin]

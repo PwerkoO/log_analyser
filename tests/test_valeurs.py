@@ -115,6 +115,19 @@ class TestConvertisseurFlottant(unittest.TestCase):
         self.assertIsNone(f("1,5,2"))
 
 
+    def test_flottants_avec_exposant(self) -> None:
+        # Notation de Java (`Double.toString`) pour les très petits ou très grands nombres : option `exponent`.
+        f = _conv("float", exposant=True)
+        self.assertEqual(f("1.0E-4"), 0.0001)
+        self.assertEqual(f("-2.5e3"), -2500.0)
+        self.assertEqual(f("1.5E+7"), 15000000.0)
+        self.assertEqual(f("12.5"), 12.5)
+        for texte in ["1e999", "E5", "1.5E", "1.5e-", "nan", "1.5E3.2", " 1E2"]:
+            with self.subTest(texte=texte):
+                self.assertIsNone(f(texte))
+        self.assertEqual(_conv("float", decimal=",", exposant=True)("1,5E2"), 150.0)
+
+
 class TestNombresDemesures(unittest.TestCase):
     def test_float_400_chiffres_invalide(self) -> None:
         self.assertIsNone(_conv("float")("9" * 400))

@@ -213,7 +213,7 @@ def _convertisseurs(profil: Profil) -> List[Tuple[str, Callable[[str], Optional[
     liste = []  # type: List[Tuple[str, Callable[[str], Optional[Any]], bool]]
     for nom in profil.groupes:
         type_ = profil.types_debut[nom]
-        fonction = convertisseur(type_.nom, type_.format, type_.unit, type_.decimal)
+        fonction = convertisseur(type_.nom, type_.format, type_.unit, type_.decimal, type_.exposant)
         if fonction is not None:
             liste.append((nom, fonction, nom == profil.timestamp_field))
     return liste

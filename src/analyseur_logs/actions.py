@@ -30,7 +30,7 @@ def compiler_champ(x: ChampExtrait, invalides: Dict[str, int]) -> Executeur:
     """
     nom, source, groupe = x.nom, x.source, x.groupe
     recherche = x.regex.search
-    conversion = convertisseur(x.type.nom, x.type.format, x.type.unit, x.type.decimal)
+    conversion = convertisseur(x.type.nom, x.type.format, x.type.unit, x.type.decimal, x.type.exposant)
     genre = 1 if source == "_raw" else 2 if source == "_line" else 0
 
     def extraire(e: Entree) -> None:
