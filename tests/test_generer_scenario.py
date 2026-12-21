@@ -31,7 +31,7 @@ class TestScenario(unittest.TestCase):
                 debut = f.read(400)
             with open(os.path.join(RACINE, "profiles", "trajectoires-enu.json"), encoding="utf-8") as f:
                 scene, bilan = analyser(chemins, f.read(), "p.json", Reglages(processus=1))
-        self.assertRegex(debut, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d:\d{3} INFO  For Entity\{siteId=SITE-\d, "
+        self.assertRegex(debut, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d:\d{3} INFO  Entity EntitiId\{siteId=SITE-\d, "
                                 r"application=radar, entityId=\d+\} is now at ENU position x:")
         self.assertEqual(sorted(e.nom for e in scene.entites), ["SITE-1.radar.1", "SITE-1.radar.3", "SITE-2.radar.2"])
         self.assertGreater(len(scene.cones), 5)

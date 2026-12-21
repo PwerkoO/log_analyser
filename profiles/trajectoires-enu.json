@@ -14,12 +14,12 @@
   "rules": [
     {
       "name": "position",
-      "match": {"field": "message", "regex": "For Entity\\{.*\\} is now at ENU position"},
+      "match": {"field": "message", "regex": "\\bEntity Entit[iy]Id\\{.*\\} is now at ENU position"},
       "action": "extract",
       "fields": {
         "site": {"source": "message", "regex": "\\bsiteId=(?P<v>[^,}]+)", "type": "str"},
         "application": {"source": "message", "regex": "\\bapplication=(?P<v>[^,}]+)", "type": "str"},
-        "entite": {"source": "message", "regex": "\\bentityId=(?P<v>[^,}]+)", "type": "str"},
+        "entity": {"source": "message", "regex": "\\bentityId=(?P<v>[^,}]+)", "type": "str"},
         "x": {"source": "message", "regex": "\\bx:\\s*(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
         "y": {"source": "message", "regex": "\\by:\\s*(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
         "z": {"source": "message", "regex": "\\bz:\\s*(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true}
@@ -38,13 +38,13 @@
       }
     }
   ],
-  "search": {"fields": ["site", "application", "entite", "x", "y", "z"]},
+  "search": {"fields": ["site", "application", "entity", "x", "y", "z"]},
   "trajectories": {
     "unit": "m",
     "max_points": 20000,
     "positions": {
       "rule": "position",
-      "entity": ["site", "application", "entite"],
+      "entity": ["site", "application", "entity"],
       "entity_separator": ".",
       "x": "x", "y": "y", "z": "z",
       "break_after": "5s"

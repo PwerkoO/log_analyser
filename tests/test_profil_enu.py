@@ -9,13 +9,14 @@ from analyseur_logs.trajectoires import analyser
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROFIL = os.path.join(RACINE, "profiles", "trajectoires-enu.json")
 LIGNES = [
-    "2026-12-22 10:00:00:000 INFO  For Entity{siteId=A, application=B, entityId=C} is now at ENU position x:1500.25, y:-2000, z:300.5",
+    "2026-12-22 10:00:00:000 INFO  Entity EntitiId{siteId=A, application=B, entityId=C} is now at ENU position x:1500.25, y:-2000, z:300.5",
     "2026-12-22 10:00:00:250 INFO  Pixel (elStart 0.5, elStop 12, azStart 350, azStop 20.75)",
-    "2026-12-22 10:00:00:500 INFO  For Entity{siteId=A, application=B, entityId=C} is now at ENU position x:1.5E3, y:-1999.5, z:1.0E-4",
-    "2026-12-22 10:00:01:000 DEBUG For Entity{siteId=site 2, application=app, entityId=42} is now at ENU position x:-0.5, y:0.0, z:-3",
-    "2026-12-22 10:00:01:500 INFO  For Entity{siteId=A, application=B, entityId=C} is now at ENU position x:abc, y:1, z:1",
-    "2026-12-22 10:00:02:000 INFO  For Entity{siteId=A, entityId=C} is now at ENU position x:1, y:1, z:1",
+    "2026-12-22 10:00:00:500 INFO  Entity EntitiId{siteId=A, application=B, entityId=C} is now at ENU position x:1.5E3, y:-1999.5, z:1.0E-4",
+    "2026-12-22 10:00:01:000 DEBUG Entity EntityId{siteId=site 2, application=app, entityId=42} is now at ENU position x:-0.5, y:0.0, z:-3",
+    "2026-12-22 10:00:01:500 INFO  Entity EntitiId{siteId=A, application=B, entityId=C} is now at ENU position x:abc, y:1, z:1",
+    "2026-12-22 10:00:02:000 INFO  Entity EntitiId{siteId=A, entityId=C} is now at ENU position x:1, y:1, z:1",
     "2026-12-22 10:00:02:500 INFO  autre message",
+    "2026-12-22 10:00:02:750 INFO  For Entity{siteId=A, application=B, entityId=C} is now at ENU position x:9, y:9, z:9",
     "2026-12-22 10:00:03:000 INFO  Beam1 (elStart 0, elStop 25, azStart 10, azStop 60)",
     "2026-12-22 10:00:03:500 INFO  Beam-Large_2 (elStart 0, elStop 5, azStart 100, azStop 220)",
 ]
