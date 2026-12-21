@@ -484,7 +484,7 @@ class TestCommandeInterface(unittest.TestCase):
         return code, sortie.getvalue(), erreur.getvalue()
 
     def test_sans_navigateur_affiche_l_url(self) -> None:
-        code, sortie, erreur = self.lancer(["interface", "--no-browser"], {"PATH": ""})
+        code, sortie, erreur = self.lancer(["interface", "--no-browser", "--port", "0"], {"PATH": ""})   # port libre : l'habituel peut être pris par une interface ouverte
         self.assertEqual(code, CODE_OK)
         self.assertEqual(sortie.strip(), self.vu["url"])
         self.assertIn("/ouvrir?jeton=", sortie)
@@ -543,7 +543,7 @@ class TestCommandeInterface(unittest.TestCase):
                 mock.patch.object(ServeurLocal, "server_close", autospec=True,
                                   side_effect=ServeurLocal.server_close) as fermer, \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(erreur):
-            code = main(["interface", "--no-browser"])
+            code = main(["interface", "--no-browser", "--port", "0"])
         self.assertEqual(code, 128 + signal.SIGHUP)
         self.assertIn("interface arrêtée (SIGHUP)", erreur.getvalue())
         self.assertNotIn("fichiers temporaires", erreur.getvalue())
