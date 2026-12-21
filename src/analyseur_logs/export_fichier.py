@@ -55,7 +55,8 @@ def _ouvrir_nouveau(dossier: str, nom: str) -> Tuple[str, int]:
     for n in range(1, ESSAIS_NOM_MAX + 1):
         chemin = os.path.join(dossier, nom if n == 1 else "%s-%d%s" % (base, n, ext))
         try:
-            return chemin, os.open(chemin, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            drapeaux = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            return chemin, os.open(chemin, drapeaux, 0o644)
         except FileExistsError:
             continue
         except OSError as erreur:

@@ -212,6 +212,16 @@ class TestEnregistrement(unittest.TestCase):
         self.assertIn("lecture seule", cible_modifiable("exemple", {})[1])
         self.assertIn("lecture seule", cible_modifiable(self.chemin, {})[1])
 
+    def test_nom_avant_chemin(self) -> None:
+        # Un fichier « exemple » dans le dossier courant du serveur ne fait pas passer le nom pour un chemin.
+        courant = os.getcwd()
+        os.chdir(self.tmp.name)
+        try:
+            open("exemple", "w").close()
+            self.assertEqual(cible_modifiable("exemple", self.env), (self.chemin, ""))
+        finally:
+            os.chdir(courant)
+
     def test_chemin_hors_des_dossiers(self) -> None:
         ailleurs = os.path.join(self.tmp.name, "ailleurs.json")
         shutil.copy(self.chemin, ailleurs)

@@ -210,6 +210,32 @@ class TestRecherche(Base):
         self.rechercher(regex="ERROR")
         self.assertFalse(os.path.exists(ancien.cahier.chemin))
 
+    def test_exporter_echec_en_cours_libere_le_resultat(self) -> None:
+        self.rechercher()
+        ancien = self.api.travaux.courant.resultat
+        vrai_open = os.fdopen
+
+        class Plein:
+            def __init__(self, fd: int, mode: str) -> None:
+                self.f = vrai_open(fd, mode)
+
+            def __enter__(self) -> "Plein":
+                return self
+
+            def __exit__(self, *a: Any) -> None:
+                self.f.close()
+
+            def write(self, morceau: bytes) -> int:
+                raise OSError(28, "No space left on device")
+
+        with mock.patch("analyseur_logs.export_fichier.os.fdopen", Plein):
+            reponse = self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": self.tmp.name, "nom": "plein"})
+        self.assertEqual(reponse.code, 400, reponse.donnees)
+        self.assertIn("écriture interrompue", reponse.donnees["message"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "plein.csv")))
+        self.rechercher(regex="ERROR")   # la lecture a été rendue : l'ancien cahier est supprimé
+        self.assertFalse(os.path.exists(ancien.cahier.chemin))
+
     def test_comptage(self) -> None:
         travail = self.rechercher(regex="ERROR", count=True)
         self.assertTrue(travail["resultat"]["compte_seulement"])

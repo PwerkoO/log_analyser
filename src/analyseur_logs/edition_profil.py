@@ -330,12 +330,12 @@ def cible_modifiable(nom: str, env: Mapping[str, str]) -> Tuple[Optional[str], s
     Seuls les profils des dossiers de `ANALYSEUR_LOGS_PROFILS` s'écrivent. Un chemin tapé dans la page
     désigne le même fichier qu'un profil de ces dossiers (même chemin réel, non masqué) : c'est le chemin
     de la liste qui est rendu, jamais celui reçu ; tout autre chemin s'ouvre en lecture seule."""
-    if est_un_chemin(nom):
+    profils = lister_profils(env)
+    trouves = [(chemin, masque) for n, chemin, masque in profils if n == nom and masque is None]
+    if not trouves and est_un_chemin(nom):   # le nom d'abord : un fichier homonyme du dossier courant n'y change rien
         reel = os.path.realpath(nom)
-        trouves = [(chemin, masque) for _, chemin, masque in lister_profils(env)
+        trouves = [(chemin, masque) for _, chemin, masque in profils
                    if masque is None and os.path.realpath(chemin) == reel]
-    else:
-        trouves = [(chemin, masque) for n, chemin, masque in lister_profils(env) if n == nom and masque is None]
     if not trouves:
         return None, raison_lecture_seule(nom, env)
     chemin = trouves[0][0]
