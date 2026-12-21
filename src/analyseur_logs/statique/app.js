@@ -56,6 +56,7 @@ var CHAMPS_MEMORISES = ["profil", "fichiers", "depuis", "jusqua", "regex", "cond
 
 // Choix tirés du profil (champ, règles, colonnes) : retenus ici, appliqués quand le profil est vérifié.
 var choixRetenus = { dans: "", regles: [], colonnes: [] };
+var profilCourant = null;   // dernière vue du profil vérifié (`vues_json.vue_profil`)
 
 function listeRetenue(valeur) {
   if (Array.isArray(valeur)) { return valeur.filter(function (v) { return typeof v === "string"; }); }
@@ -110,13 +111,28 @@ function ajouterColonne(nom) {
   majColonnesVides();
 }
 
+// Colonnes montrées sans choix : celles que calcule `config.champs_par_defaut` (règles cochées, sinon profil).
+function colonnesParDefaut(p) {
+  var regles = reglesCochees();
+  if (!regles.length) {
+    return p.champs_recherche.length ? p.champs_recherche.join(", ") : "première ligne de l'entrée";
+  }
+  var champs = [];
+  regles.forEach(function (nom) {
+    (p.champs_regles[nom] || []).forEach(function (c) { if (champs.indexOf(c) < 0) { champs.push(c); } });
+  });
+  return champs.concat(["entrée"]).join(", ");
+}
+
 function majColonnesVides() {
+  if (profilCourant) { $("colonnes").dataset.defaut = "défaut : " + colonnesParDefaut(profilCourant); }
   var vide = !$("colonnes").children.length;
   $("colonnes").dataset.vide = vide ? ($("colonnes").dataset.defaut || "colonnes du profil") : "";
 }
 
 // Remplit les listes à partir du profil vérifié ; garde les choix encore valables (retenus ou en cours).
 function remplirListes(p) {
+  profilCourant = p;
   var dans = $("dans").options.length > 1 ? $("dans").value : choixRetenus.dans;
   var regles = $("regles").querySelector("input") ? reglesCochees() : choixRetenus.regles;
   var colonnes = $("colonnes").children.length ? colonnesChoisies() : choixRetenus.colonnes;
@@ -147,8 +163,6 @@ function remplirListes(p) {
   while (ajout.options.length > 1) { ajout.remove(1); }
   p.champs_types.forEach(function (c) { ajout.appendChild(element("option", c.nom + " (" + c.type + ")")).value = c.nom; });
   vider($("colonnes"));
-  $("colonnes").dataset.defaut = "défaut : " +
-    (p.champs_recherche.length ? p.champs_recherche.join(", ") : "première ligne de l'entrée");
   colonnes.forEach(function (nom) { if (p.champs.indexOf(nom) >= 0) { ajouterColonne(nom); } });
   majColonnesVides();
 }
@@ -562,7 +576,7 @@ document.addEventListener("DOMContentLoaded", function () {
     $("colonnes-ajout").value = "";
     memoriser();
   });
-  $("regles").addEventListener("change", memoriser);
+  $("regles").addEventListener("change", function () { majColonnesVides(); memoriser(); });
   $("dans").addEventListener("change", memoriser);
   $("compter").addEventListener("click", function () { lancer(true); });
   // Une erreur sous un champ disparaît dès qu'on modifie ce champ (sinon elle reste jusqu'au prochain lancement).

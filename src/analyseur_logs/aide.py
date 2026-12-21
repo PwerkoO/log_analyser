@@ -159,8 +159,9 @@ l'ensemble des fichiers. Une entrée est une ligne qui commence par une date, pl
 
 Ce qu'on cherche : un critère, facultatif ; --regex, --rule et --match se combinent en ET. Sans critère,
 toutes les entrées sont affichées.
-Ce qu'on voit : la date, fichier:ligne, puis la première ligne de l'entrée, ou les champs de --fields,
-ou l'entrée entière avec --full."""
+Ce qu'on voit : la date, fichier:ligne, puis les champs de --fields ; sans --fields, avec --rule, les
+champs extraits par ces règles et la première ligne de l'entrée ; sinon les champs de la clé « search »
+du profil, ou la première ligne de l'entrée. --full affiche l'entrée entière."""
 
 EPILOGUE_SEARCH = """\
 Exemples

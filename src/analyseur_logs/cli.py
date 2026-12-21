@@ -251,7 +251,8 @@ def construire_parseur() -> argparse.ArgumentParser:
                    help="règle du profil à exécuter, de n'importe quel type ; répétable ; les sections suivent cet "
                         "ordre (défaut : toutes, dans l'ordre du profil)")
     g.add_argument("--fields", metavar="A,B,C",
-                   help="champs affichés pour les règles d'entrée (défaut : ceux de la clé « search » du profil, "
+                   help="champs affichés pour les règles d'entrée (défaut : avec --rule, les champs extraits par ces "
+                        "règles puis la première ligne ; sinon ceux de la clé « search » du profil, "
                         "sinon la première ligne de l'entrée)")
     g.add_argument("--full", action="store_true", help="règles d'entrée : affiche l'entrée entière (pile d'appels...)")
     g.add_argument("--limit", type=_entier_min(1), metavar="N",
@@ -269,7 +270,8 @@ def construire_parseur() -> argparse.ArgumentParser:
     search = _sous_commande(sous, "search", [_parent(), _critere()])
     g = search.add_argument_group("résultat")
     g.add_argument("--fields", metavar="A,B,C",
-                   help="champs à afficher après fichier:ligne (défaut : ceux de la clé « search » du profil, "
+                   help="champs à afficher après fichier:ligne (défaut : avec --rule, les champs extraits par ces "
+                        "règles puis la première ligne ; sinon ceux de la clé « search » du profil, "
                         "sinon la première ligne de l'entrée)")
     g.add_argument("--full", action="store_true",
                    help="affiche l'entrée entière (pile d'appels...) ; le fichier est relu à la ligne trouvée, "

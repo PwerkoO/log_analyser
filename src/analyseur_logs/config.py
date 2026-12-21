@@ -22,7 +22,7 @@ import stat
 import warnings
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
 from analyseur_logs.regex_lentes import risque_redos
 from analyseur_logs.valeurs import UNITES_CHAMP, lire_duree, valider_format_date
@@ -473,6 +473,19 @@ def valider_profil(donnees: Any, source: str = "<objet>") -> Profil:
     if validateur.erreurs or profil is None:
         raise ErreurConfig(source, validateur.erreurs, validateur.tronque)
     return profil
+
+
+def champs_par_defaut(profil: Profil, regles: Sequence[RegleEntree]) -> Tuple[str, ...]:
+    """Colonnes d'une recherche sans `fields` : avec des règles choisies, les champs qu'elles extraient
+    (dans l'ordre, sans doublon) puis la première ligne de l'entrée ; sans règle, `profil.search_fields`.
+    `search.fields` n'est pas repris quand des règles sont choisies : il peut nommer les champs d'une
+    autre règle, vides sur ces entrées."""
+    if not regles:
+        return profil.search_fields
+    champs = []  # type: List[str]
+    for r in regles:
+        champs.extend(c.nom for c in r.extraits if c.nom not in champs)
+    return tuple(champs) + ("_line",)
 
 
 def valider_selection(profil: Profil, donnees: Any, origine: str = "<recherche>") -> Selection:
@@ -1060,7 +1073,7 @@ class _Validateur:
         match = self.noeud(d["match"], "match", 0) if d.get("match") is not None else None
         regles = self.regles_choisies(profil, d.get("rules"))
         champs = self.champs_affiches(d["fields"], "fields") if d.get("fields") is not None \
-            else profil.search_fields
+            else champs_par_defaut(profil, regles or ())
         if self.erreurs or champs is None or regles is None:
             return None
         return Selection(match, regles, champs, self.besoin_raw, tuple(self.avertissements))

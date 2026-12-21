@@ -35,6 +35,8 @@ def vue_profil(chemin: str, sha256: str, profil: Profil) -> Dict[str, Any]:
                        "description": c.description or ""}
                       for c in (profil.preanalyse.controles if profil.preanalyse is not None else ())],
         "champs_recherche": list(profil.search_fields),
+        # Colonnes par défaut quand des règles sont cochées : leurs champs extraits (`config.champs_par_defaut`).
+        "champs_regles": {r.name: [c.nom for c in r.extraits] for r in profil.rules if isinstance(r, RegleEntree)},
         "avertissements": ["%s : %s" % (a.chemin, a.message) for a in profil.avertissements],
     }
 

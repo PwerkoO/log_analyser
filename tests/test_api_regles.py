@@ -210,6 +210,17 @@ class TestTester(Base):
         self.assertLessEqual(apres["resultat"]["total"], 20)
         self.assertEqual(self.lire(), lire_fichier(EXEMPLE))
 
+    def test_colonnes_de_la_regle_testee(self) -> None:
+        # `search.fields` nomme les champs d'une autre règle : le test montre ceux de la règle testée.
+        profil = json.loads(self.lire())
+        profil["search"] = {"fields": ["req_id"]}
+        texte = json.dumps(profil)
+        travail = self.lancer_test(texte=texte, regle="extraire-mesures")
+        self.assertEqual(travail["statut"], "termine", travail)
+        self.assertEqual(travail["resultat"]["colonnes"], ["date", "fichier:ligne", "duree", "cpu", "code", "entrée"])
+        travail = self.lancer_test(texte=texte, regle="erreur-lente")
+        self.assertEqual(travail["resultat"]["colonnes"], ["date", "fichier:ligne", "entrée"])
+
     def test_fenetre_refusee(self) -> None:
         travail = self.lancer_test(texte=self.lire(), regle="rafale-erreurs")
         self.assertEqual(travail["statut"], "erreur")

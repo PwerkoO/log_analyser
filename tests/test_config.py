@@ -1262,6 +1262,18 @@ class TestValiderSelection(unittest.TestCase):
         self.assertEqual(valider_selection(p, {}).champs, ("level",))
         self.assertEqual(valider_selection(p, {"fields": []}).champs, ())
 
+    def test_regles_choisies_donnent_leurs_champs(self) -> None:
+        # `search.fields` nomme un champ d'une autre règle : avec des règles cochées, il n'est pas repris.
+        p = profil_recherche(search={"fields": ["level"]})
+        self.assertEqual(valider_selection(p, {"rules": ["mesures"]}).champs, ("duree", "_line"))
+        self.assertEqual(valider_selection(p, {"rules": ["lent"]}).champs, ("_line",))
+        self.assertEqual(valider_selection(p, {"rules": ["mesures", "lent"]}).champs, ("duree", "_line"))
+        self.assertEqual(valider_selection(p, {"rules": ["mesures"], "fields": ["level"]}).champs, ("level",))
+
+    def test_regle_inconnue_et_champ_inconnu_ensemble(self) -> None:
+        e = refuse_selection({"rules": ["absente"], "fields": ["inconnu"]})
+        self.assertEqual(sorted(chemins(e)), ["fields[0]", "rules[0]"])
+
     def test_regex_invalide(self) -> None:
         e = refuse_selection({"match": {"regex": "(abc"}})
         self.assertEqual(chemins(e), ["match.regex"])
