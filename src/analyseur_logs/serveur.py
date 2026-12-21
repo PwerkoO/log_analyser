@@ -5,7 +5,9 @@ résolution DNS (`server_bind` de `HTTPServer` appelle `socket.getfqdn`, qui peu
 on ne l'appelle pas). Chaque requête passe d'abord par le `Gardien` de `securite_web` (hôte, origine, clé).
 
 Aucune logique métier ici : les fichiers de `statique/` (liste blanche, lus par `pkgutil.get_data`, donc
-aussi depuis le `.pyz`) et une API JSON réduite qui appelle les autres modules.
+aussi depuis le `.pyz`) et une API JSON réduite qui appelle les autres modules. Les statiques sont lus une
+seule fois, au démarrage : la page servie est toujours de la même version que le code Python qui tourne
+(une mise à jour du dépôt pendant que l'interface tourne ne s'applique qu'à la relance).
 """
 import http.server
 import json
@@ -16,7 +18,7 @@ import socketserver
 import sys
 import threading
 import urllib.parse
-from typing import Any, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
 
 from analyseur_logs.api import Api
 from analyseur_logs.journal import journal as _journal
@@ -49,6 +51,22 @@ def lire_statique(nom: str) -> bytes:
     return donnees
 
 
+class StatiqueManquant(Exception):
+    """Un fichier de `statique/` manque au paquet (installation incomplète) : message pour le terminal."""
+
+
+def charger_statiques() -> Dict[str, bytes]:
+    """Tous les fichiers de la liste blanche, lus d'un coup ; lève `StatiqueManquant` s'il en manque un."""
+    statiques = {}  # type: Dict[str, bytes]
+    for nom in STATIQUES:
+        try:
+            statiques[nom] = lire_statique(nom)
+        except OSError as erreur:
+            raise StatiqueManquant("installation incomplète : statique/%s absent ou illisible (%s)"
+                                   % (nom, erreur.strerror or erreur)) from erreur
+    return statiques
+
+
 class ServeurLocal(socketserver.ThreadingMixIn, http.server.HTTPServer):
     """`ThreadingHTTPServer` lié à `127.0.0.1`, sans résolution DNS ; porte le `Gardien` et l'état de l'interface."""
 
@@ -58,7 +76,10 @@ class ServeurLocal(socketserver.ThreadingMixIn, http.server.HTTPServer):
     allow_reuse_address = True
     allow_reuse_port = False   # jamais SO_REUSEPORT : un autre processus ne doit pas écouter le même port
 
-    def __init__(self, port: int = 0, gardien: Optional[Gardien] = None, api: Optional[Api] = None) -> None:
+    def __init__(self, port: int = 0, gardien: Optional[Gardien] = None, api: Optional[Api] = None,
+                 statiques: Optional[Mapping[str, bytes]] = None) -> None:
+        # Avant d'ouvrir le port : un fichier manquant n'en prend aucun.
+        self.statiques = dict(statiques) if statiques is not None else charger_statiques()
         self.api = api if api is not None else Api(os.environ)
         http.server.HTTPServer.__init__(self, (ADRESSE, port), Gestionnaire)
         reel = self.server_address[1]
@@ -209,7 +230,7 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
 
     # --- réponses ---
     def _fichier(self, nom: str, methode: str) -> None:
-        self._repondre(200, STATIQUES[nom], lire_statique(nom), methode)
+        self._repondre(200, STATIQUES[nom], self.server.statiques[nom], methode)
 
     def _json(self, code: int, donnees: Any, methode: str, autres: Optional[List[Tuple[str, str]]] = None) -> None:
         self._repondre(code, TYPE_JSON, json.dumps(donnees, ensure_ascii=False).encode("utf-8"), methode, autres)

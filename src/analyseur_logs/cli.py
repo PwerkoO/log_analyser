@@ -381,7 +381,7 @@ def _port(texte: str) -> int:
 def commande_interface(args: argparse.Namespace) -> int:
     """Serveur de l'interface sur 127.0.0.1 jusqu'à « Quitter », Ctrl+C ou un signal d'arrêt."""
     from analyseur_logs import navigateur
-    from analyseur_logs.serveur import ServeurLocal   # import différé : seul module réseau du paquet
+    from analyseur_logs.serveur import ServeurLocal, StatiqueManquant   # import différé : seul module réseau
     port = PORT_INTERFACE if args.port is None else args.port
     try:
         try:
@@ -395,6 +395,10 @@ def commande_interface(args: argparse.Namespace) -> int:
                      "proposés cette fois)" % PORT_INTERFACE)
             port = 0
             serveur = ServeurLocal(0)
+    except StatiqueManquant as erreur:   # avant OSError : rien à voir avec le port
+        journal.error("interface : %s", erreur)
+        _ecrire_erreur(str(erreur))
+        return CODE_INTERNE
     except OSError as erreur:
         journal.error("interface : port %d indisponible : %s", port, erreur)
         _ecrire_erreur("impossible d'écouter sur 127.0.0.1:%d : %s%s" % (

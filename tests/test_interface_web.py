@@ -14,10 +14,10 @@ from typing import Dict, Optional, Tuple
 from unittest import mock
 
 from analyseur_logs import navigateur
-from analyseur_logs.cli import CODE_ECRITURE, CODE_OK, main
+from analyseur_logs.cli import CODE_ECRITURE, CODE_INTERNE, CODE_OK, main
 from analyseur_logs.securite_web import (EN_TETES_SECURITE, NOM_COOKIE, STATIQUES, Gardien, chemin_statique,
                                          en_tetes_reponse, lire_cookie)
-from analyseur_logs.serveur import ServeurLocal, lire_statique
+from analyseur_logs.serveur import ServeurLocal, StatiqueManquant, charger_statiques, lire_statique
 from analyseur_logs.signaux import ArretSignal
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -329,6 +329,17 @@ class TestServeur(unittest.TestCase):
         self.assertIn(b'content="0;url=/"', corps)   # la page renvoie vers / depuis le serveur lui-même
         return reponse.getheader("Set-Cookie").split(";")[0]
 
+    def test_statiques_lus_au_demarrage_seulement(self) -> None:
+        # Page et serveur de la même version : un fichier changé (ou disparu) après le lancement n'est pas servi.
+        cookie = self.ouvrir()
+        attendu = lire_statique("app.js")
+        with mock.patch("analyseur_logs.serveur.pkgutil.get_data", side_effect=AssertionError("relu sur disque")):
+            reponse, corps = self.requete("GET", "/statique/app.js", {"Cookie": cookie})
+            self.assertEqual((reponse.status, corps), (200, attendu))
+            reponse, corps = self.requete("HEAD", "/statique/app.js", {"Cookie": cookie})
+            self.assertEqual((reponse.status, corps), (200, b""))
+            self.assertEqual(reponse.getheader("Content-Length"), str(len(attendu)))
+
     def test_ecoute_seulement_sur_127_0_0_1(self) -> None:
         self.assertEqual(self.serveur.server_address[0], "127.0.0.1")
         self.assertEqual(self.serveur.gardien.port, self.port)
@@ -578,6 +589,28 @@ class TestImportsReseau(unittest.TestCase):
         self.assertNotIn('("", ', source)   # adresse vide = toutes les interfaces
 
 
+class TestChargerStatiques(unittest.TestCase):
+    def test_tous_les_fichiers_de_la_liste_blanche(self) -> None:
+        statiques = charger_statiques()
+        self.assertEqual(set(statiques), set(STATIQUES))
+        self.assertEqual(statiques["index.html"], lire_statique("index.html"))
+
+    def test_statiques_donnes_servis(self) -> None:
+        faux = {nom: b"/* essai */" for nom in STATIQUES}
+        serveur = ServeurLocal(0, statiques=faux)
+        try:
+            self.assertEqual(serveur.statiques["app.js"], b"/* essai */")
+        finally:
+            serveur.server_close()
+
+    def test_fichier_manquant_ne_prend_aucun_port(self) -> None:
+        with mock.patch("analyseur_logs.serveur.pkgutil.get_data", return_value=None), \
+                mock.patch("http.server.HTTPServer.__init__", side_effect=AssertionError("port ouvert")):
+            with self.assertRaises(StatiqueManquant) as e:
+                ServeurLocal(0)
+        self.assertIn("installation incomplète", str(e.exception))
+
+
 class TestCommandeInterface(unittest.TestCase):
     def lancer(self, argv: list, env: Dict[str, str]) -> Tuple[int, str, str]:
         sortie, erreur = io.StringIO(), io.StringIO()
@@ -605,6 +638,17 @@ class TestCommandeInterface(unittest.TestCase):
         self.assertIn("/ouvrir?jeton=", sortie)
         self.assertIn("interface arrêtée", erreur)
         self.assertNotIn("attention", erreur)
+
+    def test_installation_incomplete(self) -> None:
+        sortie, erreur = io.StringIO(), io.StringIO()
+        with mock.patch("analyseur_logs.serveur.pkgutil.get_data", return_value=None), \
+                mock.patch.dict(os.environ, {"PATH": ""}, clear=True), \
+                contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
+            code = main(["interface", "--no-browser", "--port", "0"])
+        self.assertEqual(code, CODE_INTERNE)
+        self.assertIn("installation incomplète : statique/", erreur.getvalue())
+        self.assertNotIn("Traceback", erreur.getvalue())
+        self.assertNotIn("port", erreur.getvalue())
 
     def test_sans_affichage(self) -> None:
         code, sortie, erreur = self.lancer(["interface"], {"PATH": ""})
