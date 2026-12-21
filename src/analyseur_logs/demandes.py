@@ -222,7 +222,7 @@ class FormulaireAnomalies:
     regles: Tuple[str, ...]     # vide : toutes les fenêtres et séquences du profil
     compter: bool
     sans_incomplets: bool
-    details: bool               # rafales : jusqu'à GARDER_DETAILS_RAPPORT entrées au lieu de la première et la dernière
+    details: bool               # rafales : jusqu'à `windows.GARDER_DETAILS` entrées au lieu de la première et la dernière
 
 
 def formulaire_anomalies(donnees: Any) -> FormulaireAnomalies:

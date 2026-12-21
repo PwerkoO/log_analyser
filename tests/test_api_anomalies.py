@@ -217,6 +217,54 @@ class TestRoutes(Base):
         self.assertEqual(travail["resultat"]["publies"], 1)
         self.assertEqual(len(self.page()["lignes"]), 1)
 
+    def test_cas_limites_des_routes(self) -> None:
+        self.lancer()
+        total = self.page()["publies"]
+        self.assertEqual(self.page(debut=10 ** 6)["lignes"], [])
+        reponse = self.appeler("GET", "/api/anomalies/page", n=10 ** 6)
+        self.assertEqual(len(reponse.donnees["lignes"]), min(total, 500))
+        self.assertEqual(self.appeler("GET", "/api/anomalies/page", debut=-1).code, 400)
+        self.assertEqual(self.appeler("GET", "/api/anomalies/date", quand="").code, 400)
+
+    def test_nom_d_export_sur(self) -> None:
+        from analyseur_logs.api import nom_export
+        self.assertEqual(nom_export(None), "anomalies.csv")
+        self.assertEqual(nom_export("rafale-erreurs"), "anomalies-rafale-erreurs.csv")
+        self.assertEqual(nom_export('é "a b"\r\n;x'), "anomalies-___a_b____x.csv")
+
+    def test_remplace_par_une_recherche_puis_ferme(self) -> None:
+        self.lancer()
+        resultat = self.api.travaux.courant.resultat
+        dossiers = [os.path.dirname(c.chemin) for c in resultat.cahiers.values()]
+        self.assertTrue(all(os.path.isdir(d) for d in dossiers))
+        # Un export commencé garde les cahiers jusqu'à sa fin, même si une recherche remplace le résultat.
+        export = self.appeler("GET", "/api/anomalies/export.csv").flux
+        reponse = self.appeler("POST", "/api/recherche", {"profile": "exemple", "files": [SEQUENCE]})
+        self.assertEqual(reponse.code, 202)
+        self.api.travaux.courant.join(10)
+        self.assertTrue(all(os.path.exists(c.chemin) for c in resultat.cahiers.values()))
+        self.assertIn(b"type,regle", b"".join(export))
+        self.assertFalse(any(os.path.exists(c.chemin) for c in resultat.cahiers.values()))
+        self.assertFalse(any(os.path.isdir(d) for d in dossiers))
+        for route in ("/api/anomalies/page", "/api/anomalies/export.csv"):
+            self.assertEqual(self.appeler("GET", route).code, 409)
+
+    def test_arret_du_serveur_nettoie(self) -> None:
+        self.lancer()
+        resultat = self.api.travaux.courant.resultat
+        self.assertTrue(self.api.fermer(10))
+        self.assertFalse(any(os.path.exists(c.chemin) for c in resultat.cahiers.values()))
+
+    def test_erreur_pendant_le_rangement(self) -> None:
+        from analyseur_logs.pagination import Cahier
+        from analyseur_logs.suites import ErreurTri
+        avant = set(os.listdir(self.tmp.name))
+        with mock.patch.object(Cahier, "ecrire", side_effect=ErreurTri("disque plein")):
+            travail = self.lancer()
+        self.assertEqual(travail["statut"], "erreur")
+        self.assertIn("disque plein", " ".join(travail["messages"]))
+        self.assertEqual(set(os.listdir(self.tmp.name)) - avant, set())   # cahiers et session supprimés
+
     def test_occupe(self) -> None:
         bloque = threading.Event()
         with mock.patch("analyseur_logs.api.tache_anomalies", side_effect=lambda f, r, ctx: bloque.wait(5)):

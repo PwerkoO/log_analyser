@@ -59,6 +59,7 @@ from analyseur_logs.vues_json import (catalogue_regles, regles_du_texte, vue_ent
                                      vue_scene)
 
 TAILLE_PAGE_MAX = 1000      # lignes au plus par page demandée
+TAILLE_PAGE_ANOMALIES = 500  # détections au plus par page (chacune peut porter jusqu'à 100 entrées)
 EXEMPLES_TEST_REGLE = 20    # entrées montrées au plus quand on teste une règle (le compte, lui, est exact)
 ENTREES_DOSSIER_MAX = 5000  # éléments listés au plus par dossier (le reste est signalé)
 LOT_EXPORT = 1000           # enregistrements lus du cahier à la fois pendant l'export
@@ -294,7 +295,7 @@ class Api:
     def anomalies_page(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         resultat, regle = self._anomalies(parametres)
         debut = _entier(parametres, "debut", 0, 0)
-        n = min(_entier(parametres, "n", 200, 1), TAILLE_PAGE_MAX)
+        n = min(_entier(parametres, "n", 200, 1), TAILLE_PAGE_ANOMALIES)
         return Reponse(200, vue_page_anomalies(resultat, regle, debut, resultat.page(regle, debut, n)))
 
     def anomalies_date(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
@@ -328,9 +329,8 @@ class Api:
             return _message(409, "analyse sans liste de détections (comptage seulement)")
         flux = _flux_csv_detections(resultat, regle)
         premier = next(flux)
-        nom = "anomalies%s.csv" % ("-" + "".join(c if (c.isascii() and c.isalnum()) or c in "-_" else "_" for c in regle) if regle else "")
         return Reponse(200, flux=_reprendre(premier, flux), type_contenu="text/csv; charset=utf-8",
-                       en_tetes=[("Content-Disposition", 'attachment; filename="%s"' % nom)])
+                       en_tetes=[("Content-Disposition", 'attachment; filename="%s"' % nom_export(regle))])
 
     # ------------------------------------------------------------ règles du profil
 
@@ -510,6 +510,14 @@ class Api:
         premier = next(flux)   # ouvre la lecture tout de suite : un résultat déjà remplacé donne un 409
         return Reponse(200, flux=_reprendre(premier, flux), type_contenu="text/csv; charset=utf-8",
                        en_tetes=[("Content-Disposition", 'attachment; filename="recherche.csv"')])
+
+
+def nom_export(regle: Optional[str]) -> str:
+    """Nom du fichier CSV des détections, sûr dans un en-tête HTTP : lettres et chiffres ASCII, `-` et `_`
+    seulement (un nom de règle accentué, avec espaces ou guillemets, est remplacé caractère par caractère)."""
+    if not regle:
+        return "anomalies.csv"
+    return "anomalies-%s.csv" % "".join(c if (c.isascii() and c.isalnum()) or c in "-_" else "_" for c in regle)
 
 
 def _reprendre(premier: bytes, suite: Iterator[bytes]) -> Iterator[bytes]:

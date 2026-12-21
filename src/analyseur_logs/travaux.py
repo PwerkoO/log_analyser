@@ -272,7 +272,7 @@ class ResultatSurDisque:
         self._supprime = False
 
     def _cahiers(self) -> List[Cahier]:
-        return []
+        raise NotImplementedError   # chaque sous-classe dit quels cahiers supprimer à la fermeture
 
     @contextlib.contextmanager
     def lecture(self) -> Iterator[None]:
@@ -494,6 +494,7 @@ def tache_anomalies(formulaire: FormulaireAnomalies, reglages: Reglages, ctx: Co
                 if ctx.arret():
                     resultat.partiel = True
                     break
+            flux.close()
             resultat.copier_compteurs(detecteur)
             return resultat
         session = DossierSession(reglages.dossier)
@@ -511,15 +512,31 @@ def tache_anomalies(formulaire: FormulaireAnomalies, reglages: Reglages, ctx: Co
                 enregistrement = encoder_detection(d)
                 cahiers[None].ecrire(enregistrement)
                 cahiers[d.regle].ecrire(enregistrement)
+            flux.close()
             for cahier in cahiers.values():
                 cahier.terminer()
             resultat.copier_compteurs(detecteur)
             return resultat
         except BaseException:
-            for cahier in cahiers.values():
-                cahier.supprimer()
-            session.fermer()
+            _nettoyer(cahiers.values(), session)   # sans masquer l'erreur d'origine
             raise
+
+
+def _nettoyer(cahiers: Any, session: DossierSession) -> None:
+    """Supprime chaque cahier puis la session, même si l'un d'eux échoue (disque plein) ; journalise seulement."""
+    try:
+        for cahier in cahiers:
+            try:
+                cahier.supprimer()
+            except Exception as erreur:   # noqa: BLE001 - on continue avec les autres
+                journal.warning("suppression d'un cahier impossible : %s", erreur)
+    finally:
+        try:
+            message = session.fermer()
+            if message:
+                journal.warning("%s", message)
+        except Exception as erreur:   # noqa: BLE001
+            journal.warning("nettoyage de la session impossible : %s", erreur)
 
 
 def tache_trajectoires(formulaire: FormulaireFichiers, reglages: Reglages, ctx: Contexte) -> ResultatTrajectoires:

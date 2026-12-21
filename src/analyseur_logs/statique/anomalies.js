@@ -24,7 +24,7 @@ window.Anomalies = (function () {
 
   function ouvrir() {
     var profil = $("profil").value.trim();
-    if (!profil || profil === a.profil) { return; }
+    if (!profil) { return; }   // relu à chaque affichage : des règles ont pu changer dans l'onglet Règles
     var zone = $("ano-regles");
     poster("/api/profil", { profile: profil }).then(function (p) {
       a.profil = profil;
@@ -130,7 +130,6 @@ window.Anomalies = (function () {
       zone.appendChild(b);
     });
     $("ano-exporter").href = "/api/anomalies/export.csv" + (a.filtre ? "?regle=" + encodeURIComponent(a.filtre) : "");
-    $("ano-exporter").download = "anomalies" + (a.filtre ? "-" + a.filtre : "") + ".csv";
   }
 
   function totalFiltre() {
@@ -160,7 +159,7 @@ window.Anomalies = (function () {
         tr.appendChild(element("td", l.cle));
         tr.appendChild(element("td", l.description));
         var premiere = l.entrees[0], derniere = l.entrees[l.entrees.length - 1];
-        tr.appendChild(element("td", premiere.fichier + ":" + premiere.ligne +
+        tr.appendChild(element("td", !premiere ? "" : premiere.fichier + ":" + premiere.ligne +
           (l.entrees.length > 1 ? (l.genre === "rafale" ? " … " : " → ") + derniere.fichier + ":" + derniere.ligne : "")));
         tr.addEventListener("click", function () { montrerDetail(l, tr); });
         corps.appendChild(tr);
