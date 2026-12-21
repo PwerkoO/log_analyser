@@ -127,8 +127,19 @@ def vue_scene(scene: Any) -> Dict[str, Any]:
             "az1": [c.az1 for c in cones], "az2": [c.az2 for c in cones],
             "el1": [c.el1 for c in cones], "el2": [c.el2 for c in cones],
             "fichier": [c.fichier for c in cones], "ligne": [c.ligne for c in cones],
+            "id": [c.id for c in cones], "resultat": [c.resultat for c in cones],
+            "delai_ms": [round(c.delai / 1000, 3) if c.delai is not None else None for c in cones],
+            "tardive": [c.tardive for c in cones],
         },
         "types_cones": [{"cle": cle, "libelle": libelle, "couleur": couleur} for cle, libelle, couleur in scene.types_cones],
+        # Réponses des cônes (section `cones.results`) ; None : le profil n'en décrit pas.
+        "resultats": None if scene.fenetre_resultats is None else {
+            "fenetre_ms": round(scene.fenetre_resultats * 1000, 3),
+            "valeurs": [{"cle": cle, "libelle": libelle, "couleur": couleur} for cle, libelle, couleur in scene.valeurs_resultats],
+            "sans_reponse": {"libelle": scene.sans_reponse[0], "couleur": scene.sans_reponse[1]},
+            "reponses": scene.reponses, "tardives": scene.reponses_tardives,
+            "orphelines": scene.reponses_orphelines, "incompletes": scene.reponses_incompletes,
+        },
         "compteurs": {
             "positions_incompletes": scene.positions_incompletes, "entites_ignorees": scene.entites_ignorees,
             "positions_ignorees": scene.positions_ignorees, "cones_incomplets": scene.cones_incomplets,

@@ -359,6 +359,21 @@ Repère : X vers l'est, Y vers le nord, Z vers le haut, origine (0, 0, 0) au cen
 | `display` | durée | non | `"1s"` | Durée d'affichage d'un cône pendant la lecture (temps du log). |
 | `type` | champ `str` ou `int` | non | — | Type du cône (filtre et couleur dans l'interface). |
 | `types` | objet `valeur -> {"label", "color"}` | non | — | Libellé et couleur (`"#rrggbb"`) de types connus ; exige `type`. Un type lu mais absent de `types` est gardé, sans couleur imposée. |
+| `id` | champ `str` ou `int` | non | — | Identifiant du cône : y rattache sa réponse (`results`). Un cône sans id n'a jamais de réponse. |
+| `results` | objet | non | — | Réponse d'un cône joué (ci-dessous) ; exige `id`. |
+
+`cones.results` : une ligne de réponse qui porte l'id du cône et un résultat (par exemple un code de 1 à 7). Il n'y a pas toujours de réponse : un cône sans réponse dans la fenêtre vaut « rien trouvé ».
+
+| Clé | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `rule` | nom d'une règle d'entrée | oui | — | Entrées qui portent une réponse (peut être la règle des cônes ou une autre). |
+| `id` | champ `str` ou `int` | oui | — | Id du cône auquel la réponse se rattache (comparé en texte à `cones.id`). |
+| `value` | champ `str` ou `int` | oui | — | Résultat de la réponse. |
+| `within` | durée | non | `"100ms"` | Fenêtre de réponse après le cône. |
+| `values` | objet `valeur -> {"label", "color"}` | non | — | Libellé et couleur des résultats connus ; une valeur lue mais absente est gardée, sans couleur imposée. |
+| `none` | `{"label", "color"}` | non | `"Rien trouvé"` | Libellé et couleur d'un cône sans réponse. |
+
+Rattachement, dans l'ordre des dates : la réponse va au cône **en attente** qui porte le même id (le plus récent si un id est réutilisé). Arrivée dans `within`, c'est son résultat ; arrivée plus tard mais tant que le cône est affiché (`display`), elle est rattachée et marquée **tardive** ; sinon, ou pour un id inconnu ou un cône déjà répondu, elle est **orpheline** (comptée). Une réponse sans id ou sans valeur est **incomplète** (comptée). Seuls les cônes des dernières max(`within`, `display`) restent en attente : mémoire bornée.
 
 Une position dont l'identifiant ou une coordonnée lue est absent ou invalide (`null`, §3) est ignorée et comptée (« positions incomplètes ») ; de même pour un cône (« cônes incomplets »). Les entrées sont lues dans l'ordre des dates sur l'ensemble des fichiers (tri global, désordre rattrapé), avec `--from` / `--to`.
 

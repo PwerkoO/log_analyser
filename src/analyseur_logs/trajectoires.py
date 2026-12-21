@@ -10,9 +10,16 @@ Mémoire bornée :
   largeur des cases double et les cases voisines fusionnent. Une coupure (silence plus long que `break_after`)
   commence une nouvelle case : elle n'est jamais effacée par la réduction.
 - au plus `max_entities` entités et `max_cones` cônes ; le reste est compté, jamais gardé.
+- réponses des cônes (`cones.results`) : seuls les cônes encore en attente sont indexés par leur id, ceux joués depuis
+  moins de max(`within`, `display`) ; les plus anciens sont purgés au fil du flux trié.
+
+Réponse d'un cône : la ligne de réponse qui porte le même id. Arrivée dans `within`, c'est son résultat ; plus tard,
+tant que le cône est encore affiché (`display`), elle est rattachée mais marquée tardive ; sinon, ou si l'id n'est
+celui d'aucun cône en attente, elle est orpheline (comptée). Un cône sans réponse : « rien trouvé ».
 """
-from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from collections import deque
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tuple
 
 from analyseur_logs.config import ErreurConfig, ErreurValidation, ParamTrajectoires, Profil
 from analyseur_logs.execution import DemandeExecution
@@ -124,6 +131,10 @@ class Cone:
     el2: float
     fichier: int
     ligne: int
+    id: Optional[str] = None            # None : le cône n'a pas d'id (aucune réponse ne s'y rattache)
+    resultat: Optional[str] = None      # valeur de la réponse ; None : pas de réponse
+    delai: Optional[int] = None         # µs entre le cône et sa réponse
+    tardive: bool = False               # réponse arrivée après `within`
 
 
 @dataclass
@@ -140,6 +151,13 @@ class Scene:
     positions_ignorees: int = 0                            # positions de ces entités
     cones_incomplets: int = 0
     cones_ignores: int = 0                                 # au-delà de max_cones
+    fenetre_resultats: Optional[float] = None              # secondes ; None : pas de section `results`
+    valeurs_resultats: List[Tuple[str, str, Optional[str]]] = field(default_factory=list)   # comme types_cones
+    sans_reponse: Tuple[str, Optional[str]] = ("", None)   # libellé et couleur de « pas de réponse »
+    reponses: int = 0                                      # réponses rattachées à un cône
+    reponses_tardives: int = 0
+    reponses_orphelines: int = 0                           # id d'aucun cône en attente (ou cône déjà répondu)
+    reponses_incompletes: int = 0                          # id ou valeur absent ou invalide
     debut: Optional[int] = None
     fin: Optional[int] = None
     complet: bool = True
@@ -149,10 +167,11 @@ class Collecteur:
     """Range le flux trié des événements des deux règles dans une `Scene`."""
 
     def __init__(self, param: ParamTrajectoires, index_positions: int, index_cones: Optional[int],
-                 champs: Sequence[str], fichiers: Tuple[str, ...]) -> None:
+                 champs: Sequence[str], fichiers: Tuple[str, ...], index_resultats: Optional[int] = None) -> None:
         self.param = param
         self.index_positions = index_positions
         self.index_cones = index_cones
+        self.index_resultats = index_resultats
         rang = {nom: i for i, nom in enumerate(champs)}
         p = param.positions
         self._pos = (tuple(rang[n] for n in p.entite), rang[p.x], rang[p.y], rang[p.z] if p.z is not None else None)
@@ -168,6 +187,18 @@ class Collecteur:
                            c.affichage.total_seconds() if c is not None else None,
                            [(ty.cle, ty.libelle, ty.couleur) for ty in c.types] if c is not None else [])
         self._types_vus = set(ty.cle for ty in c.types) if c is not None else set()  # type: Set[str]
+        self._i_id = rang[c.id] if c is not None and c.id is not None else None
+        r = c.resultats if c is not None else None
+        self._res = None if r is None else (rang[r.id], rang[r.valeur])
+        self._fenetre = int(r.fenetre.total_seconds() * 1000000) if r is not None else 0
+        self._garde = max(self._fenetre, int(c.affichage.total_seconds() * 1000000)) if r is not None and c is not None else 0
+        self._en_attente = {}  # type: Dict[str, int]                # id -> indice du cône dans scene.cones
+        self._file = deque()  # type: Deque[Tuple[int, str, int]]    # (t, id, indice), dans l'ordre du flux
+        self.scene.valeurs_resultats = [(v.cle, v.libelle, v.couleur) for v in r.valeurs] if r is not None else []
+        self._valeurs_vues = set(v.cle for v in r.valeurs) if r is not None else set()  # type: Set[str]
+        if r is not None:
+            self.scene.fenetre_resultats = r.fenetre.total_seconds()
+            self.scene.sans_reponse = (r.aucun.libelle, r.aucun.couleur)
 
     def ajouter(self, evenement: Evenement) -> None:
         t, fichier, ligne, regle, _, valeurs = evenement
@@ -176,8 +207,12 @@ class Collecteur:
         s.fin = t
         if regle == self.index_positions:
             self._position(t, fichier, ligne, valeurs)
+        if self._res is not None:
+            self._purger(t)
         if regle == self.index_cones:
             self._cone_lu(t, fichier, ligne, valeurs)
+        if regle == self.index_resultats:
+            self._reponse(t, valeurs)
 
     def _position(self, t: int, fichier: int, ligne: int, valeurs: Tuple[Any, ...]) -> None:
         i_ent, i_x, i_y, i_z = self._pos
@@ -223,7 +258,41 @@ class Collecteur:
             self._types_vus.add(cle)
             self.scene.types_cones.append((cle, cle, None))
         a1, a2, e1, e2 = (float(a) for a in angles)
-        self.scene.cones.append(Cone(t, cle, a1, a2, e1, e2, fichier, ligne))
+        ident = valeurs[self._i_id] if self._i_id is not None else None
+        ident = str(ident) if ident is not None else None
+        self.scene.cones.append(Cone(t, cle, a1, a2, e1, e2, fichier, ligne, ident))
+        if ident is not None and self._res is not None:
+            self._en_attente[ident] = len(self.scene.cones) - 1   # un id réutilisé : le cône le plus récent
+            self._file.append((t, ident, len(self.scene.cones) - 1))
+
+    def _purger(self, t: int) -> None:
+        """Oublie les cônes joués depuis plus longtemps que la garde : une réponse plus tardive sera orpheline."""
+        while self._file and t - self._file[0][0] > self._garde:
+            _, ident, indice = self._file.popleft()
+            if self._en_attente.get(ident) == indice:
+                del self._en_attente[ident]
+
+    def _reponse(self, t: int, valeurs: Tuple[Any, ...]) -> None:
+        i_id, i_val = self._res   # type: ignore[misc]
+        ident, valeur = valeurs[i_id], valeurs[i_val]
+        s = self.scene
+        if ident is None or valeur is None:
+            s.reponses_incompletes += 1
+            return
+        indice = self._en_attente.pop(str(ident), None)
+        if indice is None:
+            s.reponses_orphelines += 1
+            return
+        cle = str(valeur)
+        if cle not in self._valeurs_vues:
+            self._valeurs_vues.add(cle)
+            s.valeurs_resultats.append((cle, cle, None))
+        cone = s.cones[indice]
+        delai = t - cone.t
+        tardive = delai > self._fenetre
+        s.cones[indice] = replace(cone, resultat=cle, delai=delai, tardive=tardive)
+        s.reponses += 1
+        s.reponses_tardives += tardive
 
 
 def parametres(profil: Profil) -> ParamTrajectoires:
@@ -234,14 +303,19 @@ def parametres(profil: Profil) -> ParamTrajectoires:
 
 
 def demande(param: ParamTrajectoires, depuis: Optional[int] = None, jusqua: Optional[int] = None) -> DemandeExecution:
-    """Règles et champs à lire : ceux des positions, puis ceux des cônes (sans doublon)."""
+    """Règles et champs à lire : ceux des positions, puis ceux des cônes et de leurs réponses (sans doublon)."""
     p, c = param.positions, param.cones
-    regles = [p.regle] + ([c.regle] if c is not None and c.regle != p.regle else [])
+    regles = [p.regle]
     champs = list(p.entite) + [p.x, p.y] + ([p.z] if p.z is not None else [])
     if c is not None:
+        regles.append(c.regle)
         champs += ([c.type] if c.type is not None else []) + [c.azimut_debut, c.azimut_fin, c.elevation_debut,
                                                               c.elevation_fin]
-    return DemandeExecution(tuple(regles), tuple(dict.fromkeys(champs)), depuis, jusqua)
+        champs += [c.id] if c.id is not None else []
+        if c.resultats is not None:
+            regles.append(c.resultats.regle)
+            champs += [c.resultats.id, c.resultats.valeur]
+    return DemandeExecution(tuple(dict.fromkeys(regles)), tuple(dict.fromkeys(champs)), depuis, jusqua)
 
 
 def analyser(fichiers: Sequence[str], texte_profil: str, source_profil: str, reglages: Reglages = Reglages(),
@@ -264,9 +338,11 @@ def analyser(fichiers: Sequence[str], texte_profil: str, source_profil: str, reg
                 avertir(avertissement)
         index = {r.name: r.index for r in a.profil.rules}
         cones = param.cones
+        resultats = cones.resultats if cones is not None else None
         collecteur = Collecteur(param, index[param.positions.regle],
                                 index[cones.regle] if cones is not None else None,
-                                a.calcul_execution.champs, a.fichiers)
+                                a.calcul_execution.champs, a.fichiers,
+                                index[resultats.regle] if resultats is not None else None)
         bilan = a.lire()
         if bilan.complet:
             for evenement in a.evenements():

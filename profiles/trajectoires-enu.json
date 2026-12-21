@@ -34,7 +34,17 @@
         "el_debut": {"source": "message", "regex": "\\belStart(?:\\s*[=:]\\s*|\\s+)(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
         "el_fin": {"source": "message", "regex": "\\belStop(?:\\s*[=:]\\s*|\\s+)(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
         "az_debut": {"source": "message", "regex": "\\bazStart(?:\\s*[=:]\\s*|\\s+)(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
-        "az_fin": {"source": "message", "regex": "\\bazStop(?:\\s*[=:]\\s*|\\s+)(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true}
+        "az_fin": {"source": "message", "regex": "\\bazStop(?:\\s*[=:]\\s*|\\s+)(?P<v>[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)", "type": "float", "exponent": true},
+        "cone_id": {"source": "message", "regex": "\\bid\\s*[=:]\\s*(?P<v>[^,}\\s]+)", "type": "str"}
+      }
+    },
+    {
+      "name": "reponse",
+      "match": {"field": "message", "regex": "\\bBeam result \\{"},
+      "action": "extract",
+      "fields": {
+        "reponse_id": {"source": "message", "regex": "\\bid\\s*[=:]\\s*(?P<v>[^,}\\s]+)", "type": "str"},
+        "resultat": {"source": "message", "regex": "\\bresult\\s*[=:]\\s*(?P<v>\\d+)", "type": "str"}
       }
     }
   ],
@@ -55,7 +65,24 @@
       "azimuth_start": "az_debut", "azimuth_end": "az_fin",
       "elevation_start": "el_debut", "elevation_end": "el_fin",
       "range": 300000,
-      "display": "1s"
+      "display": "1s",
+      "id": "cone_id",
+      "results": {
+        "rule": "reponse",
+        "id": "reponse_id",
+        "value": "resultat",
+        "within": "100ms",
+        "values": {
+          "1": {"label": "Résultat 1", "color": "#3fb950"},
+          "2": {"label": "Résultat 2", "color": "#9bd44a"},
+          "3": {"label": "Résultat 3", "color": "#e3d04a"},
+          "4": {"label": "Résultat 4", "color": "#f0a03c"},
+          "5": {"label": "Résultat 5", "color": "#b48cff"},
+          "6": {"label": "Résultat 6", "color": "#e06c9f"},
+          "7": {"label": "Résultat 7", "color": "#f85149"}
+        },
+        "none": {"label": "Rien trouvé", "color": "#6e7b8f"}
+      }
     }
   }
 }

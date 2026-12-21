@@ -60,8 +60,12 @@ CLES_TRAJECTOIRES = ("unit", "max_points", "max_entities", "max_cones", "positio
 CLES_POSITIONS = ("rule", "entity", "entity_separator", "x", "y", "z", "break_after")
 SEPARATEUR_ENTITE_DEFAUT = "."   # `entity` en liste de champs : valeurs jointes (grammaire §13)
 CLES_CONES = ("rule", "type", "azimuth_start", "azimuth_end", "elevation_start", "elevation_end", "range", "display",
-              "types")
+              "types", "id", "results")
 CLES_TYPE_CONE = ("label", "color")
+# `cones.results` : réponse à un cône joué, rattachée par son id dans une fenêtre de temps (grammaire §13).
+CLES_RESULTATS = ("rule", "id", "value", "within", "values", "none")
+FENETRE_RESULTAT_DEFAUT = datetime.timedelta(milliseconds=100)
+LIBELLE_SANS_REPONSE = "Rien trouvé"
 UNITES_DISTANCE = ("m", "km")
 MAX_POINTS_DEFAUT = 20000          # points d'une entité envoyés à l'affichage (après réduction)
 MAX_ENTITES_DEFAUT = 100
@@ -276,6 +280,17 @@ class TypeCone:
 
 
 @dataclass(frozen=True)
+class ParamResultats:
+    """`trajectories.cones.results` : réponse d'un cône, rattachée par son id ; sans réponse dans `fenetre`, rien trouvé."""
+    regle: str
+    id: str                             # champ de l'id dans la ligne de réponse
+    valeur: str                         # champ du résultat
+    fenetre: datetime.timedelta         # au-delà : réponse tardive (encore rattachée tant que le cône est affiché)
+    valeurs: Tuple[TypeCone, ...]       # libellé et couleur de chaque valeur connue
+    aucun: TypeCone                     # libellé et couleur de « pas de réponse »
+
+
+@dataclass(frozen=True)
 class ParamCones:
     """`trajectories.cones` : secteurs partant de l'origine, bornés en azimut et en élévation (degrés)."""
     regle: str
@@ -287,6 +302,8 @@ class ParamCones:
     portee: float                       # dans l'unité des positions
     affichage: datetime.timedelta       # durée d'affichage d'un cône (temps du log)
     types: Tuple[TypeCone, ...]
+    id: Optional[str] = None            # champ de l'id du cône (rattache les réponses)
+    resultats: Optional[ParamResultats] = None
 
 
 @dataclass(frozen=True)
@@ -1476,10 +1493,38 @@ class _Validateur:
         types = self.types_cones(v.get("types", {}), _cle(chemin, "types"))
         if "types" in v and type_ is None and "type" not in v:
             self.err(_cle(chemin, "types"), "exige « type » (champ qui porte le type de chaque cône)")
+        id_ = self.champ_lu(v, "id", chemin, ("str", "int"), obligatoire=False)
+        resultats = None  # type: Optional[ParamResultats]
+        if "results" in v:
+            if "id" not in v:
+                self.err(_cle(chemin, "results"), "exige « id » (champ qui porte l'id de chaque cône)")
+            resultats = self.resultats_cones(v["results"], _cle(chemin, "results"), par_nom)
         if len(self.erreurs) != avant or regle is None or None in angles or affichage is None:
             return None
         return ParamCones(regle, type_, angles[0], angles[1], angles[2], angles[3], float(portee), affichage,  # type: ignore
-                          types)
+                          types, id_, resultats)
+
+    def resultats_cones(self, v: Any, chemin: str, par_nom: Dict[str, Regle]) -> Optional[ParamResultats]:
+        """`cones.results` : règle de la réponse, champs de l'id et du résultat, fenêtre, libellés des valeurs."""
+        if not isinstance(v, dict):
+            self.err(chemin, "objet attendu (« rule », « id », « value »…)")
+            return None
+        avant = len(self.erreurs)
+        for cle in v:
+            if cle not in CLES_RESULTATS:
+                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_RESULTATS))
+        regle = self.regle_d_entree(v, chemin, par_nom)
+        id_ = self.champ_lu(v, "id", chemin, ("str", "int"))
+        valeur = self.champ_lu(v, "value", chemin, ("str", "int"))
+        fenetre = self.duree(v, "within", chemin) if "within" in v else FENETRE_RESULTAT_DEFAUT
+        valeurs = self.types_cones(v.get("values", {}), _cle(chemin, "values"))
+        aucun = TypeCone("", LIBELLE_SANS_REPONSE, None)
+        if "none" in v:
+            lus = self.types_cones({"none": v["none"]}, chemin)
+            aucun = TypeCone("", lus[0].libelle, lus[0].couleur) if lus else aucun
+        if len(self.erreurs) != avant or None in (regle, id_, valeur, fenetre):
+            return None
+        return ParamResultats(regle, id_, valeur, fenetre, valeurs, aucun)  # type: ignore[arg-type]
 
     def types_cones(self, v: Any, chemin: str) -> Tuple[TypeCone, ...]:
         if not isinstance(v, dict):
