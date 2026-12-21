@@ -421,7 +421,7 @@ class Api:
     def _vue_regles(self, argument: str, chemin: str, texte: str, sha256: str) -> Dict[str, Any]:
         profil, erreurs = self._valider(texte, chemin)
         cible, raison = cible_modifiable(argument, self.env)
-        modifiable = cible is not None and not raison and os.path.abspath(cible) == os.path.abspath(chemin)
+        modifiable = cible is not None and not raison and os.path.realpath(cible) == os.path.realpath(chemin)
         vue = vue_regles(argument, chemin, texte, sha256, profil, erreurs, modifiable, raison)
         vue["catalogue"] = catalogue_regles()
         return vue
@@ -461,7 +461,7 @@ class Api:
     def regles_enregistrer(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         argument, chemin, _, texte = self._texte_edite(corps)
         cible, raison = cible_modifiable(argument, self.env)
-        if cible is None or raison or os.path.abspath(cible) != os.path.abspath(chemin):
+        if cible is None or raison or os.path.realpath(cible) != os.path.realpath(chemin):
             return _message(403, raison or "lecture seule")
         profil, erreurs = self._valider(texte, chemin)
         if profil is None:

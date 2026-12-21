@@ -67,6 +67,16 @@ class TestOuvrir(Base):
         self.assertFalse(vue["modifiable"])
         self.assertIn("lecture seule", vue["raison"])
 
+    def test_chemin_d_un_profil_des_dossiers_modifiable(self) -> None:
+        # Chrome garde souvent le chemin dans le champ Profil : il suffit qu'il désigne un profil des dossiers.
+        vue = self.ouvrir(self.chemin)
+        self.assertTrue(vue["modifiable"], vue.get("raison"))
+        texte = self.lire().replace('"count": 5', '"count": 6')
+        reponse = self.appeler("POST", "/api/regles/enregistrer", {"profil": self.chemin, "sha256": vue["sha256"],
+                                                                   "texte": texte})
+        self.assertEqual(reponse.code, 200, reponse.donnees)
+        self.assertEqual(self.lire(), texte)
+
     def test_profil_invalide_ou_illisible_reste_ouvrable(self) -> None:
         texte = self.lire().replace('"count": 5', '"count": 0')
         with open(self.chemin, "w", encoding="utf-8") as f:

@@ -72,6 +72,14 @@ window.Regles = (function () {
     afficher();   // ajoute les erreurs de validation sous ces messages
   }
 
+  // Barre du bas : état des modifications ; en lecture seule, pourquoi le bouton Enregistrer est grisé.
+  function majModifie() {
+    var texte = r.modifie ? "Modifications non enregistrées" : "Aucune modification";
+    if (!r.vue.modifiable) { texte += " — " + r.vue.raison; }
+    $("rg-modifie").textContent = texte;
+    $("rg-modifie").classList.toggle("avertissement", r.modifie || !r.vue.modifiable);
+  }
+
   function majColonnes() {
     var visibles = Array.prototype.filter.call($("rg-corps").children, function (e) { return !e.hidden; });
     $("rg-corps").classList.toggle("seul", visibles.length < 2);
@@ -94,10 +102,10 @@ window.Regles = (function () {
     $("rg-liste").parentNode.hidden = r.brut;
     if (r.brut) { fermerEditeur(); }
     $("rg-enregistrer").disabled = !v.modifiable || !r.modifie || r.erreurs.length > 0;
-    $("rg-enregistrer").title = r.erreurs.length ? "corrigez d'abord les erreurs signalées" : "";
+    $("rg-enregistrer").title = !v.modifiable ? v.raison
+      : (r.erreurs.length ? "corrigez d'abord les erreurs signalées" : "");
     $("rg-abandonner").disabled = !r.modifie;
-    $("rg-modifie").textContent = r.modifie ? "Modifications non enregistrées" : "Aucune modification";
-    $("rg-modifie").classList.toggle("avertissement", r.modifie);
+    majModifie();
     afficherErreursGenerales();
     if (!r.brut) { afficherListe(); }
     majColonnes();
@@ -677,7 +685,7 @@ window.Regles = (function () {
     });
     $("rg-bascule-brut").addEventListener("click", basculerBrut);
     $("rg-texte").addEventListener("input", function () {
-      if (!r.modifie) { r.modifie = true; $("rg-modifie").textContent = "Modifications non enregistrées"; $("rg-enregistrer").disabled = !r.vue.modifiable; $("rg-abandonner").disabled = false; }
+      if (!r.modifie) { r.modifie = true; majModifie(); $("rg-enregistrer").disabled = !r.vue.modifiable; $("rg-abandonner").disabled = false; }
     });
     document.querySelectorAll(".rg-ajouter").forEach(function (b) { b.addEventListener("click", function () { ajouter(b.dataset.kind); }); });
     $("rg-fermer").addEventListener("click", function () { fermerEditeur(); afficherListe(); });

@@ -21,7 +21,7 @@ def dossiers_profils(environnement: Mapping[str, str]) -> List[str]:
     return [d for d in valeur.split(os.pathsep) if d.strip()]
 
 
-def _est_un_chemin(argument: str) -> bool:
+def est_un_chemin(argument: str) -> bool:
     return (os.sep in argument or "/" in argument or (os.altsep is not None and os.altsep in argument)
             or argument.lower().endswith(SUFFIXE) or os.path.exists(argument))
 
@@ -35,7 +35,7 @@ def resoudre_profil(argument: str, environnement: Mapping[str, str]) -> str:
 
     Lève `ErreurConfig` si c'est un nom que aucun dossier ne contient.
     """
-    if _est_un_chemin(argument):
+    if est_un_chemin(argument):
         return argument
     dossiers = dossiers_profils(environnement)
     for dossier in dossiers:

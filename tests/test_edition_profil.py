@@ -203,13 +203,31 @@ class TestEnregistrement(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_cible_par_nom_seulement(self) -> None:
+    def test_cible_par_nom_ou_par_chemin_connu(self) -> None:
         self.assertEqual(cible_modifiable("exemple", self.env), (self.chemin, ""))
-        chemin, raison = cible_modifiable(self.chemin, self.env)   # un chemin n'est jamais un nom de profil
-        self.assertIsNone(chemin)
-        self.assertIn("lecture seule", raison)
+        # Le chemin d'un profil des dossiers, même écrit autrement : modifiable, chemin de la liste rendu.
+        autrement = os.path.join(self.dossier, ".", "exemple.json")
+        self.assertEqual(cible_modifiable(autrement, self.env), (self.chemin, ""))
         self.assertIn("lecture seule", cible_modifiable("absent", self.env)[1])
         self.assertIn("lecture seule", cible_modifiable("exemple", {})[1])
+        self.assertIn("lecture seule", cible_modifiable(self.chemin, {})[1])
+
+    def test_chemin_hors_des_dossiers(self) -> None:
+        ailleurs = os.path.join(self.tmp.name, "ailleurs.json")
+        shutil.copy(self.chemin, ailleurs)
+        chemin, raison = cible_modifiable(ailleurs, self.env)
+        self.assertIsNone(chemin)
+        self.assertIn("ANALYSEUR_LOGS_PROFILS=%s" % self.tmp.name, raison)
+        self.assertIn("« ailleurs »", raison)
+
+    def test_lien_vers_un_profil_des_dossiers(self) -> None:
+        lien = os.path.join(self.tmp.name, "lien.json")
+        os.symlink(self.chemin, lien)
+        self.assertEqual(cible_modifiable(lien, self.env), (self.chemin, ""))   # écrit le fichier de la liste
+
+    def test_raison_dit_comment_faire(self) -> None:
+        self.assertIn("n'est pas défini", cible_modifiable("exemple", {})[1])
+        self.assertIn("« absent » n'est dans aucun dossier", cible_modifiable("absent", self.env)[1])
 
     def test_profil_masque_refuse(self) -> None:
         autre = os.path.join(self.tmp.name, "premier")

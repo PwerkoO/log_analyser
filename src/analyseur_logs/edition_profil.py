@@ -29,7 +29,7 @@ import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from analyseur_logs.config import ACTIONS, OPERATEURS_TEXTE, TAILLE_MAX_PROFIL, Profil
-from analyseur_logs.profils import SUFFIXE, lister_profils
+from analyseur_logs.profils import SUFFIXE, VARIABLE, dossiers_profils, est_un_chemin, lister_profils
 
 BOM = "﻿"
 _ENTIER = re.compile(r"[+-]?[0-9]+\Z")
@@ -309,15 +309,35 @@ def depuis_editeur(regles: List[Any], profil: Optional[Profil]) -> List[Any]:
 
 # ------------------------------------------------------------------ profil cible et enregistrement
 
+def raison_lecture_seule(nom: str, env: Mapping[str, str]) -> str:
+    """Pourquoi le profil `nom` ne se modifie pas dans l'interface, et comment faire pour qu'il le puisse."""
+    if est_un_chemin(nom):   # chemin hors des dossiers de profils (sinon `cible_modifiable` l'aurait trouvé)
+        base = os.path.basename(nom)
+        if base.lower().endswith(SUFFIXE):
+            base = base[:-len(SUFFIXE)]
+        return ("lecture seule : ce fichier n'est dans aucun dossier de %s. Pour le modifier, relancez "
+                "l'interface avec %s=%s (son nom de profil sera « %s »)"
+                % (VARIABLE, VARIABLE, os.path.dirname(os.path.abspath(nom)), base))
+    if not dossiers_profils(env):
+        return ("lecture seule : %s n'est pas défini. Pour modifier ce profil, relancez l'interface avec "
+                "%s=<dossier des profils>" % (VARIABLE, VARIABLE))
+    return "lecture seule : « %s » n'est dans aucun dossier de %s" % (nom, VARIABLE)
+
+
 def cible_modifiable(nom: str, env: Mapping[str, str]) -> Tuple[Optional[str], str]:
     """(chemin, "") du profil `nom` s'il peut être réécrit ; sinon (chemin ou None, raison pour la page).
 
-    Seuls les profils trouvés par leur nom dans les dossiers de `ANALYSEUR_LOGS_PROFILS` s'écrivent : un
-    chemin tapé dans la page s'ouvre en lecture seule (le serveur n'écrit jamais un chemin reçu)."""
-    trouves = [(chemin, masque) for n, chemin, masque in lister_profils(env) if n == nom and masque is None]
+    Seuls les profils des dossiers de `ANALYSEUR_LOGS_PROFILS` s'écrivent. Un chemin tapé dans la page
+    désigne le même fichier qu'un profil de ces dossiers (même chemin réel, non masqué) : c'est le chemin
+    de la liste qui est rendu, jamais celui reçu ; tout autre chemin s'ouvre en lecture seule."""
+    if est_un_chemin(nom):
+        reel = os.path.realpath(nom)
+        trouves = [(chemin, masque) for _, chemin, masque in lister_profils(env)
+                   if masque is None and os.path.realpath(chemin) == reel]
+    else:
+        trouves = [(chemin, masque) for n, chemin, masque in lister_profils(env) if n == nom and masque is None]
     if not trouves:
-        return None, ("lecture seule : seuls les profils des dossiers de ANALYSEUR_LOGS_PROFILS, choisis par leur "
-                      "nom, se modifient dans l'interface")
+        return None, raison_lecture_seule(nom, env)
     chemin = trouves[0][0]
     dossier = os.path.dirname(chemin)
     if os.path.islink(chemin) or not os.path.isfile(chemin):
