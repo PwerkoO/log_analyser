@@ -21,7 +21,7 @@ import traceback
 from typing import Any, Callable, Dict, Iterator, List, Optional, TextIO, Tuple
 
 from analyseur_logs import __version__
-from analyseur_logs.anomalies import Detecteur, regles_multi
+from analyseur_logs.anomalies import Detecteur, filtre_anomalies, regles_anomalies, regles_multi
 from analyseur_logs.aide import (AIDE_COMMANDES, DESCRIPTION_GENERALE, DESCRIPTIONS, EPILOGUE_GENERAL, PROG,
                                  ParseurFr, suggestion)
 from analyseur_logs.profils import VARIABLE as VARIABLE_PROFILS, dossiers_profils, lister_profils, resoudre_profil
@@ -690,24 +690,7 @@ def _regles_anomalies(profil: Profil, noms: Optional[List[str]], exiger: bool = 
                       source: str = SOURCE_ANOMALIES) -> List[str]:
     """Règles à appliquer : celles demandées par `--rule` (fenêtres et séquences seulement), sinon toutes.
     Sans aucune règle de ce genre dans le profil : erreur, ou liste vide si `exiger` est faux (`report`)."""
-    multi = regles_multi(profil)
-    if not multi and (exiger or noms):
-        raise _erreur_option("(profil)", "aucune règle de fenêtre ni de séquence dans ce profil", source)
-    if not multi:
-        return []
-    if not noms:
-        return list(multi)
-    par_nom = {r.name: r for r in profil.rules}
-    erreurs = []  # type: List[ErreurValidation]
-    for j, nom in enumerate(noms):
-        if nom not in par_nom:
-            erreurs.append(ErreurValidation("--rule[%d]" % j, "règle inconnue « %s »" % nom))
-        elif nom not in multi:
-            erreurs.append(ErreurValidation("--rule[%d]" % j, "« %s » est une règle d'entrée : seules les règles "
-                                            "de fenêtre et de séquence détectent des anomalies" % nom))
-    if erreurs:
-        raise ErreurConfig(source, erreurs)
-    return list(dict.fromkeys(noms))
+    return regles_anomalies(profil, noms, source, "--rule", exiger)
 
 
 @contextlib.contextmanager
@@ -759,7 +742,7 @@ def _report(args: argparse.Namespace) -> int:
     jusqua = lire_date(args.jusqua, "--to", SOURCE_REPORT) if args.jusqua is not None else None
     if depuis is not None and jusqua is not None and depuis >= jusqua:
         raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_REPORT)
-    filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in regles), depuis, jusqua)
+    filtre = filtre_anomalies(profil, regles, depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     fichiers = _fichiers(args)
     if args.output is not None:
@@ -841,7 +824,7 @@ def _anomalies(args: argparse.Namespace) -> int:
     jusqua = lire_date(args.jusqua, "--to", SOURCE_ANOMALIES) if args.jusqua is not None else None
     if depuis is not None and jusqua is not None and depuis >= jusqua:
         raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_ANOMALIES)
-    filtre = FiltreMulti(frozenset(r.index for r in profil.rules if r.name in choisies), depuis, jusqua)
+    filtre = filtre_anomalies(profil, choisies, depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     _sortie_tolerante()
     with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,

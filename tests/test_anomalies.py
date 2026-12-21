@@ -8,7 +8,8 @@ import unittest
 from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
-from analyseur_logs.anomalies import Detecteur, regles_multi
+from analyseur_logs.anomalies import Detecteur, filtre_anomalies, regles_anomalies, regles_multi
+from analyseur_logs.config import ErreurConfig
 from analyseur_logs.config import charger_profil_texte, lire_texte_profil
 from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.moteur import FiltreMulti, analyser_fichier, microsecondes
@@ -90,6 +91,17 @@ class TestFlux(unittest.TestCase):
                                           filtre=FiltreMulti(regles=frozenset({4}), jusqua=jusqua))
         self.assertEqual(manques, [])
         self.assertEqual(sorted(d.cle[0] for d in incomplets), ["R2", "R3", "R4", "R6"])
+
+    def test_dates_de_fin_croissantes_sur_tout_le_flux(self) -> None:
+        # Rafales, suivis, manques puis incomplets (triés par échéance) : la fin ne recule jamais, ce qui permet
+        # de ranger les détections dans un cahier paginé et d'y sauter à une date (interface).
+        jusqua = microsecondes(datetime.datetime(2026, 10, 28, 19, 0, 20))
+        for chemins, fin in (([fixture("sequence.log"), fixture("rafale.log")], None),
+                             ([fixture("sequence.log")], jusqua)):
+            manques, incomplets, _ = detecter(chemins, jusqua=fin)
+            fins = [d.fin for d in manques + incomplets]
+            self.assertEqual(fins, sorted(fins))
+        self.assertGreater(len(incomplets), 1)
 
     def test_sans_incomplets(self) -> None:
         with Analyse([fixture("sequence.log")], lire_texte_profil(EXEMPLE), "exemple", Reglages(processus=1)) as a:
@@ -224,3 +236,30 @@ class TestPlusieursFichiers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReglesAnomalies(unittest.TestCase):
+    def setUp(self) -> None:
+        self.profil = charger_profil_texte(lire_texte_profil(EXEMPLE))
+
+    def test_toutes_par_defaut_sans_doublon(self) -> None:
+        self.assertEqual(regles_anomalies(self.profil, None, "<s>"), list(regles_multi(self.profil)))
+        self.assertEqual(regles_anomalies(self.profil, ["requete-repondue", "requete-repondue"], "<s>"),
+                         ["requete-repondue"])
+
+    def test_erreurs_avec_le_nom_de_l_option(self) -> None:
+        with self.assertRaises(ErreurConfig) as contexte:
+            regles_anomalies(self.profil, ["rafale-erreurs", "inconnue", "erreur-lente"], "formulaire", "anomaly_rules")
+        self.assertEqual([e.chemin for e in contexte.exception.erreurs], ["anomaly_rules[1]", "anomaly_rules[2]"])
+        self.assertIn("règle d'entrée", contexte.exception.erreurs[1].message)
+
+    def test_profil_sans_regle_multi(self) -> None:
+        texte = json.dumps({"version": 1, "name": "x", "start_line": "^(?P<m>.*)$", "rules": []})
+        profil = charger_profil_texte(texte)
+        with self.assertRaises(ErreurConfig):
+            regles_anomalies(profil, None, "<s>")
+        self.assertEqual(regles_anomalies(profil, None, "<s>", exiger=False), [])
+
+    def test_filtre(self) -> None:
+        filtre = filtre_anomalies(self.profil, ["rafale-erreurs"], 1, 2)
+        self.assertEqual((filtre.regles, filtre.depuis, filtre.jusqua), (frozenset({3}), 1, 2))

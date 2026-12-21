@@ -10,11 +10,11 @@ Fin de flux : un A en attente dont l'échéance est antérieure à la dernière 
 **manque** ; sinon c'est un **incomplet** (on ne sait pas si B serait venu), compté à part. Une
 analyse annulée ne doit pas appeler `terminer`.
 """
-from typing import Collection, Dict, Iterator, List, Optional, Tuple
+from typing import Collection, Dict, Iterator, List, Optional, Sequence as Suite, Tuple
 
-from analyseur_logs.config import Profil, RegleFenetre, RegleSequence
+from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, RegleFenetre, RegleSequence
 from analyseur_logs.detection import Detection
-from analyseur_logs.moteur import CLE, FICHIER, LIGNE, REGLE, ROLE, T, Evenement, microsecondes
+from analyseur_logs.moteur import CLE, FICHIER, LIGNE, REGLE, ROLE, T, Evenement, FiltreMulti, microsecondes
 from analyseur_logs.ordre import Analyse
 from analyseur_logs.sequences import Sequence
 from analyseur_logs.windows import GARDER_EXTREMITES, Fenetre
@@ -23,6 +23,37 @@ from analyseur_logs.windows import GARDER_EXTREMITES, Fenetre
 def regles_multi(profil: Profil) -> Tuple[str, ...]:
     """Noms des règles de fenêtre et de séquence du profil, dans l'ordre."""
     return tuple(r.name for r in profil.rules if isinstance(r, (RegleFenetre, RegleSequence)))
+
+
+def regles_anomalies(profil: Profil, noms: Optional[Suite[str]], source: str, option: str = "--rule",
+                     exiger: bool = True) -> List[str]:
+    """Règles à appliquer : celles demandées (fenêtres et séquences seulement), sinon toutes, sans doublon.
+    Sans aucune règle de ce genre dans le profil : `ErreurConfig`, ou liste vide si `exiger` est faux (`report`).
+    `option` nomme le réglage dans les erreurs (`--rule[1]` en CLI, `anomaly_rules[1]` dans l'interface)."""
+    multi = regles_multi(profil)
+    if not multi and (exiger or noms):
+        raise ErreurConfig(source, [ErreurValidation("(profil)", "aucune règle de fenêtre ni de séquence dans ce profil")])
+    if not multi:
+        return []
+    if not noms:
+        return list(multi)
+    par_nom = {r.name: r for r in profil.rules}
+    erreurs = []  # type: List[ErreurValidation]
+    for j, nom in enumerate(noms):
+        if nom not in par_nom:
+            erreurs.append(ErreurValidation("%s[%d]" % (option, j), "règle inconnue « %s »" % nom))
+        elif nom not in multi:
+            erreurs.append(ErreurValidation("%s[%d]" % (option, j), "« %s » est une règle d'entrée : seules les "
+                                            "règles de fenêtre et de séquence détectent des anomalies" % nom))
+    if erreurs:
+        raise ErreurConfig(source, erreurs)
+    return list(dict.fromkeys(noms))
+
+
+def filtre_anomalies(profil: Profil, choisies: Collection[str], depuis: Optional[int],
+                     jusqua: Optional[int]) -> FiltreMulti:
+    """Événements à garder pendant la lecture : ceux des règles choisies, dans la période (µs)."""
+    return FiltreMulti(frozenset(r.index for r in profil.rules if r.name in choisies), depuis, jusqua)
 
 
 class Detecteur:
@@ -127,7 +158,8 @@ class Detecteur:
             raise RuntimeError("terminer() ne peut être appelé qu'une fois")
         self._termine = True
         manques = self._expirer(t_fin) if t_fin is not None else []
-        incomplets = [d for s in self._liste for d in s.incomplets()]
+        # Triés par échéance : la date de fin reste croissante sur tout le flux (pages et saut à une date).
+        incomplets = sorted((d for s in self._liste for d in s.incomplets()), key=lambda d: (d.fin, d.debut))
         for d in incomplets:
             self.incomplets[d.regle] = self.incomplets.get(d.regle, 0) + 1
         return manques, incomplets
