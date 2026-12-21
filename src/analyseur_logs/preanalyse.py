@@ -19,7 +19,8 @@ import heapq
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
-from analyseur_logs.config import Controle, Profil, RegleEntree
+from analyseur_logs.aide import suggestion
+from analyseur_logs.config import Controle, ErreurConfig, ErreurValidation, Profil, RegleEntree
 from analyseur_logs.detection import Detection
 from analyseur_logs.matchers import compiler
 from analyseur_logs.moteur import FiltreMulti, Observateurs, Sortie, microsecondes
@@ -43,6 +44,25 @@ class DemandePreanalyse:
     depuis: Optional[int] = None                # µs, inclus
     jusqua: Optional[int] = None                # µs, exclu
     details: Optional[int] = None               # cas listés au plus ; None : `max_details` du profil
+
+
+def controles_voulus(profil: Profil, noms: Optional[Iterable[str]], source: str,
+                     option: str = "--only") -> Optional[Tuple[str, ...]]:
+    """Contrôles demandés (None : tous) ; `ErreurConfig` si le profil n'en définit aucun ou si un nom est inconnu.
+    `option` nomme le réglage dans les erreurs (`--only[1]` en CLI, `checks[1]` dans l'interface)."""
+    if profil.preanalyse is None:
+        raise ErreurConfig(profil.source, [ErreurValidation("preanalyse", "ce profil ne définit aucun contrôle de "
+                                                                          "pré-analyse (clé « preanalyse »)")])
+    noms = list(noms or [])
+    if not noms:
+        return None
+    connus = [c.name for c in profil.preanalyse.controles]
+    erreurs = [ErreurValidation("%s[%d]" % (option, j), "contrôle inconnu « %s » (contrôles : %s)%s"
+                                % (nom, ", ".join(connus), suggestion(nom, connus)))
+               for j, nom in enumerate(noms) if nom not in connus]
+    if erreurs:
+        raise ErreurConfig(source, erreurs)
+    return tuple(dict.fromkeys(noms))
 
 
 # ------------------------------------------------------------------ constats par fichier

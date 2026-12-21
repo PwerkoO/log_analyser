@@ -26,6 +26,10 @@ Routes :
   GET  /api/anomalies/date?regle=&quand=      rang de la première détection terminée à cette date ou après
   GET  /api/anomalies/entree?regle=&index=&k= k-ième entrée gardée de la détection, relue dans le log
   GET  /api/anomalies/export.csv?regle=       détections en CSV (mêmes colonnes que `anomalies --format csv`)
+  POST /api/preanalyse               formulaire commun + checks, details -> pré-analyse lancée (202)
+  GET  /api/preanalyse/entree?fichier=&ligne=  entrée citée par un verdict, relue dans le log
+  GET  /api/preanalyse/export.csv    verdicts en CSV (comme `pre-analyse --format csv`)
+  GET  /api/preanalyse/rapport.html  page HTML autonome des verdicts (comme `pre-analyse --format html`)
   POST /api/regles/tester            {profil, regles | texte, regle, files, recursive, from, to} -> recherche
                                      de cette seule règle avec le profil en cours d'édition, lancée (202)
 """
@@ -44,19 +48,22 @@ from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, li
 from analyseur_logs.detection import decoder_detection
 from analyseur_logs.edition_profil import (Conflit, ErreurEdition, cible_modifiable, depuis_editeur, enregistrer,
                                            recomposer)
-from analyseur_logs.demandes import (SOURCE_FORMULAIRE, formulaire_anomalies, formulaire_fichiers, formulaire_recherche,
-                                     lire_date)
+from analyseur_logs.demandes import (SOURCE_FORMULAIRE, formulaire_anomalies, formulaire_fichiers, formulaire_preanalyse,
+                                     formulaire_recherche, lire_date)
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.profils import lister_profils, resoudre_profil
+from analyseur_logs.rendu_html import page_html_preanalyse
 from analyseur_logs.report import (cles_des_regles, date_a_millisecondes, ecrire_csv, ecrire_csv_detections,
+                                   ecrire_csv_preanalyse,
                                    lignes_bilan_trajectoires, noms_fichiers_courts, texte_progression)
 from analyseur_logs.relecture import RelectureAnnulee
-from analyseur_logs.travaux import (Occupe, ResultatAnomalies, ResultatFerme, ResultatRecherche, ResultatTrajectoires,
-                                    Travail, Travaux, tache_anomalies, tache_recherche, tache_trajectoires)
+from analyseur_logs.travaux import (Occupe, ResultatAnomalies, ResultatFerme, ResultatPreanalyse, ResultatRecherche,
+                                    ResultatTrajectoires, Travail, Travaux, tache_anomalies, tache_preanalyse,
+                                    tache_recherche, tache_trajectoires)
 from analyseur_logs.vues_json import (catalogue_regles, regles_du_texte, vue_entree, vue_page, vue_page_anomalies,
-                                     vue_profil, vue_regle, vue_regles, vue_resultat_anomalies, vue_resultat_recherche,
-                                     vue_scene)
+                                     vue_profil, vue_regle, vue_regles, vue_resultat_anomalies, vue_resultat_preanalyse,
+                                     vue_resultat_recherche, vue_scene)
 
 TAILLE_PAGE_MAX = 1000      # lignes au plus par page demandée
 TAILLE_PAGE_ANOMALIES = 500  # détections au plus par page (chacune peut porter jusqu'à 100 entrées)
@@ -138,6 +145,10 @@ class Api:
             ("GET", "/api/anomalies/date"): self.anomalies_date,
             ("GET", "/api/anomalies/entree"): self.anomalies_entree,
             ("GET", "/api/anomalies/export.csv"): self.anomalies_export,
+            ("POST", "/api/preanalyse"): self.preanalyse,
+            ("GET", "/api/preanalyse/entree"): self.preanalyse_entree,
+            ("GET", "/api/preanalyse/export.csv"): self.preanalyse_export,
+            ("GET", "/api/preanalyse/rapport.html"): self.preanalyse_rapport,
             ("GET", "/api/regles"): self.regles,
             ("POST", "/api/regles/verifier"): self.regles_verifier,
             ("POST", "/api/regles/enregistrer"): self.regles_enregistrer,
@@ -245,6 +256,8 @@ class Api:
         resultat = travail.resultat if travail.fini.is_set() else None
         if isinstance(resultat, ResultatRecherche):
             etat["resultat"] = vue_resultat_recherche(resultat)
+        elif isinstance(resultat, ResultatPreanalyse):
+            etat["resultat"] = vue_resultat_preanalyse(resultat)
         elif isinstance(resultat, ResultatAnomalies):
             etat["resultat"] = vue_resultat_anomalies(resultat)
         elif isinstance(resultat, ResultatTrajectoires):
@@ -331,6 +344,58 @@ class Api:
         premier = next(flux)
         return Reponse(200, flux=_reprendre(premier, flux), type_contenu="text/csv; charset=utf-8",
                        en_tetes=[("Content-Disposition", 'attachment; filename="%s"' % nom_export(regle))])
+
+    # ------------------------------------------------------------ pré-analyse
+
+    def preanalyse(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        try:
+            formulaire = formulaire_preanalyse(corps)
+        except ErreurConfig as erreur:
+            return _erreurs(erreur)
+        try:
+            chemin = resoudre_profil(formulaire.commun.profil, self.env)
+        except ErreurConfig as erreur:
+            return Reponse(400, {"message": "profil introuvable", "lignes": list(erreur.lignes()),
+                                 "erreurs": [{"champ": "profile", "message": " ".join(erreur.lignes())}]})
+        formulaire = dataclasses.replace(formulaire, commun=dataclasses.replace(formulaire.commun, profil=chemin))
+        reglages = self.reglages
+        try:
+            travail = self.travaux.lancer("preanalyse", lambda ctx: tache_preanalyse(formulaire, reglages, ctx))
+        except Occupe as erreur:
+            return _message(409, str(erreur))
+        return Reponse(202, {"travail": self._etat_travail(travail)})
+
+    def _preanalyse(self) -> ResultatPreanalyse:
+        travail = self.travaux.courant
+        if (travail is None or not travail.fini.is_set() or not isinstance(travail.resultat, ResultatPreanalyse)
+                or travail.resultat.synthese is None):
+            raise ErreurParametre(409, "aucun résultat de pré-analyse disponible")
+        return travail.resultat
+
+    def preanalyse_entree(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        resultat = self._preanalyse()
+        fichier = _entier(parametres, "fichier", None, 0)
+        ligne = _entier(parametres, "ligne", None, 1)
+        if fichier >= len(resultat.fichiers):   # un indice des fichiers lus, jamais un chemin reçu
+            return _message(404, "fichier %d inconnu" % fichier)
+        try:
+            lignes, tronquee = resultat.relire(fichier, ligne)
+        except ErreurLecture as erreur:
+            return _message(409, "relecture impossible : %s" % erreur)
+        return Reponse(200, {"fichier": resultat.fichiers[fichier], "ligne": ligne, "lignes": list(lignes),
+                             "tronquee": tronquee, "max_lignes": resultat.profil.max_entry_lines})
+
+    def preanalyse_export(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        tampon = io.StringIO()
+        ecrire_csv_preanalyse(self._preanalyse().synthese, tampon)
+        return Reponse(200, flux=iter([("\ufeff" + tampon.getvalue()).encode("utf-8")]),
+                       type_contenu="text/csv; charset=utf-8",
+                       en_tetes=[("Content-Disposition", 'attachment; filename="pre-analyse.csv"')])
+
+    def preanalyse_rapport(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        page = page_html_preanalyse(self._preanalyse().synthese)
+        return Reponse(200, flux=iter([page.encode("utf-8")]), type_contenu="text/html; charset=utf-8",
+                       en_tetes=[("Content-Disposition", 'attachment; filename="pre-analyse.html"')])
 
     # ------------------------------------------------------------ règles du profil
 

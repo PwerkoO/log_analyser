@@ -12,15 +12,16 @@ intervalle régulier. Le serveur répond pendant que l'analyse tourne.
 """
 import contextlib
 import logging
+import os
 import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from analyseur_logs.anomalies import Detecteur, filtre_anomalies, regles_anomalies
-from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, lire_texte_profil
+from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, lire_profil, lire_texte_profil
 from analyseur_logs.demandes import (NOMS_FORMULAIRE, SOURCE_FORMULAIRE, SOURCE_RECHERCHE, FormulaireAnomalies,
-                                     FormulaireFichiers, FormulaireRecherche, traduire_chemins)
+                                     FormulaireFichiers, FormulairePreanalyse, FormulaireRecherche, traduire_chemins)
 from analyseur_logs.detection import Detection, decoder_detection, encoder_detection
 from analyseur_logs.journal import journal as _journal
 from analyseur_logs.ordre import Analyse, Bilan, Progression, Reglages, elargir_dossiers
@@ -29,6 +30,10 @@ from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import Recherche, Trouvaille
 from analyseur_logs.relecture import Relecteur
 from analyseur_logs.suites import DossierSession, ErreurProcessus, ErreurTri
+from analyseur_logs.preanalyse import DemandePreanalyse, SynthesePreanalyse, controles_voulus
+from analyseur_logs.provenance import construire_provenance, date_generation
+from analyseur_logs.report import cles_des_regles, date_a_millisecondes, noms_fichiers_courts
+from analyseur_logs.verification import bornes_periode, verifier
 from analyseur_logs.windows import GARDER_DETAILS, GARDER_EXTREMITES
 
 journal = _journal()
@@ -537,6 +542,45 @@ def _nettoyer(cahiers: Any, session: DossierSession) -> None:
                 journal.warning("%s", message)
         except Exception as erreur:   # noqa: BLE001
             journal.warning("nettoyage de la session impossible : %s", erreur)
+
+
+class ResultatPreanalyse(ResultatSurDisque):
+    """Verdicts d'une pré-analyse (bornés : `details` cas par contrôle, tiennent en mémoire) et de quoi relire
+    une entrée citée. Rien sur disque : la relecture seule vient de `ResultatSurDisque`."""
+
+    def __init__(self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan, synthese: Any) -> None:
+        super().__init__(fichiers, profil, bilan, None)
+        self.synthese = synthese   # `preanalyse.SynthesePreanalyse`, None si la lecture a été interrompue
+
+    def _cahiers(self) -> List[Cahier]:
+        return []
+
+
+def tache_preanalyse(formulaire: FormulairePreanalyse, reglages: Reglages, ctx: Contexte,
+                     genere_le: Callable[[], str] = date_generation) -> ResultatPreanalyse:
+    """Lit les fichiers et rend un verdict par contrôle retenu, comme `pre-analyse`. Interrompue : pas de
+    verdicts (des verdicts partiels seraient trompeurs). Contrôle inconnu : `ErreurConfig` sur `checks[i]`."""
+    commun = formulaire.commun
+    lu = lire_profil(commun.profil)
+    profil = charger_profil_texte(lu.texte, commun.profil)
+    retenus = controles_voulus(profil, formulaire.controles, SOURCE_FORMULAIRE, "checks")
+    demande = DemandePreanalyse(retenus, commun.depuis, commun.jusqua, formulaire.details)
+    fichiers = elargir_dossiers(list(commun.fichiers), None, commun.recursif)
+    with Analyse(fichiers, lu.texte, commun.profil, reglages, arret=ctx.arret, progression=ctx.progression,
+                 avertir=ctx.avertir, preanalyse=demande) as a:
+        for avertissement in a.avertissements:
+            ctx.avertir(avertissement)
+        bilan = a.lire()
+        if not a.complet:
+            return ResultatPreanalyse(a.fichiers, a.profil, bilan, None)
+        verdicts = verifier(a)
+        synthese = SynthesePreanalyse(a.profil.name, verdicts, noms_fichiers_courts(a.fichiers),
+                                      cles_des_regles(a.profil), date_a_millisecondes(a.profil),
+                                      bornes_periode(a, demande), bilan.total.entrees)
+        synthese.provenance = construire_provenance(
+            ["interface", "pre-analyse"], os.getcwd(), commun.profil, lu.sha256, a.profil.version,
+            [(chemin, s.octets_total, s.modifie_ns) for chemin, s in zip(a.fichiers, bilan.par_fichier)], genere_le())
+        return ResultatPreanalyse(a.fichiers, a.profil, bilan, synthese)
 
 
 def tache_trajectoires(formulaire: FormulaireFichiers, reglages: Reglages, ctx: Contexte) -> ResultatTrajectoires:

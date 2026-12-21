@@ -245,6 +245,34 @@ def formulaire_anomalies(donnees: Any) -> FormulaireAnomalies:
     return FormulaireAnomalies(commun, regles, compter, sans_incomplets, details)
 
 
+@dataclass(frozen=True)
+class FormulairePreanalyse:
+    """Pré-analyse demandée par l'interface : formulaire commun, contrôles retenus, cas listés au plus."""
+    commun: FormulaireFichiers
+    controles: Tuple[str, ...]   # vide : tous les contrôles du profil
+    details: Optional[int]       # None : `max_details` du profil
+
+
+def formulaire_preanalyse(donnees: Any) -> FormulairePreanalyse:
+    """Corps JSON de l'onglet Pré-analyse : partie commune plus `checks` (liste de noms) et `details`
+    (entier ≥ 1 ou absent) ; `ErreurConfig` (source « formulaire ») qui nomme chaque champ fautif."""
+    erreurs = []  # type: List[ErreurValidation]
+    try:
+        commun = formulaire_fichiers(donnees)   # type: Optional[FormulaireFichiers]
+    except ErreurConfig as erreur:
+        if not isinstance(donnees, dict):
+            raise
+        commun = None
+        erreurs.extend(erreur.erreurs)
+    controles = _textes(donnees, "checks", erreurs)
+    details = donnees.get("details")
+    if details is not None and (isinstance(details, bool) or not isinstance(details, int) or details < 1):
+        erreurs.append(ErreurValidation("details", "entier ≥ 1 attendu (cas listés par contrôle)"))
+    if erreurs or commun is None:
+        raise ErreurConfig(SOURCE_FORMULAIRE, erreurs)
+    return FormulairePreanalyse(commun, controles, details)
+
+
 def formulaire_fichiers(donnees: Any) -> FormulaireFichiers:
     """Partie commune du formulaire (`profile`, `files`, `recursive`, `from`, `to`) ; les autres clés sont ignorées.
     `ErreurConfig` (source « formulaire ») qui nomme chaque champ fautif."""

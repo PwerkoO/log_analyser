@@ -13,9 +13,10 @@ from analyseur_logs.en_clair import LIBELLES_OPERATEURS, NOMS_TYPES, regle_en_cl
 from analyseur_logs.valeurs import UNITES_CHAMP
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
-from analyseur_logs.report import (_cle_texte, _description, _fin_texte, cles_des_regles, date_a_millisecondes,
-                                   formater_date, formater_valeur, lignes_bilan, lignes_bilan_anomalies,
-                                   noms_fichiers_courts)
+from analyseur_logs.preanalyse import resume as resume_preanalyse
+from analyseur_logs.report import (_cle_texte, _description, _fin_texte, _lignes_details, _resume_verdict,
+                                   cles_des_regles, date_a_millisecondes, formater_date, formater_valeur, lignes_bilan,
+                                   lignes_bilan_anomalies, lignes_preanalyse, noms_fichiers_courts)
 from analyseur_logs.moteur import horodatage_de
 
 
@@ -30,6 +31,9 @@ def vue_profil(chemin: str, sha256: str, profil: Profil) -> Dict[str, Any]:
         "champs_types": [{"nom": nom, "type": profil.champs[nom].type.nom} for nom in sorted(profil.champs)],
         "regles_entree": [r.name for r in profil.rules if isinstance(r, RegleEntree)],
         "regles_anomalies": [r.name for r in profil.rules if isinstance(r, (RegleFenetre, RegleSequence))],
+        "controles": [{"nom": c.name, "type": "interdit" if c.kind == "forbidden" else "attendu",
+                       "description": c.description or ""}
+                      for c in (profil.preanalyse.controles if profil.preanalyse is not None else ())],
         "champs_recherche": list(profil.search_fields),
         "avertissements": ["%s : %s" % (a.chemin, a.message) for a in profil.avertissements],
     }
@@ -261,3 +265,52 @@ def vue_page_anomalies(r: Any, regle: Optional[str], debut: int, detections: Seq
     cles = cles_des_regles(r.profil)
     return {"regle": regle, "debut": debut, "publies": r.publies(regle),
             "lignes": [vue_detection(debut + i, d, cles, noms, avec_ms) for i, d in enumerate(detections)]}
+
+
+# ------------------------------------------------------------------ onglet Pré-analyse
+
+def _positions_verdict(v: Any, noms: Sequence[str], avec_ms: bool) -> List[Dict[str, Any]]:
+    """Entrées citées par un verdict, dans l'ordre du détail : cas, entrées des détections, bords des silences."""
+    vues = []  # type: List[Dict[str, Any]]
+
+    def ajouter(t: int, fichier: Optional[int], ligne: Optional[int], texte: str) -> None:
+        if fichier is not None and ligne is not None:
+            vues.append({"fichier": fichier, "nom": noms[fichier], "ligne": ligne,
+                         "date": formater_date(horodatage_de(t), avec_ms), "texte": texte})
+    for t, fichier, ligne, extrait in v.cas:
+        ajouter(t, fichier, ligne, extrait)
+    for d in v.detections:
+        for t, fichier, ligne in d.entrees:
+            ajouter(t, fichier, ligne, d.regle)
+    for _, de, a in v.plus_longs:
+        ajouter(de[0], de[1], de[2], "début du silence")
+        ajouter(a[0], a[1], a[2], "fin du silence")
+    return vues
+
+
+def vue_resultat_preanalyse(r: Any) -> Dict[str, Any]:
+    """Résumé d'un `travaux.ResultatPreanalyse` : un verdict par contrôle, mêmes textes que `pre-analyse`."""
+    syn = r.synthese
+    if syn is None:
+        return {"conclu": False, "controles": [], "periode": "", "titre": "",
+                "verdict": "pré-analyse non conclue : la lecture a été interrompue"}
+    ok, ko, incertain = resume_preanalyse(syn.verdicts)
+    entete = lignes_preanalyse(syn.profil, syn.verdicts, syn.fichiers_courts, syn.cles, syn.avec_ms, False,
+                               syn.periode, syn.entrees)
+    return {
+        "conclu": True,
+        "titre": entete[0].strip("= "),
+        "periode": next((l for l in entete if l.startswith("Période")), ""),
+        "verdict": entete[-1],
+        "resume": {"ok": ok, "ko": ko, "incertain": incertain},
+        "controles": [{
+            "nom": v.controle.name,
+            "type": "interdit" if v.controle.kind == "forbidden" else "attendu",
+            "statut": v.statut,
+            "resume": _resume_verdict(v),
+            "description": v.controle.description or "",
+            "details": _lignes_details(v, syn.fichiers_courts, syn.cles, syn.avec_ms, False),
+            "positions": _positions_verdict(v, syn.fichiers_courts, syn.avec_ms),
+        } for v in syn.verdicts],
+        "fichiers": list(r.fichiers),
+    }

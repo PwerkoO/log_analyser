@@ -41,7 +41,7 @@ from analyseur_logs.relecture import Relecteur
 from analyseur_logs.travaux import classer_erreur
 from analyseur_logs.execution import DemandeExecution, regles_voulues
 from analyseur_logs.sections import compter, sections
-from analyseur_logs.preanalyse import KO, DemandePreanalyse, SynthesePreanalyse
+from analyseur_logs.preanalyse import KO, DemandePreanalyse, SynthesePreanalyse, controles_voulus
 from analyseur_logs.verification import bornes_periode, verifier
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
                                    ecrire_csv_detections, ecrire_csv_preanalyse, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
@@ -989,18 +989,7 @@ def commande_preanalyse(args: argparse.Namespace) -> int:
 
 def _controles_voulus(profil: Profil, noms: Optional[List[str]], source: str) -> Optional[Tuple[str, ...]]:
     """Contrôles demandés par `--only` ; erreur si le profil n'en définit aucun ou si un nom est inconnu."""
-    if profil.preanalyse is None:
-        raise ErreurConfig(profil.source, [ErreurValidation("preanalyse", "ce profil ne définit aucun contrôle de "
-                                                                          "pré-analyse (clé « preanalyse »)")])
-    if not noms:
-        return None
-    connus = [c.name for c in profil.preanalyse.controles]
-    erreurs = [ErreurValidation("--only[%d]" % j, "contrôle inconnu « %s » (contrôles : %s)%s"
-                                % (nom, ", ".join(connus), suggestion(nom, connus)))
-               for j, nom in enumerate(noms) if nom not in connus]
-    if erreurs:
-        raise ErreurConfig(source, erreurs)
-    return tuple(dict.fromkeys(noms))
+    return controles_voulus(profil, noms, source, "--only")
 
 
 def _preanalyse(args: argparse.Namespace) -> int:
