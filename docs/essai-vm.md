@@ -100,7 +100,7 @@ un profil choisi par son nom s'enregistre), fichiers : le dossier `logs/`.
 2. **Anomalies** : « Chercher les anomalies ». Première ligne du bilan (attendu : « 9 détection(s) … ») : `________`
    Un clic sur une détection, puis sur une de ses entrées : l'entrée complète s'affiche ? `________`
 3. **Pré-analyse** : « Vérifier les fichiers ». Ligne « Verdict » (attendu : « 3 KO, 2 OK sur 5 contrôle(s) ») :
-   `________`. Le détail de `aucune-erreur` s'ouvre ; « Rapport HTML » télécharge une page lisible ? `________`
+   `________`. Le détail de `aucune-erreur` s'ouvre ; « Rapport HTML… » : choisir un dossier, « Exporter ici » ; le chemin écrit s'affiche et la page est lisible ? `________`
 4. **Règles** : ouvrir `extraire-requete`, « Tester sur les fichiers » (attendu : 13 entrées). Retirer la condition
    « commence par RESP » (bouton ×), « Appliquer », tester de nouveau (attendu : 8) : `________`
    Puis « Enregistrer dans le fichier ». Dans le terminal, `ls profils` montre une copie

@@ -666,7 +666,8 @@ disparaît dès qu'on le modifie.
 « sans casse »), **Dans le champ** (toute l'entrée ou un champ texte du profil), **Règles** (cases à cocher, en OU ;
 aucune cochée : toutes les entrées), **Colonnes** (étiquettes ajoutées par « + colonne », retirées par ×, dans
 l'ordre choisi), **Limite**. La **condition JSON** (`search --match`) est repliée sous **Avancé**. **Rechercher** liste les résultats triés par date, 200 par page, avec saut à une date ;
-un clic sur une ligne relit l'entrée complète dans le log ; **Exporter en CSV** télécharge tous les résultats.
+un clic sur une ligne relit l'entrée complète dans le log ; **Exporter en CSV…** écrit tous les résultats dans un
+dossier choisi (voir « Exports » plus bas).
 **Compter** donne seulement le nombre. **Annuler** arrête l'analyse en cours (une seule à la fois).
 
 **Onglet Trajectoires** : **Lire les trajectoires** (profil avec une section `trajectories`), puis la vue 3D
@@ -693,16 +694,22 @@ lieu de la première et de la dernière (`anomalies --details`, en ligne de comm
 commande ; les boutons par règle filtrent la liste (avec les incomplets, et « état plein » quand la règle a dû
 abandonner des groupes faute de place). Les détections sont rangées par date de fin, 200 par page ; **Fin à partir
 de** saute à une date ; un clic sur une ligne montre ses entrées, un clic sur une entrée la relit en entier dans le
-log. **Exporter en CSV** donne les mêmes colonnes que `anomalies --format csv` (pour la règle affichée, ou toutes).
+log. **Exporter en CSV…** donne les mêmes colonnes que `anomalies --format csv` (pour la règle affichée, ou toutes).
 
 **Onglet Pré-analyse** : les contrôles « interdit » et « attendu » du profil (section `preanalyse`), comme
 `pre-analyse`. Seuls les contrôles cochés sont vérifiés (le choix est gardé par profil) ; **Cas listés** remplace
 `max_details` du profil. **Vérifier les fichiers** donne la ligne « Verdict : … » de la ligne de commande, puis un
 verdict par contrôle (**OK**, **KO** ou **INCERTAIN**, écrit en toutes lettres) avec son résultat. Le détail du
 premier contrôle en défaut s'ouvre d'office (mêmes lignes que le terminal) ; un clic sur une ligne ouvre celui d'un
-autre contrôle, un clic sur une entrée citée la relit dans le log. **Rapport HTML** et **Exporter en CSV** donnent les
+autre contrôle, un clic sur une entrée citée la relit dans le log. **Rapport HTML…** et **Exporter en CSV…** donnent les
 fichiers de `pre-analyse --format html` et `--format csv`. Une lecture annulée ne donne aucun verdict. Profil
 d'exemple : `profiles/controle-exemple.json`, sur `tests/fixtures/sequence.log` et `rafale.log`.
+
+**Exports** (Recherche, Anomalies, Pré-analyse) : le bouton ouvre un panneau où l'on choisit le dossier (explorateur,
+ou chemin tapé puis « Aller ») et, si on veut, le nom du fichier ; sans nom, il est daté
+(`recherche-2026-12-21-2327.csv`). « Exporter ici » écrit le fichier sur la machine qui fait tourner l'interface
+(la VM) et affiche son chemin et sa taille à côté du bouton. Un fichier existant n'est jamais remplacé : « -2 »,
+« -3 »… sont ajoutés au nom. Le dernier dossier choisi est retenu par le navigateur.
 
 **Onglet Règles** : voir et modifier les règles du profil du formulaire commun. Chaque règle est racontée en
 français ; un clic sur la règle l'ouvre dans l'éditeur ; **Règle d'entrée**, **Fenêtre (rafale)** et

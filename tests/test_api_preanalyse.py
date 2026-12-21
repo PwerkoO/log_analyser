@@ -131,6 +131,22 @@ class TestRoutes(Base):
         self.assertIn("aucune-erreur", page)
         self.assertNotIn("<script", page)
 
+    def test_exporter_dans_un_dossier(self) -> None:
+        self.assertEqual(self.appeler("POST", "/api/exporter", {"quoi": "preanalyse-csv", "dossier": self.tmp.name}).code, 409)
+        self.lancer()
+        for quoi, extension, route in (("preanalyse-csv", ".csv", "/api/preanalyse/export.csv"),
+                                       ("preanalyse-html", ".html", "/api/preanalyse/rapport.html")):
+            reponse = self.appeler("POST", "/api/exporter", {"quoi": quoi, "dossier": self.tmp.name})
+            self.assertEqual(reponse.code, 200, reponse.donnees)
+            self.assertTrue(os.path.basename(reponse.donnees["chemin"]).startswith("pre-analyse-"))
+            self.assertTrue(reponse.donnees["chemin"].endswith(extension))
+            with open(reponse.donnees["chemin"], "rb") as f:
+                ecrit = f.read()
+            if quoi == "preanalyse-csv":   # le HTML porte la date de génération : comparé au contenu seulement
+                self.assertEqual(ecrit, b"".join(self.appeler("GET", route).flux))
+            else:
+                self.assertIn(b"aucune-erreur", ecrit)
+
     def test_sans_resultat_et_profil_sans_controle(self) -> None:
         for route in ("/api/preanalyse/export.csv", "/api/preanalyse/rapport.html", "/api/preanalyse/entree"):
             self.assertEqual(self.appeler("GET", route, fichier=0, ligne=1).code, 409)

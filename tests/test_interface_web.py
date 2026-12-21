@@ -132,8 +132,9 @@ class TestCoherencePage(unittest.TestCase):
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, ano)
         for route in ("/api/anomalies", "/api/anomalies/page?", "/api/anomalies/date?", "/api/anomalies/entree?",
-                      "/api/anomalies/export.csv"):
+                      'quoi: "anomalies"'):   # export : panneau commun d'app.js (POST /api/exporter)
             self.assertIn(route, ano + self.page)
+        self.assertIn('"/api/exporter"', self.script)
         self.assertNotIn("Regle", ano)   # types de règle : listes prêtes du serveur (regles_anomalies)
 
     def test_onglet_preanalyse_branche(self) -> None:
@@ -143,8 +144,8 @@ class TestCoherencePage(unittest.TestCase):
         self.assertIn('window.Preanalyse.montrer(travail)', self.script)
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, pa)
-        for route in ("/api/preanalyse", "/api/preanalyse/entree?", "/api/preanalyse/export.csv",
-                      "/api/preanalyse/rapport.html"):
+        for route in ("/api/preanalyse", "/api/preanalyse/entree?", 'quoi: "preanalyse-csv"',
+                      'quoi: "preanalyse-html"'):
             self.assertIn(route, pa + self.page)
         self.assertNotIn("forbidden", pa)   # types de contrôle : textes prêts du serveur
 

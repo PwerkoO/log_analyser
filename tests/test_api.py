@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.api (routes JSON de l'interface) et du parcours complet par HTTP."""
+import datetime
 import http.client
 import json
 import os
@@ -171,6 +172,41 @@ class TestRecherche(Base):
         flux = self.appeler("GET", "/api/export.csv").flux
         next(flux)
         flux.close()   # téléchargement annulé dans Chrome : le serveur ferme le flux
+        self.rechercher(regex="ERROR")
+        self.assertFalse(os.path.exists(ancien.cahier.chemin))
+
+    def test_exporter_dans_un_dossier(self) -> None:
+        self.rechercher(regex="ERROR", fields=["level", "host"])
+        self.api.maintenant = lambda: datetime.datetime(2026, 12, 21, 23, 27)
+        sortie = os.path.join(self.tmp.name, "exports")
+        os.mkdir(sortie)
+        reponse = self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": sortie})
+        self.assertEqual(reponse.code, 200, reponse.donnees)
+        self.assertEqual(reponse.donnees["chemin"], os.path.join(sortie, "recherche-2026-12-21-2327.csv"))
+        with open(reponse.donnees["chemin"], "rb") as f:
+            contenu = f.read()
+        self.assertEqual(contenu, b"".join(self.appeler("GET", "/api/export.csv").flux))   # même CSV
+        self.assertEqual(reponse.donnees["octets"], len(contenu))
+        # Même minute : jamais par-dessus ; nom choisi, extension ajoutée.
+        self.assertTrue(self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": sortie})
+                        .donnees["chemin"].endswith("recherche-2026-12-21-2327-2.csv"))
+        self.assertTrue(self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": sortie, "nom": "erreurs"})
+                        .donnees["chemin"].endswith("erreurs.csv"))
+
+    def test_exporter_refus(self) -> None:
+        self.assertEqual(self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": self.tmp.name}).code, 409)
+        self.rechercher()
+        for corps, code in (({"quoi": "autre", "dossier": self.tmp.name}, 400),
+                            ({"quoi": "recherche"}, 400),
+                            ({"quoi": "recherche", "dossier": os.path.join(self.tmp.name, "absent")}, 400),
+                            ({"quoi": "recherche", "dossier": self.tmp.name, "nom": "../x"}, 400),
+                            ([], 400)):
+            reponse = self.appeler("POST", "/api/exporter", corps)
+            self.assertEqual(reponse.code, code, (corps, reponse.donnees))
+        reponse = self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": os.path.join(self.tmp.name, "absent")})
+        self.assertIn("dossier introuvable", reponse.donnees["message"])
+        # Le résultat n'est pas retenu par un export refusé : une nouvelle recherche le supprime.
+        ancien = self.api.travaux.courant.resultat
         self.rechercher(regex="ERROR")
         self.assertFalse(os.path.exists(ancien.cahier.chemin))
 

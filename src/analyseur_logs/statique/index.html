@@ -142,7 +142,8 @@
     <div class="ligne">
       <strong id="bilan"></strong>
       <span class="espace"></span>
-      <a id="exporter" class="bouton" href="/api/export.csv" download="recherche.csv">Exporter en CSV</a>
+      <span id="exporter-retour" class="discret" role="status"></span>
+      <button id="exporter" type="button">Exporter en CSV…</button>
     </div>
     <div class="ligne">
       <button id="premiere" type="button" title="première page">«</button>
@@ -203,6 +204,7 @@
   <section id="ano-resultats" class="carte" aria-label="Détections" hidden>
     <div id="ano-bilan" class="messages"></div>
     <div id="ano-filtres" class="ano-filtres" role="group" aria-label="règle affichée"></div>
+    <p id="ano-exporter-retour" class="discret" role="status"></p>
     <div id="ano-navigation">
       <div class="ligne">
         <button id="ano-premiere" type="button" title="première page">«</button>
@@ -214,7 +216,7 @@
         <label for="ano-aller-date" class="court">Fin à partir de</label>
         <input id="ano-aller-date" class="date" placeholder="AAAA-MM-JJ HH:MM" spellcheck="false">
         <button id="ano-aller" type="button">Aller</button>
-        <a id="ano-exporter" class="bouton" href="/api/anomalies/export.csv" download>Exporter en CSV</a>
+        <button id="ano-exporter" type="button">Exporter en CSV…</button>
       </div>
       <div class="tableau">
         <table>
@@ -261,8 +263,9 @@
     <div class="ligne">
       <strong id="pa-verdict"></strong>
       <span class="espace"></span>
-      <a id="pa-rapport" class="bouton" href="/api/preanalyse/rapport.html" download>Rapport HTML</a>
-      <a id="pa-exporter" class="bouton" href="/api/preanalyse/export.csv" download>Exporter en CSV</a>
+      <span id="pa-exporter-retour" class="discret" role="status"></span>
+      <button id="pa-rapport" type="button">Rapport HTML…</button>
+      <button id="pa-exporter" type="button">Exporter en CSV…</button>
     </div>
     <p id="pa-periode" class="discret"></p>
     <div class="tableau pa-tableau">
@@ -452,5 +455,32 @@
   </section>
   </div>
 </main>
+
+<dialog id="export" aria-labelledby="export-titre">
+  <h2 id="export-titre">Exporter</h2>
+  <div class="ligne">
+    <button id="export-parent" type="button" title="dossier parent">↑</button>
+    <input id="export-dossier" spellcheck="false" aria-label="dossier d'export">
+    <button id="export-aller" type="button">Aller</button>
+  </div>
+  <p id="export-dossier-message" class="aide"></p>
+  <div class="liste-dossier">
+    <table>
+      <thead><tr><th>Nom</th><th class="nombre">Taille</th><th>Modifié</th></tr></thead>
+      <tbody id="export-elements"></tbody>
+    </table>
+  </div>
+  <div class="ligne">
+    <label for="export-nom">Nom du fichier</label>
+    <input id="export-nom" spellcheck="false">
+  </div>
+  <p class="discret">Un fichier existant n'est jamais remplacé : « -2 », « -3 »… sont ajoutés au nom.</p>
+  <p id="export-erreur" class="aide" role="alert"></p>
+  <div class="ligne">
+    <span class="espace"></span>
+    <button id="export-annuler" type="button">Annuler</button>
+    <button id="export-ok" class="principal" type="button">Exporter ici</button>
+  </div>
+</dialog>
 </body>
 </html>

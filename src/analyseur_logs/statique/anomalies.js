@@ -87,6 +87,7 @@ window.Anomalies = (function () {
   // ------------------------------------------------------------------ résultat
 
   function montrer(travail) {
+    $("ano-exporter-retour").textContent = "";
     var res = travail.resultat;
     a.resultat = res;
     a.filtre = "";
@@ -130,7 +131,6 @@ window.Anomalies = (function () {
       });
       zone.appendChild(b);
     });
-    $("ano-exporter").href = "/api/anomalies/export.csv" + (a.filtre ? "?regle=" + encodeURIComponent(a.filtre) : "");
   }
 
   function totalFiltre() {
@@ -230,6 +230,11 @@ window.Anomalies = (function () {
     $("ano-aller").addEventListener("click", allerADate);
     $("ano-aller-date").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { allerADate(); } });
     $("ano-fermer-detail").addEventListener("click", function () { $("ano-detail").hidden = true; });
+    $("ano-exporter").addEventListener("click", function () {
+      ouvrirExport({ quoi: "anomalies", regle: a.filtre || null, extension: "csv", retour: "ano-exporter-retour",
+                     prefixe: a.filtre ? "anomalies-" + a.filtre : "anomalies",
+                     titre: "Exporter les détections" + (a.filtre ? " de « " + a.filtre + " »" : "") + " en CSV" });
+    });
     $("profil").addEventListener("change", function () { if (!$("onglet-anomalies").hidden) { ouvrir(); } });
   }
 

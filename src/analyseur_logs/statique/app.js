@@ -296,6 +296,67 @@ function ouvrirDossier(chemin) {
   }).catch(function (e) { $("dossier-message").textContent = e.message; });
 }
 
+// ------------------------------------------------------------------ export dans un dossier choisi
+// Un seul panneau pour tous les exports ; le serveur écrit le fichier (`POST /api/exporter`), sans jamais
+// remplacer un fichier existant, et rend le chemin écrit, affiché dans `retour` (zone de l'onglet).
+
+var exportEnCours = null;   // { quoi, regle, retour } de l'export que le panneau prépare
+
+function ouvrirDossierExport(chemin) {
+  $("export-dossier-message").textContent = "";
+  return api("/api/dossier?chemin=" + encodeURIComponent(chemin || "")).then(function (d) {
+    $("export-dossier").value = d.chemin;
+    $("export-parent").disabled = !d.parent;
+    $("export-parent").dataset.chemin = d.parent || "";
+    var corps = $("export-elements");
+    vider(corps);
+    d.elements.forEach(function (e) {
+      var tr = element("tr", null, e.dossier ? "dossier" : "discret");
+      var nom = element("td", e.dossier ? e.nom + "/" : e.nom);
+      if (e.dossier) { nom.addEventListener("click", function () { ouvrirDossierExport(e.chemin); }); }
+      tr.appendChild(nom);
+      tr.appendChild(element("td", taille(e.taille), "nombre"));
+      tr.appendChild(element("td", e.modifie || ""));
+      corps.appendChild(tr);
+    });
+    if (d.tronque) {
+      $("export-dossier-message").textContent = d.total + " éléments : seuls les " + d.elements.length + " premiers sont listés";
+    }
+  }).catch(function (e) { $("export-dossier-message").textContent = e.message; });
+}
+
+// options : quoi (recherche, anomalies, preanalyse-csv, preanalyse-html), regle, extension, retour (id).
+function ouvrirExport(options) {
+  exportEnCours = options;
+  $("export-titre").textContent = options.titre || "Exporter";
+  $("export-nom").value = "";
+  $("export-nom").placeholder = "automatique : " + (options.prefixe || options.quoi) + "-AAAA-MM-JJ-HHMM." + options.extension;
+  $("export-erreur").textContent = "";
+  $("export-ok").disabled = false;
+  var dernier = "";
+  try { dernier = localStorage.getItem(CLE_MEMOIRE + ".dossier-export") || ""; } catch (e) { dernier = ""; }
+  ouvrirDossierExport(dernier).then(function () {
+    if (dernier && $("export-dossier-message").textContent) { ouvrirDossierExport(""); }   // dossier disparu
+  });
+  $("export").showModal();
+}
+
+function exporterIci() {
+  var o = exportEnCours, dossier = $("export-dossier").value.trim();
+  if (!o) { return; }
+  $("export-erreur").textContent = "";
+  $("export-ok").disabled = true;
+  $("export-ok").textContent = "écriture…";
+  poster("/api/exporter", { quoi: o.quoi, regle: o.regle || null, dossier: dossier, nom: $("export-nom").value.trim() })
+    .then(function (d) {
+      try { localStorage.setItem(CLE_MEMOIRE + ".dossier-export", dossier); } catch (e) { /* rien */ }
+      $("export").close();
+      $(o.retour).textContent = "✓ " + taille(d.octets) + " écrits dans " + d.chemin;
+    })
+    .catch(function (e) { $("export-erreur").textContent = (e.donnees && e.donnees.message) || e.message; })
+    .then(function () { $("export-ok").disabled = false; $("export-ok").textContent = "Exporter ici"; });
+}
+
 function ajouterFichiers(chemins) {
   var actuels = $("fichiers").value.split("\n").map(function (l) { return l.trim(); }).filter(Boolean);
   chemins.forEach(function (c) { if (actuels.indexOf(c) < 0) { actuels.push(c); } });
@@ -477,6 +538,7 @@ function montrerResultat(resultat) {
   resultat.bilan.slice(1).forEach(function (l) { messages.appendChild(element("p", l, "avertissement")); });
   $("resultats").hidden = resultat.compte_seulement;
   $("exporter").hidden = resultat.compte_seulement || resultat.publies === 0;
+  $("exporter-retour").textContent = "";
   if (resultat.compte_seulement) { return; }
   var entetes = $("entetes");
   vider(entetes);
@@ -567,6 +629,17 @@ document.addEventListener("DOMContentLoaded", function () {
   $("profil").addEventListener("change", function () { memoriser(); if ($("profil").value.trim()) { verifierProfil(); } });
   $("parcourir").addEventListener("click", basculerExplorateur);
   $("fermer-explorateur").addEventListener("click", basculerExplorateur);
+  $("export-parent").addEventListener("click", function () { ouvrirDossierExport($("export-parent").dataset.chemin); });
+  $("export-aller").addEventListener("click", function () { ouvrirDossierExport($("export-dossier").value); });
+  $("export-dossier").addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter") { ev.preventDefault(); ouvrirDossierExport($("export-dossier").value); }
+  });
+  $("export-nom").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { exporterIci(); } });
+  $("export-ok").addEventListener("click", exporterIci);
+  $("export-annuler").addEventListener("click", function () { $("export").close(); });
+  $("exporter").addEventListener("click", function () {
+    ouvrirExport({ quoi: "recherche", extension: "csv", titre: "Exporter les résultats en CSV", retour: "exporter-retour" });
+  });
   $("dossier-aller").addEventListener("click", function () { ouvrirDossier($("dossier-chemin").value); });
   $("dossier-chemin").addEventListener("keydown", function (ev) {
     if (ev.key === "Enter") { ouvrirDossier($("dossier-chemin").value); }

@@ -88,6 +88,7 @@ window.Preanalyse = (function () {
   // ------------------------------------------------------------------ verdicts
 
   function montrer(travail) {
+    $("pa-exporter-retour").textContent = "";
     var res = travail.resultat;
     p.resultat = res;
     p.choisi = null;
@@ -162,6 +163,14 @@ window.Preanalyse = (function () {
     $("pa-controles").addEventListener("change", retenirDecoches);
     $("pa-details").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { lancer(); } });
     $("pa-fermer-detail").addEventListener("click", function () { $("pa-detail").hidden = true; });
+    $("pa-exporter").addEventListener("click", function () {
+      ouvrirExport({ quoi: "preanalyse-csv", extension: "csv", prefixe: "pre-analyse", retour: "pa-exporter-retour",
+                     titre: "Exporter les verdicts en CSV" });
+    });
+    $("pa-rapport").addEventListener("click", function () {
+      ouvrirExport({ quoi: "preanalyse-html", extension: "html", prefixe: "pre-analyse", retour: "pa-exporter-retour",
+                     titre: "Enregistrer le rapport HTML" });
+    });
     $("profil").addEventListener("change", function () { if (!$("onglet-preanalyse").hidden) { ouvrir(); } });
   }
 

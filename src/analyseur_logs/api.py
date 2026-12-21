@@ -30,6 +30,9 @@ Routes :
   GET  /api/preanalyse/entree?fichier=&ligne=  entrée citée par un verdict, relue dans le log
   GET  /api/preanalyse/export.csv    verdicts en CSV (comme `pre-analyse --format csv`)
   GET  /api/preanalyse/rapport.html  page HTML autonome des verdicts (comme `pre-analyse --format html`)
+  POST /api/exporter                 {quoi, dossier, nom?, regle?} -> export écrit dans un dossier choisi (200),
+                                     jamais par-dessus un fichier existant ; quoi : recherche, anomalies,
+                                     preanalyse-csv, preanalyse-html ; nom vide : nom daté
   POST /api/regles/tester            {profil, regles | texte, regle, files, recursive, from, to} -> recherche
                                      de cette seule règle avec le profil en cours d'édition, lancée (202)
 """
@@ -48,6 +51,7 @@ from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, li
 from analyseur_logs.detection import decoder_detection
 from analyseur_logs.edition_profil import (Conflit, ErreurEdition, cible_modifiable, depuis_editeur, enregistrer,
                                            recomposer)
+from analyseur_logs.export_fichier import ErreurExport, ecrire_sans_ecraser, nom_horodate
 from analyseur_logs.demandes import (SOURCE_FORMULAIRE, formulaire_anomalies, formulaire_fichiers, formulaire_preanalyse,
                                      formulaire_recherche, lire_date)
 from analyseur_logs.ordre import Progression, Reglages
@@ -149,6 +153,7 @@ class Api:
             ("GET", "/api/preanalyse/entree"): self.preanalyse_entree,
             ("GET", "/api/preanalyse/export.csv"): self.preanalyse_export,
             ("GET", "/api/preanalyse/rapport.html"): self.preanalyse_rapport,
+            ("POST", "/api/exporter"): self.exporter,
             ("GET", "/api/regles"): self.regles,
             ("POST", "/api/regles/verifier"): self.regles_verifier,
             ("POST", "/api/regles/enregistrer"): self.regles_enregistrer,
@@ -396,6 +401,48 @@ class Api:
         page = page_html_preanalyse(self._preanalyse().synthese)
         return Reponse(200, flux=iter([page.encode("utf-8")]), type_contenu="text/html; charset=utf-8",
                        en_tetes=[("Content-Disposition", 'attachment; filename="pre-analyse.html"')])
+
+    # ------------------------------------------------------------ export dans un dossier choisi
+
+    def _a_exporter(self, quoi: Any, regle: Any) -> Tuple[str, str, Iterator[bytes]]:
+        """(préfixe du nom, extension, morceaux) du résultat courant ; lève `ErreurParametre`."""
+        if quoi == "recherche":
+            resultat = self._resultat()
+            if resultat.cahier is None:
+                raise ErreurParametre(409, "recherche sans liste de résultats (comptage seulement)")
+            return "recherche", "csv", _flux_csv(resultat)
+        if quoi == "anomalies":
+            if regle is not None and not isinstance(regle, str):
+                raise ErreurParametre(400, "« regle » : nom de règle (texte) attendu")
+            ano, nom = self._anomalies({"regle": [regle or ""]})
+            if ano.cahier(nom) is None:
+                raise ErreurParametre(409, "analyse sans liste de détections (comptage seulement)")
+            return ("anomalies-" + nom if nom else "anomalies"), "csv", _flux_csv_detections(ano, nom)
+        if quoi == "preanalyse-csv":
+            tampon = io.StringIO()
+            ecrire_csv_preanalyse(self._preanalyse().synthese, tampon)
+            return "pre-analyse", "csv", iter([("\ufeff" + tampon.getvalue()).encode("utf-8")])
+        if quoi == "preanalyse-html":
+            return "pre-analyse", "html", iter([page_html_preanalyse(self._preanalyse().synthese).encode("utf-8")])
+        raise ErreurParametre(400, "« quoi » : recherche, anomalies, preanalyse-csv ou preanalyse-html attendu")
+
+    def exporter(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        if not isinstance(corps, dict):
+            raise ErreurParametre(400, "objet JSON attendu")
+        dossier, nom = corps.get("dossier"), corps.get("nom") or ""
+        if not isinstance(dossier, str) or not isinstance(nom, str):
+            raise ErreurParametre(400, "« dossier » et « nom » : textes attendus")
+        prefixe, extension, morceaux = self._a_exporter(corps.get("quoi"), corps.get("regle"))
+        try:
+            chemin, octets = ecrire_sans_ecraser(dossier, nom or nom_horodate(prefixe, extension, self.maintenant()),
+                                                 extension, morceaux)
+        except ErreurExport as erreur:
+            return _message(400, str(erreur))
+        finally:
+            fermer = getattr(morceaux, "close", None)
+            if fermer is not None:
+                fermer()   # libère la lecture du cahier même si l'écriture a échoué
+        return Reponse(200, {"chemin": chemin, "octets": octets})
 
     # ------------------------------------------------------------ règles du profil
 

@@ -155,6 +155,19 @@ class TestRoutes(Base):
         une = b"".join(self.appeler("GET", "/api/anomalies/export.csv", regle="rafale-erreurs").flux).decode("utf-8")
         self.assertEqual(len(une.splitlines()) - 1, self.page("rafale-erreurs")["publies"])
 
+    def test_exporter_dans_un_dossier(self) -> None:
+        self.lancer()
+        reponse = self.appeler("POST", "/api/exporter", {"quoi": "anomalies", "regle": "rafale-erreurs",
+                                                         "dossier": self.tmp.name, "nom": "rafales"})
+        self.assertEqual(reponse.code, 200, reponse.donnees)
+        with open(reponse.donnees["chemin"], "rb") as f:
+            self.assertEqual(f.read(), b"".join(self.appeler("GET", "/api/anomalies/export.csv",
+                                                             regle="rafale-erreurs").flux))
+        sans_nom = self.appeler("POST", "/api/exporter", {"quoi": "anomalies", "dossier": self.tmp.name})
+        self.assertRegex(os.path.basename(sans_nom.donnees["chemin"]), r"^anomalies-\d{4}-\d{2}-\d{2}-\d{4}\.csv$")
+        self.assertEqual(self.appeler("POST", "/api/exporter", {"quoi": "anomalies", "regle": "absente",
+                                                                "dossier": self.tmp.name}).code, 400)
+
     def test_compter_et_sans_incomplets(self) -> None:
         travail = self.lancer(count=True)
         self.assertTrue(travail["resultat"]["compte_seulement"])
