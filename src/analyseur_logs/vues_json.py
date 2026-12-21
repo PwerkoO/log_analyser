@@ -6,7 +6,7 @@ les mêmes colonnes en CLI et dans l'interface.
 """
 from typing import Any, Dict, List, Optional, Sequence
 
-from analyseur_logs.config import Profil
+from analyseur_logs.config import Profil, RegleEntree
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.report import date_a_millisecondes, formater_date, formater_valeur, lignes_bilan, noms_fichiers_courts
 
@@ -18,6 +18,9 @@ def vue_profil(chemin: str, sha256: str, profil: Profil) -> Dict[str, Any]:
         "sha256": sha256,
         "regles": [{"nom": r.name, "type": type(r).__name__} for r in profil.rules],
         "champs": sorted(profil.champs),
+        # Formulaire Recherche : listes de choix (champ et type, règles d'entrée seules, celles que `rules` accepte).
+        "champs_types": [{"nom": nom, "type": profil.champs[nom].type.nom} for nom in sorted(profil.champs)],
+        "regles_entree": [r.name for r in profil.rules if isinstance(r, RegleEntree)],
         "champs_recherche": list(profil.search_fields),
         "avertissements": ["%s : %s" % (a.chemin, a.message) for a in profil.avertissements],
     }

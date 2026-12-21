@@ -93,26 +93,34 @@
       <span></span><p class="aide" data-champ="regex"></p>
 
       <label for="dans">Dans le champ</label>
-      <input id="dans" list="liste-champs" spellcheck="false" placeholder="vide = toute l'entrée">
+      <select id="dans"><option value="">toute l'entrée</option></select>
       <span></span><p class="aide" data-champ="in"></p>
 
-      <label for="regles">Règles</label>
-      <input id="regles" spellcheck="false" placeholder="noms séparés par des virgules (l'une OU l'autre)">
+      <span class="intitule">Règles</span>
+      <div id="regles" class="choix" role="group" aria-label="Règles (l'une OU l'autre)">
+        <span class="discret">choisissez un profil</span>
+      </div>
       <span></span><p class="aide" data-champ="rules"></p>
 
-      <label for="condition">Condition JSON</label>
-      <input id="condition" spellcheck="false" placeholder='{"field": "code", "gte": 500}'>
-      <span></span><p class="aide" data-champ="match"></p>
-
-      <label for="colonnes">Colonnes</label>
-      <input id="colonnes" spellcheck="false" placeholder="champs séparés par des virgules (défaut : ceux du profil)">
+      <label for="colonnes-ajout">Colonnes</label>
+      <div class="ligne serree">
+        <div id="colonnes" class="etiquettes" aria-label="Colonnes affichées, dans l'ordre"></div>
+        <select id="colonnes-ajout"><option value="">+ colonne</option></select>
+      </div>
       <span></span><p class="aide" data-champ="fields"></p>
 
       <label for="limite">Limite</label>
       <input id="limite" class="nombre-court" inputmode="numeric" placeholder="tout">
       <span></span><p class="aide" data-champ="limit"></p>
     </div>
-    <datalist id="liste-champs"></datalist>
+    <details id="avance" class="avance">
+      <summary>Avancé</summary>
+      <div class="grille">
+        <label for="condition">Condition JSON</label>
+        <input id="condition" spellcheck="false" placeholder='{"field": "code", "gte": 500}'>
+        <span></span><p class="aide" data-champ="match"></p>
+      </div>
+    </details>
 
     <div class="ligne actions">
       <button id="lancer" class="principal" type="button">Rechercher</button>

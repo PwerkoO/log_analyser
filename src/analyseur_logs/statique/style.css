@@ -72,6 +72,19 @@ main { max-width: 1280px; margin: 16px auto; padding: 0 16px; }
   row-gap: 2px;
 }
 .grille .aide { margin: 0 0 4px; }
+/* Formulaire Recherche : listes tirées du profil (règles à cocher, colonnes en étiquettes), bloc « Avancé ». */
+.grille .intitule { font-weight: inherit; }
+.grille select { justify-self: start; max-width: 100%; }
+.choix { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 4px 0;
+         border: 1px solid transparent; border-radius: 6px; }
+.etiquettes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 30px; flex: 1; }
+.etiquettes:empty::before { content: attr(data-vide); color: var(--discret); font-size: 13px; }
+.etiquette { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px;
+             border: 1px solid var(--bord); border-radius: 12px; font-size: 13px; }
+.etiquette button { border: 0; padding: 0 5px; line-height: 1.2; background: transparent; }
+.avance { margin: 4px 0 0; }
+.avance > summary { cursor: pointer; color: var(--discret); font-size: 13px; padding: 4px 0; }
+.avance .grille { margin-top: 4px; }
 /* Dans la grille, une aide vide garde sa case (sinon tout ce qui suit glisse d'une colonne). */
 .grille .aide:empty { display: block; margin: 0; }
 input, textarea, button, .bouton {

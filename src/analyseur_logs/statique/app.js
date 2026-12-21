@@ -50,11 +50,23 @@ function vider(e) { while (e.firstChild) { e.removeChild(e.firstChild); } }
 
 // ------------------------------------------------------------------ mémoire du formulaire (ce navigateur)
 
-var CHAMPS_MEMORISES = ["profil", "fichiers", "depuis", "jusqua", "regex", "dans", "regles", "condition",
-                        "colonnes", "limite"];
+var CHAMPS_MEMORISES = ["profil", "fichiers", "depuis", "jusqua", "regex", "condition", "limite"];
+
+// Choix tirés du profil (champ, règles, colonnes) : retenus ici, appliqués quand le profil est vérifié.
+var choixRetenus = { dans: "", regles: [], colonnes: [] };
+
+function listeRetenue(valeur) {
+  if (Array.isArray(valeur)) { return valeur.filter(function (v) { return typeof v === "string"; }); }
+  if (typeof valeur === "string") {   // ancienne mémoire : texte séparé par des virgules
+    return valeur.split(",").map(function (v) { return v.trim(); }).filter(function (v) { return v; });
+  }
+  return [];
+}
 
 function memoriser() {
-  var valeurs = { recursif: $("recursif").checked, ignorerCasse: $("ignorer-casse").checked };
+  var valeurs = { recursif: $("recursif").checked, ignorerCasse: $("ignorer-casse").checked,
+                  dans: $("dans").value, regles: reglesCochees(), colonnes: colonnesChoisies(),
+                  avance: $("avance").open };
   CHAMPS_MEMORISES.forEach(function (id) { valeurs[id] = $(id).value; });
   try { localStorage.setItem(CLE_MEMOIRE, JSON.stringify(valeurs)); } catch (e) { /* stockage indisponible */ }
 }
@@ -66,6 +78,77 @@ function restaurer() {
   CHAMPS_MEMORISES.forEach(function (id) { if (typeof valeurs[id] === "string") { $(id).value = valeurs[id]; } });
   $("recursif").checked = !!valeurs.recursif;
   $("ignorer-casse").checked = !!valeurs.ignorerCasse;
+  $("avance").open = !!valeurs.avance || !!$("condition").value.trim();
+  choixRetenus = { dans: typeof valeurs.dans === "string" ? valeurs.dans : "",
+                   regles: listeRetenue(valeurs.regles), colonnes: listeRetenue(valeurs.colonnes) };
+}
+
+// ------------------------------------------------------------------ listes du formulaire Recherche
+
+function reglesCochees() {
+  return Array.prototype.slice.call(document.querySelectorAll("#regles input:checked"))
+    .map(function (c) { return c.value; });
+}
+
+function colonnesChoisies() {
+  return Array.prototype.slice.call($("colonnes").children).map(function (e) { return e.dataset.champ; });
+}
+
+function ajouterColonne(nom) {
+  if (!nom || colonnesChoisies().indexOf(nom) >= 0) { return; }
+  var etiquette = element("span", null, "etiquette");
+  etiquette.dataset.champ = nom;
+  etiquette.appendChild(element("span", nom));
+  var retirer = element("button", "×");
+  retirer.type = "button";
+  retirer.title = "retirer la colonne " + nom;
+  retirer.addEventListener("click", function () { etiquette.remove(); majColonnesVides(); memoriser(); });
+  etiquette.appendChild(retirer);
+  $("colonnes").appendChild(etiquette);
+  majColonnesVides();
+}
+
+function majColonnesVides() {
+  var vide = !$("colonnes").children.length;
+  $("colonnes").dataset.vide = vide ? ($("colonnes").dataset.defaut || "colonnes du profil") : "";
+}
+
+// Remplit les listes à partir du profil vérifié ; garde les choix encore valables (retenus ou en cours).
+function remplirListes(p) {
+  var dans = $("dans").options.length > 1 ? $("dans").value : choixRetenus.dans;
+  var regles = $("regles").querySelector("input") ? reglesCochees() : choixRetenus.regles;
+  var colonnes = $("colonnes").children.length ? colonnesChoisies() : choixRetenus.colonnes;
+
+  var selDans = $("dans");
+  while (selDans.options.length > 1) { selDans.remove(1); }
+  p.champs_types.forEach(function (c) {
+    if (c.type === "str" && c.nom !== "_raw") { selDans.appendChild(element("option", c.nom)); }
+  });
+  selDans.value = Array.prototype.some.call(selDans.options, function (o) { return o.value === dans; }) ? dans : "";
+
+  var zone = $("regles");
+  vider(zone);
+  p.regles_entree.forEach(function (nom) {
+    var c = element("input");
+    c.type = "checkbox";
+    c.value = nom;
+    c.checked = regles.indexOf(nom) >= 0;
+    var l = element("label", null, "case");
+    l.appendChild(c);
+    l.appendChild(document.createTextNode(" " + nom));
+    zone.appendChild(l);
+  });
+  zone.appendChild(element("span", p.regles_entree.length ? "aucune cochée : toutes les entrées"
+                                                          : "aucune règle d'entrée dans ce profil", "discret"));
+
+  var ajout = $("colonnes-ajout");
+  while (ajout.options.length > 1) { ajout.remove(1); }
+  p.champs_types.forEach(function (c) { ajout.appendChild(element("option", c.nom + " (" + c.type + ")")).value = c.nom; });
+  vider($("colonnes"));
+  $("colonnes").dataset.defaut = "défaut : " +
+    (p.champs_recherche.length ? p.champs_recherche.join(", ") : "première ligne de l'entrée");
+  colonnes.forEach(function (nom) { if (p.champs.indexOf(nom) >= 0) { ajouterColonne(nom); } });
+  majColonnesVides();
 }
 
 // ------------------------------------------------------------------ erreurs par champ
@@ -100,6 +183,7 @@ function montrerErreurs(donnees, idMessages) {
         (e.champ !== racine ? e.champ + " : " : "") + e.message;
       var saisie = $(CHAMP_VERS_SAISIE[racine]);
       if (saisie) { saisie.classList.add("champ-en-erreur"); }
+      if (aide.closest("details")) { aide.closest("details").open = true; }   // erreur dans « Avancé » : visible
     } else {
       restantes.push(e.champ + " : " + e.message);
     }
@@ -132,12 +216,7 @@ function verifierProfil() {
     aide.classList.add("ok");
     aide.textContent = "✓ profil valide (« " + p.nom + " », " + p.regles.length + " règle(s)) — " + p.chemin +
       (p.avertissements.length ? " — " + p.avertissements.length + " avertissement(s) : " + p.avertissements.join(" ; ") : "");
-    var champs = $("liste-champs");
-    vider(champs);
-    p.champs.forEach(function (c) { var o = element("option"); o.value = c; champs.appendChild(o); });
-    $("regles").title = "règles du profil : " + p.regles.map(function (r) { return r.nom; }).join(", ");
-    $("colonnes").placeholder = "champs séparés par des virgules (défaut : " +
-      (p.champs_recherche.length ? p.champs_recherche.join(", ") : "première ligne de l'entrée") + ")";
+    remplirListes(p);
   }).catch(function (e) {
     aide.textContent = "✗ " + ((e.donnees && e.donnees.lignes && e.donnees.lignes.join(" ; ")) || e.message);
     $("profil").classList.add("champ-en-erreur");
@@ -249,9 +328,9 @@ function formulaire(compter) {
     regex: $("regex").value,
     ignore_case: $("ignorer-casse").checked,
     "in": $("dans").value,
-    rules: $("regles").value,
+    rules: reglesCochees(),
     match: $("condition").value,
-    fields: $("colonnes").value,
+    fields: colonnesChoisies(),
     limit: limite === "" ? null : (Number.isInteger(nombre) ? nombre : -1),
     count: !!compter
   };
@@ -460,6 +539,13 @@ document.addEventListener("DOMContentLoaded", function () {
   });
   $("ajouter-dossier").addEventListener("click", function () { ajouterFichiers([$("dossier-chemin").value]); });
   $("lancer").addEventListener("click", function () { lancer(false); });
+  $("colonnes-ajout").addEventListener("change", function () {
+    ajouterColonne($("colonnes-ajout").value);
+    $("colonnes-ajout").value = "";
+    memoriser();
+  });
+  $("regles").addEventListener("change", memoriser);
+  $("dans").addEventListener("change", memoriser);
   $("compter").addEventListener("click", function () { lancer(true); });
   // Une erreur sous un champ disparaît dès qu'on modifie ce champ (sinon elle reste jusqu'au prochain lancement).
   Object.keys(CHAMP_VERS_SAISIE).forEach(function (champ) {

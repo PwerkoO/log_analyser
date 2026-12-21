@@ -65,6 +65,17 @@ class TestRoutes(Base):
             self.assertIn("erreur-lente", [r["nom"] for r in donnees["regles"]])
             self.assertEqual(len(donnees["sha256"]), 64)
 
+    def test_profil_listes_du_formulaire(self) -> None:
+        donnees = self.appeler("POST", "/api/profil", {"profile": "exemple"}).donnees
+        types = {c["nom"]: c["type"] for c in donnees["champs_types"]}
+        self.assertEqual(sorted(types), donnees["champs"])
+        self.assertEqual(types["_raw"], "str")
+        self.assertIn("duration", types.values())
+        # Seules les règles d'entrée se choisissent dans une recherche : ni fenêtre ni séquence.
+        tous = {r["nom"]: r["type"] for r in donnees["regles"]}
+        self.assertEqual(donnees["regles_entree"], [n for n, t in tous.items() if t == "RegleEntree"])
+        self.assertLess(len(donnees["regles_entree"]), len(tous))
+
     def test_profil_refuse(self) -> None:
         reponse = self.appeler("POST", "/api/profil", {"profile": os.path.join(FIXTURES, "profils", "version_2.json")})
         self.assertEqual(reponse.code, 422)
@@ -175,6 +186,19 @@ class TestRecherche(Base):
         self.assertEqual(sorted(e["champ"] for e in reponse.donnees["erreurs"]), ["files", "limit"])
         reponse = self.appeler("POST", "/api/recherche", {"profile": "inconnu", "files": [SIMPLE]})
         self.assertEqual(reponse.donnees["erreurs"][0]["champ"], "profile")
+
+    def test_formulaire_en_listes(self) -> None:
+        # Forme envoyée par le formulaire simplifié : règles cochées et colonnes en listes, champ vide = toute l'entrée.
+        tout = self.rechercher(**{"in": "", "rules": [], "fields": []})
+        une = self.rechercher(**{"in": "", "rules": ["erreur-lente"], "fields": ["level", "host"]})
+        deux = self.rechercher(**{"in": "", "rules": ["erreur-lente", "extraire-requete"], "fields": []})
+        for travail in (tout, une, deux):
+            self.assertEqual(travail["statut"], "termine", travail)
+        total = lambda t: t["resultat"]["total"]
+        self.assertLessEqual(total(une), total(deux))   # deux règles : l'une OU l'autre
+        self.assertLess(total(deux), total(tout))
+        self.assertGreater(total(une), 0)
+        self.assertEqual(une["resultat"]["colonnes"], ["date", "fichier:ligne", "level", "host"])
 
     def test_erreur_du_critere_apres_lancement(self) -> None:
         travail = self.rechercher(rules=["inconnue"])

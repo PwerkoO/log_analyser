@@ -92,10 +92,22 @@ class TestCoherencePage(unittest.TestCase):
         style = lire_statique("style.css").decode("utf-8")
         # Une aide vide retirée de la grille décalait tout le formulaire d'une colonne (essai du 2026-12-21).
         self.assertRegex(style, r"\.grille \.aide:empty\s*\{[^}]*display:\s*block")
-        # Chaque saisie de la grille est suivie d'une case vide et de son aide : quatre cellules par champ.
-        grille = self.page.split('<div class="grille">')[1].split("<datalist")[0]
-        self.assertEqual(len(re.findall(r"<span></span><p class=\"aide\"", grille)),
-                         len(re.findall(r"^      <label for=", grille, re.M)))
+        # Chaque aide de la page Recherche suit une case vide : quatre cellules par champ dans la grille.
+        recherche = self.page.split('<div id="onglet-recherche">')[1].split('<div class="ligne actions">')[0]
+        aides = re.findall(r'(.{13})<p class="aide" data-champ=', recherche)
+        self.assertGreater(len(aides), 5)
+        self.assertEqual([a for a in aides if a != "<span></span>"], [])
+
+    def test_formulaire_recherche_sans_noms_a_taper(self) -> None:
+        # Règles et colonnes se choisissent dans des listes tirées du profil ; la condition JSON est repliée.
+        self.assertRegex(self.page, r'<div id="regles" class="choix"')
+        self.assertRegex(self.page, r'<select id="dans">')
+        self.assertRegex(self.page, r'<select id="colonnes-ajout">')
+        self.assertRegex(self.page, r'<details id="avance"[^>]*>\s*<summary>Avancé</summary>\s*<div class="grille">\s*'
+                                    r'<label for="condition">')
+        self.assertIn("rules: reglesCochees()", self.script)
+        self.assertIn("fields: colonnesChoisies()", self.script)
+        self.assertIn("p.regles_entree", self.script)
 
     def test_aucun_symbole_absent_des_polices_courantes(self) -> None:
         for texte in [self.page] + list(self.scripts.values()):   # ⏸ s'affichait en carré vide sous WSL
