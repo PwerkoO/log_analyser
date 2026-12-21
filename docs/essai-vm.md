@@ -1,19 +1,23 @@
 # Fiche d'essai sur la VM
 
 But : savoir si l'outil et son interface fonctionnent sur la VM du travail comme sur le PC de développement
-(Chrome sous WSLg, 33-34 images/s en plein écran sur la vue 3D, rendu Canvas 2D). Cinq étapes, chacune de
-quelques secondes, à faire dans l'ordre depuis le terminal MobaXterm de la VM. Notez chaque résultat dans la
-case et renvoyez la fiche remplie.
+(Chrome sous WSLg, 33-34 images/s en plein écran sur la vue 3D, rendu Canvas 2D). Six étapes, à faire dans
+l'ordre depuis le terminal MobaXterm de la VM. Notez chaque résultat dans la case et renvoyez la fiche remplie.
 
 ## À copier sur la VM
 
+Un seul dossier : `dist/essai-vm/`, préparé sur le PC par `python3 scripts/construire_pyz.py --essai-vm`. Le copier
+tel quel dans le dossier personnel de la VM (`~/essai-vm`), puis `cd ~/essai-vm`. Il contient :
+
 | Fichier | Rôle |
 |---|---|
-| `dist/analyseur-logs-<version>.pyz` et `dist/SHA256SUMS` | l'outil, en un seul fichier (`python3 scripts/construire_pyz.py` sur le PC) |
-| `profiles/trajectoires-exemple.json` | profil du scénario fictif |
-| `scripts/generer_scenario.py` | crée le scénario fictif sur la VM (ou copier `out/scenario/*.log`) |
+| `analyseur-logs-<version>.pyz`, `SHA256SUMS` | l'outil, en un seul fichier, et son empreinte |
+| `profils/trajectoires-exemple.json` | profil du scénario fictif (étape 5) |
+| `profils/essai.json`, `logs/rafale.log`, `logs/sequence.log` | profil fictif (copie de `exemple.json`) et ses logs (étape 6) |
+| `generer_scenario.py` | crée le scénario fictif de l'étape 5 |
+| `essai-vm.md` | cette fiche |
 
-Vérifier la copie : `sha256sum -c SHA256SUMS` (ligne « OK » attendue pour le `.pyz`).
+Vérifier la copie : `sha256sum -c SHA256SUMS` (lignes « OK » attendues).
 
 ## 1. Python
 
@@ -26,7 +30,7 @@ Attendu : 3.9 ou plus récent. Résultat : `________`
 
 ```sh
 python3 analyseur-logs-*.pyz --version
-python3 analyseur-logs-*.pyz check trajectoires-exemple.json
+python3 analyseur-logs-*.pyz check profils/trajectoires-exemple.json
 ```
 Attendu : un numéro de version, puis « profil valide ». Si oui, recherches, anomalies et rapports fonctionneront.
 Résultat : `________`
@@ -38,8 +42,10 @@ which google-chrome chromium chromium-browser
 ```
 Résultat (chemin affiché) : `________`
 
-Si le chemin contient `/snap/` : Chromium en snap ne voit pas le `/tmp` du système, où l'interface dépose sa page
-d'ouverture. À l'étape 5, lancer alors l'interface avec `--no-browser` et coller l'adresse affichée dans Chromium.
+Si le chemin contient `/snap/` (ou si `chromium-browser` est un petit script qui lance `/snap/bin/chromium`) :
+Chromium en snap ne voit ni `/tmp` ni les dossiers cachés du dossier personnel ; l'interface le détecte et met
+son profil et sa page d'ouverture dans `~/snap/chromium/common/analyseur-logs`. Si la fenêtre affiche quand même
+« fichier introuvable », lancer l'interface avec `--no-browser` et coller l'adresse affichée dans Chromium.
 
 ## 4. Affichage
 
@@ -53,9 +59,10 @@ et rouvrir la session. Résultat : `________`
 
 ```sh
 python3 generer_scenario.py --dossier scenario --duree 8h --entites 10   # ≈ 100 Mo dans ./scenario/
+export ANALYSEUR_LOGS_PROFILS="$PWD/profils"           # profils retrouvés par leur nom (essai, trajectoires-exemple)
 python3 analyseur-logs-*.pyz interface                 # ou : ... interface --no-browser
 ```
-Dans la page : onglet **Trajectoires**, profil `trajectoires-exemple.json`, fichiers : le dossier `scenario/`, « Lire ».
+Dans la page : onglet **Trajectoires**, profil `trajectoires-exemple`, fichiers : le dossier `scenario/`, « Lire ».
 Puis « Plein écran » et « Lecture ». Recopier l'encadré en haut à droite de la vue (une capture suffit) :
 
 | Ligne | Valeur | Ce qu'elle dit |
@@ -71,6 +78,21 @@ Lecture des chiffres : si `dessin` + `textes` + `panneau` restent petits mais `i
 réduite à la moitié de l'écran.
 
 Durée de la lecture des 8 h de scénario (de « Lire » à la vue affichée) : `________`
+
+## 6. Autres onglets, sur le profil d'essai
+
+L'interface de l'étape 5 reste ouverte. Le profil `essai` est une copie : on peut le modifier sans risque (le profil
+de production n'est pas touché). En haut de la page, « Modifier » : profil **essai** (le nom, pas un chemin : seul
+un profil choisi par son nom s'enregistre), fichiers : le dossier `logs/`.
+
+1. **Recherche** : cocher la règle `erreur-lente`, « Rechercher ». Nombre de résultats : `________`
+2. **Anomalies** : « Chercher les anomalies ». Première ligne du bilan : `________`
+   Un clic sur une détection, puis sur une de ses entrées : l'entrée complète s'affiche ? `________`
+3. **Règles** : ouvrir `erreur-lente`, changer `500ms` en `2s`, « Appliquer », « Tester sur les fichiers » :
+   `________` entrée(s). Puis « Enregistrer dans le fichier ». Dans le terminal, `ls profils` montre une copie
+   `essai.json.AAAA-MM-JJ-HHMM.bak` ? `________`
+
+Rien d'anormal à l'écran (mise en page, boutons qui ne répondent pas, message d'erreur) ? `________`
 
 ## Remarques
 

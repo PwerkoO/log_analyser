@@ -4,6 +4,7 @@
 Usage :
     python3 scripts/construire_pyz.py                 # construit dist/ (pyz, SHA256SUMS, MODULES-STDLIB.txt)
     python3 scripts/construire_pyz.py --verifier      # recalcule les empreintes de dist/ et les compare
+    python3 scripts/construire_pyz.py --essai-vm      # construit dist/, puis dist/essai-vm/ (docs/essai-vm.md)
 
 L'archive est **reproductible** : entrées triées, dates fixées, droits fixés ; deux constructions du même code
 donnent le même fichier, donc la même empreinte (contrôle en réseau fermé). Elle ne contient que le paquet
@@ -16,6 +17,7 @@ import argparse
 import ast
 import hashlib
 import os
+import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -109,6 +111,35 @@ def ecrire_livraison(dossier: Path, racine: Path = RACINE) -> List[Path]:
     return [pyz, modules, sommes]
 
 
+# Dossier à copier tel quel sur la VM pour la fiche docs/essai-vm.md : (source dans le dépôt, nom dans le dossier).
+FICHIERS_ESSAI_VM = (
+    ("profiles/trajectoires-exemple.json", "profils/trajectoires-exemple.json"),
+    ("profiles/exemple.json", "profils/essai.json"),   # copie : l'onglet Règles peut la modifier sans risque
+    ("tests/fixtures/rafale.log", "logs/rafale.log"),
+    ("tests/fixtures/sequence.log", "logs/sequence.log"),
+    ("scripts/generer_scenario.py", "generer_scenario.py"),
+    ("docs/essai-vm.md", "essai-vm.md"),
+)
+
+
+def preparer_essai_vm(dossier: Path, pyz: Path, racine: Path = RACINE) -> List[Path]:
+    """`dossier` (recréé) : le `.pyz`, les fichiers de `FICHIERS_ESSAI_VM` et un `SHA256SUMS` de l'ensemble."""
+    if dossier.exists():
+        shutil.rmtree(str(dossier))
+    dossier.mkdir(parents=True)
+    copies = [dossier / pyz.name]
+    shutil.copyfile(str(pyz), str(copies[0]))
+    for source, nom in FICHIERS_ESSAI_VM:
+        cible = dossier / nom
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(str(racine / source), str(cible))
+        copies.append(cible)
+    sommes = dossier / "SHA256SUMS"
+    sommes.write_text("".join("%s  %s\n" % (empreinte(f.read_bytes()), f.relative_to(dossier).as_posix())
+                              for f in copies), encoding="utf-8")
+    return copies + [sommes]
+
+
 def verifier(dossier: Path) -> List[str]:
     """Problèmes trouvés en comparant `SHA256SUMS` aux fichiers (format de `sha256sum -c`) ; liste vide si tout va bien."""
     fichier = dossier / "SHA256SUMS"
@@ -131,6 +162,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parseur = argparse.ArgumentParser(description="Construit ou vérifie la livraison .pyz.")
     parseur.add_argument("--verifier", action="store_true", help="compare dist/SHA256SUMS aux fichiers de dist/")
     parseur.add_argument("--dossier", default=str(RACINE / "dist"), help="dossier de sortie (défaut : dist/)")
+    parseur.add_argument("--essai-vm", action="store_true",
+                         help="prépare aussi DOSSIER/essai-vm/ à copier sur la VM (docs/essai-vm.md)")
     args = parseur.parse_args(argv)
     dossier = Path(args.dossier)
     if args.verifier:
@@ -139,7 +172,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(p)
         print("livraison conforme" if not problemes else "livraison NON conforme")
         return 1 if problemes else 0
-    for f in ecrire_livraison(dossier):
+    livres = ecrire_livraison(dossier)
+    if args.essai_vm:
+        livres += preparer_essai_vm(dossier / "essai-vm", livres[0])
+    for f in livres:
         print("%s  (%d octets)" % (f, os.path.getsize(str(f))))
     return 0
 
