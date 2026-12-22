@@ -198,7 +198,7 @@ def vue_regle(index: int, regle: Any) -> Dict[str, Any]:
 def regles_du_texte(texte: str) -> Optional[List[Any]]:
     """Tableau `rules` du texte du profil, ou None s'il est illisible (JSON abîmé, pas d'objet)."""
     try:
-        donnees = json.loads(texte[1:] if texte.startswith("﻿") else texte)
+        donnees = json.loads(texte[1:] if texte.startswith("\ufeff") else texte)
     except ValueError:
         return None
     regles = donnees.get("rules") if isinstance(donnees, dict) else None

@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from analyseur_logs.config import ACTIONS, OPERATEURS_TEXTE, TAILLE_MAX_PROFIL, Profil
 from analyseur_logs.profils import SUFFIXE, VARIABLE, dossiers_profils, est_un_chemin, lister_profils
 
-BOM = "﻿"
+BOM = "\ufeff"
 _ENTIER = re.compile(r"[+-]?[0-9]+\Z")
 _DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
 

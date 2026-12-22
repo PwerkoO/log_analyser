@@ -26,6 +26,10 @@ class TestRisqueRedos(unittest.TestCase):
         self.assertEqual(risque_redos(r"(?=(a+)+)b"), IMBRIQUES)
         self.assertEqual(risque_redos(r"(a)?(?(1)(b+)+|c)"), IMBRIQUES)
 
+    def test_sans_l_arbre_de_re_pas_de_risque_connu(self) -> None:
+        with mock.patch.object(regex_lentes, "_arbre", None):   # `re._parser` absent d'un autre Python
+            self.assertIsNone(risque_redos(r"(a+)+$"))
+
     def test_motif_invalide_ou_profond_jamais_d_erreur(self) -> None:
         self.assertIsNone(risque_redos("("))
         self.assertIsNone(risque_redos("[z-a]"))

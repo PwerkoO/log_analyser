@@ -444,7 +444,7 @@ def lire_profil(chemin: str) -> ProfilLu:
 
 def charger_profil_texte(texte: str, source: str = "<texte>") -> Profil:
     """Comme `charger_profil` sur un texte déjà lu (retire un BOM de tête)."""
-    if texte.startswith("﻿"):
+    if texte.startswith("\ufeff"):
         texte = texte[1:]
     if not texte.strip():
         raise _erreur_fichier(source, "profil vide")

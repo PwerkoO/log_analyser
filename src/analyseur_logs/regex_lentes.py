@@ -15,7 +15,10 @@ empêcher de charger un profil.
 """
 from typing import Any, Optional
 
-from re import _parser as _arbre  # type: ignore[attr-defined]
+try:
+    from re import _parser as _arbre  # type: ignore[attr-defined]
+except ImportError:   # module privé de `re` : absent ou renommé dans un autre Python, l'outil doit se charger
+    _arbre = None
 
 IMBRIQUES = ("quantificateurs imbriqués (une répétition non bornée dans un groupe lui-même répété) : "
              "risque de lenteur extrême sur certaines lignes")
@@ -23,6 +26,8 @@ IMBRIQUES = ("quantificateurs imbriqués (une répétition non bornée dans un g
 
 def risque_redos(motif: str, flags: int = 0) -> Optional[str]:
     """Message décrivant le risque, ou `None` si aucun cas connu n'est trouvé."""
+    if _arbre is None:
+        return None
     try:
         arbre = _arbre.parse(motif, flags)
         return _chercher(arbre)
