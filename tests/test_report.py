@@ -11,16 +11,16 @@ from analyseur_logs.ordre import Bilan
 from analyseur_logs.parser import NonReconnu, Statistiques
 from analyseur_logs.recherche import Trouvaille
 from analyseur_logs.moteur import microsecondes
-from analyseur_logs.config import ParamStats, RegleFenetre
+from analyseur_logs.config import ParamStats, RegleFenetre, cles_des_regles, date_a_millisecondes
 from analyseur_logs.stats import Agregat
 from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
-from analyseur_logs.report import (attenuer, cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
+from analyseur_logs.report import (attenuer, couleur_active, ecrire_csv,
                                    ecrire_csv_detections, formater_date, formater_duree, formater_valeur,
                                    ligne_condensee, ligne_detection, lignes_bilan, lignes_bilan_anomalies,
                                    lignes_bilan_stats, lignes_diagnostic, lignes_entree_complete, lignes_stats,
                                    ecrire_csv_stats,
-                                   noms_fichiers_courts, formater_octets, formater_reste, texte_progression)
-from analyseur_logs.ordre import Progression
+                                   formater_octets, formater_reste, texte_progression)
+from analyseur_logs.ordre import Progression, noms_fichiers_courts
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")

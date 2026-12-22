@@ -58,9 +58,10 @@ from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.profils import lister_profils, raison_sans_profil, resoudre_profil
 from analyseur_logs.rendu_html import page_html_preanalyse
-from analyseur_logs.report import (cles_des_regles, date_a_millisecondes, ecrire_csv, ecrire_csv_detections,
-                                   ecrire_csv_preanalyse,
-                                   lignes_bilan_trajectoires, noms_fichiers_courts, texte_progression)
+from analyseur_logs.report import (ecrire_csv, ecrire_csv_detections, ecrire_csv_preanalyse,
+                                   lignes_bilan_trajectoires, texte_progression)
+from analyseur_logs.config import cles_des_regles, date_a_millisecondes
+from analyseur_logs.ordre import noms_fichiers_courts
 from analyseur_logs.relecture import RelectureAnnulee
 from analyseur_logs.travaux import (Occupe, ResultatAnomalies, ResultatFerme, ResultatPreanalyse, ResultatRecherche,
                                     ResultatTrajectoires, Travail, Travaux, tache_anomalies, tache_preanalyse,

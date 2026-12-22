@@ -15,8 +15,10 @@ from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.preanalyse import resume as resume_preanalyse
 from analyseur_logs.report import (cle_texte, description_detection, fin_texte, lignes_details, resume_verdict,
-                                   cles_des_regles, date_a_millisecondes, formater_date, formater_valeur, lignes_bilan,
-                                   lignes_bilan_anomalies, lignes_preanalyse, noms_fichiers_courts)
+                                   formater_date, formater_valeur, lignes_bilan, lignes_bilan_anomalies,
+                                   lignes_preanalyse)
+from analyseur_logs.config import cles_des_regles, date_a_millisecondes
+from analyseur_logs.ordre import noms_fichiers_courts
 from analyseur_logs.moteur import horodatage_de
 
 

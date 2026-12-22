@@ -1854,3 +1854,31 @@ class _Validateur:
         self.err(c, "un groupe nommé « (?P<v>…) » ou un groupe unique est attendu (trouvé : %d groupes)"
                  % regex.groups)
         return None
+
+
+# ------------------------------------------------------------------ lectures du profil validé (rendus, synthèses)
+
+ClesRegles = Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...]]]   # index de règle -> (noms, types) de la clé
+
+
+def cles_des_regles(profil: Profil) -> ClesRegles:
+    """Noms et types des champs de clé (`group_by` / `correlate`) de chaque règle multi-entrées."""
+    cles = {}  # type: ClesRegles
+    for regle in profil.rules:
+        if isinstance(regle, RegleFenetre):
+            noms = regle.group_by
+        elif isinstance(regle, RegleSequence):
+            noms = regle.correlate
+        else:
+            continue
+        cles[regle.index] = (noms, tuple(profil.champs[n].type.nom for n in noms))
+    return cles
+
+
+def date_a_millisecondes(profil: Profil) -> bool:
+    """Le format de l'horodatage du profil contient-il `%f` ? Alors l'affichage garde les millisecondes."""
+    nom = profil.timestamp_field
+    if nom is None:
+        return False
+    format_date = profil.champs[nom].type.format
+    return format_date is not None and "%f" in format_date

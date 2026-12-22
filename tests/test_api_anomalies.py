@@ -13,7 +13,9 @@ from analyseur_logs.config import ErreurConfig, lire_texte_profil
 from analyseur_logs.demandes import formulaire_anomalies
 from analyseur_logs.detection import INCOMPLET, Detection, decoder_detection, encoder_detection
 from analyseur_logs.ordre import Analyse, Reglages
-from analyseur_logs.report import cles_des_regles, ecrire_csv_detections, noms_fichiers_courts
+from analyseur_logs.report import ecrire_csv_detections
+from analyseur_logs.config import cles_des_regles
+from analyseur_logs.ordre import noms_fichiers_courts
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROFILS = os.path.join(RACINE, "profiles")

@@ -2,19 +2,21 @@
 
 `Verificateur` consomme `Analyse.evenements()` (voir `preanalyse` pour les contrôles et leurs constats),
 aiguille les événements de silence vers leur `Trou` et les autres vers le `Detecteur`, puis rend les
-`Verdict`. Séparé de `preanalyse` pour que `ordre` puisse importer celui-ci sans cycle.
+`Verdict`. Séparé de `preanalyse` : celui-ci (contrôles, constats par fichier) est importé par `ordre` et par les
+processus de lecture ; ce module-ci lit le flux trié d'une `Analyse` et ne doit donc jamais être importé par
+`ordre`. `synthese_preanalyse` réunit verdicts et contexte pour les rendus, sans dépendre de `report`.
 """
 import os
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from analyseur_logs.anomalies import Detecteur
-from analyseur_logs.config import Controle
+from analyseur_logs.config import Controle, cles_des_regles, date_a_millisecondes
 from analyseur_logs.detection import INCOMPLET, Detection
+from analyseur_logs.ordre import noms_fichiers_courts
 from analyseur_logs.moteur import FICHIER, LIGNE, REGLE, T, Evenement, microsecondes
 from analyseur_logs.preanalyse import (INCERTAIN, KO, OK, CalculPreanalyse, ConstatEntree, Constats,
                                        DemandePreanalyse, SynthesePreanalyse, Trou, Verdict, _en_microsecondes)
 from analyseur_logs.provenance import construire_provenance
-from analyseur_logs.report import cles_des_regles, date_a_millisecondes, noms_fichiers_courts
 
 
 def periode_effective(analyse: Any, demande: DemandePreanalyse) -> Tuple[Optional[int], Optional[int]]:

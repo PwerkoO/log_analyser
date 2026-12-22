@@ -8,10 +8,10 @@ import csv
 import datetime
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, TextIO, Tuple
 
-from analyseur_logs.config import TYPES_NUMERIQUES, ParamStats, Profil, RegleFenetre, RegleSequence
+from analyseur_logs.config import TYPES_NUMERIQUES, ClesRegles, ParamStats
 from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.moteur import horodatage_de
-from analyseur_logs.ordre import Bilan, Progression
+from analyseur_logs.ordre import Bilan, Progression, noms_fichiers_courts
 from analyseur_logs.parser import RAISONS
 from analyseur_logs.preanalyse import INCERTAIN, KO, OK, SynthesePreanalyse, Verdict, resume
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
@@ -24,15 +24,6 @@ _DEBUTS_FORMULE = ("=", "+", "-", "@", "\t", "\r")   # un tableur les lirait com
 
 
 # ------------------------------------------------------------------ valeurs
-
-def date_a_millisecondes(profil: Profil) -> bool:
-    """Le format de l'horodatage du profil contient-il `%f` ? Alors l'affichage garde les millisecondes."""
-    nom = profil.timestamp_field
-    if nom is None:
-        return False
-    format_date = profil.champs[nom].type.format
-    return format_date is not None and "%f" in format_date
-
 
 def formater_date(horodatage: datetime.datetime, avec_ms: bool = False) -> str:
     """`AAAA-MM-JJ HH:MM:SS`, plus `.mmm` si `avec_ms`."""
@@ -111,30 +102,6 @@ def formater_valeur(type_: str, valeur: Any, avec_ms: bool = False) -> str:
 
 
 # ------------------------------------------------------------------ fichiers
-
-def noms_fichiers_courts(chemins: Sequence[str]) -> List[str]:
-    """Nom court de chaque chemin : `app.log`, ou le plus petit bout de chemin qui le distingue
-    des autres (`serveurA/app.log`) quand deux fichiers portent le même nom."""
-    morceaux = [[m for m in chemin.replace("\\", "/").split("/") if m] for chemin in chemins]
-    profondeur = [1] * len(chemins)
-
-    def nom(i: int) -> str:
-        return "/".join(morceaux[i][-profondeur[i]:])
-
-    while True:
-        groupes = {}  # type: dict
-        for i in range(len(chemins)):
-            groupes.setdefault(nom(i), []).append(i)
-        agrandi = False
-        for indices in groupes.values():
-            if len(indices) > 1:
-                for i in indices:
-                    if profondeur[i] < len(morceaux[i]):
-                        profondeur[i] += 1
-                        agrandi = True
-        if not agrandi:
-            return [nom(i) for i in range(len(chemins))]
-
 
 # ------------------------------------------------------------------ couleurs
 
@@ -291,21 +258,6 @@ def lignes_diagnostic(bilan: Bilan) -> List[str]:
 
 # ------------------------------------------------------------------ détections (anomalies)
 
-ClesRegles = Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...]]]   # index de règle -> (noms, types) de la clé
-
-
-def cles_des_regles(profil: Profil) -> ClesRegles:
-    """Noms et types des champs de clé (`group_by` / `correlate`) de chaque règle multi-entrées."""
-    cles = {}  # type: ClesRegles
-    for regle in profil.rules:
-        if isinstance(regle, RegleFenetre):
-            noms = regle.group_by
-        elif isinstance(regle, RegleSequence):
-            noms = regle.correlate
-        else:
-            continue
-        cles[regle.index] = (noms, tuple(profil.champs[n].type.nom for n in noms))
-    return cles
 
 
 def cle_texte(d: Detection, cles: ClesRegles, avec_ms: bool) -> str:

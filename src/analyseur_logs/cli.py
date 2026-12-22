@@ -44,13 +44,15 @@ from analyseur_logs.execution import DemandeExecution, regles_voulues
 from analyseur_logs.sections import compter, sections
 from analyseur_logs.preanalyse import KO, DemandePreanalyse, controles_voulus
 from analyseur_logs.verification import synthese_preanalyse
-from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
-                                   ecrire_csv_detections, ecrire_csv_preanalyse, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
-                                   ligne_detection, lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
-                                   lignes_diagnostic, lignes_entree_complete, texte_progression, lignes_rapport, lignes_stats, noms_fichiers_courts,
-                                   nettoyer, colonnes_csv_execution, ligne_csv_execution, ligne_entete_section,
-                                   ligne_pied_section, lignes_bilan_run, lignes_trajectoires, lignes_bilan_trajectoires,
-                                   ecrire_csv_trajectoires)
+from analyseur_logs.report import (couleur_active, ecrire_csv, ecrire_csv_detections, ecrire_csv_preanalyse,
+                                   ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee, ligne_detection,
+                                   lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
+                                   lignes_diagnostic, lignes_entree_complete, texte_progression, lignes_rapport,
+                                   lignes_stats, nettoyer, colonnes_csv_execution, ligne_csv_execution,
+                                   ligne_entete_section, ligne_pied_section, lignes_bilan_run, lignes_trajectoires,
+                                   lignes_bilan_trajectoires, ecrire_csv_trajectoires)
+from analyseur_logs.config import cles_des_regles, date_a_millisecondes
+from analyseur_logs.ordre import noms_fichiers_courts
 from analyseur_logs.journal import configurer_journal, fermer_journal, journal as _journal, secondes
 from analyseur_logs.provenance import construire_provenance, date_generation, ligne_commande
 from analyseur_logs.rendu_html import page_html, page_html_preanalyse
@@ -384,6 +386,9 @@ def commande_interface(args: argparse.Namespace) -> int:
     from analyseur_logs.serveur import ServeurLocal, StatiqueManquant   # import différé : seul module réseau
     port = PORT_INTERFACE if args.port is None else args.port
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
+    if args.tmp_dir is not None and not os.path.isdir(args.tmp_dir):   # au lancement, pas à la première analyse
+        _ecrire_erreur("--tmp-dir : dossier temporaire introuvable : %s" % args.tmp_dir)
+        return CODE_ECRITURE
     try:
         try:
             serveur = ServeurLocal(port, api=Api(os.environ, reglages))

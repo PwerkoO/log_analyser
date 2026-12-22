@@ -308,6 +308,30 @@ def processus_effectifs(demandes: int, nb_fichiers: int) -> int:
 
 # -------------------------------------------------------------------- analyse
 
+def noms_fichiers_courts(chemins: Sequence[str]) -> List[str]:
+    """Nom court de chaque chemin : `app.log`, ou le plus petit bout de chemin qui le distingue
+    des autres (`serveurA/app.log`) quand deux fichiers portent le même nom."""
+    morceaux = [[m for m in chemin.replace("\\", "/").split("/") if m] for chemin in chemins]
+    profondeur = [1] * len(chemins)
+
+    def nom(i: int) -> str:
+        return "/".join(morceaux[i][-profondeur[i]:])
+
+    while True:
+        groupes = {}  # type: dict
+        for i in range(len(chemins)):
+            groupes.setdefault(nom(i), []).append(i)
+        agrandi = False
+        for indices in groupes.values():
+            if len(indices) > 1:
+                for i in indices:
+                    if profondeur[i] < len(morceaux[i]):
+                        profondeur[i] += 1
+                        agrandi = True
+        if not agrandi:
+            return [nom(i) for i in range(len(chemins))]
+
+
 def lire_sinon_avertir(analyse: "Analyse", avertir: Optional[Callable[[str], None]]) -> Bilan:
     """`analyse.lire()` pour un appelant qui montre le bilan : ses avertissements (`lignes_diagnostic`) y sont
     déjà, on ne les écrit pas une seconde fois. Si la lecture échoue, il n'y aura pas de bilan à montrer : les

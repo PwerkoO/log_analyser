@@ -6,7 +6,7 @@ import unittest
 from typing import Any, List
 
 from analyseur_logs.config import ErreurConfig, ErreurValidation
-from analyseur_logs.demandes import formulaire_recherche
+from analyseur_logs.demandes import formulaire_preanalyse, formulaire_recherche
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.suites import ErreurProcessus, ErreurTri
@@ -14,7 +14,7 @@ from analyseur_logs.relecture import RelectureAnnulee
 from analyseur_logs.erreurs import (CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERNE, CODE_LECTURE, CODE_OK,
                                     classer_erreur)
 from analyseur_logs.travaux import (ANNULE, ERREUR, MAX_AVERTISSEMENTS, TERMINE, Contexte, Occupe, ResultatFerme, Travaux,
-                                    tache_recherche)
+                                    tache_preanalyse, tache_recherche)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROFIL = os.path.join(RACINE, "profiles", "exemple.json")
@@ -230,6 +230,26 @@ class TestRecherche(unittest.TestCase):
         attendre(travail)
         self.assertEqual(travail.etat()["statut"], ANNULE)
         self.assertEqual(travail.resultat.publies(), 0)
+
+
+
+class TestPreanalyse(unittest.TestCase):
+    def test_avertissements_de_la_lecture_transmis(self) -> None:
+        # la page Pré-analyse ne montre pas le bilan : un avertissement né pendant la lecture (dossier abandonné
+        # purgé) doit passer par les avertissements du travail
+        with tempfile.TemporaryDirectory() as tmp:
+            orphelin = os.path.join(tmp, "analyseur-logs-vieux")
+            os.mkdir(orphelin)
+            with open(os.path.join(orphelin, "pid"), "w", encoding="utf-8") as f:
+                f.write("999999\n\n%s\n" % os.uname().nodename)
+            profil = os.path.join(RACINE, "profiles", "controle-exemple.json")
+            f = formulaire_preanalyse({"profile": profil, "files": [SIMPLE]})
+            travaux = Travaux()
+            travail = travaux.lancer("preanalyse", lambda ctx: tache_preanalyse(f, Reglages(processus=1, dossier=tmp), ctx))
+            attendre(travail)
+            self.assertTrue(travaux.fermer(10))
+            etat = travail.etat()
+        self.assertTrue(any("abandonné" in a for a in etat["avertissements"]), etat)
 
 
 if __name__ == "__main__":

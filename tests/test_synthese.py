@@ -9,7 +9,8 @@ from analyseur_logs.detection import INCOMPLET, RAFALE
 from analyseur_logs.moteur import FiltreMulti
 from analyseur_logs.ordre import Analyse, Reglages
 from analyseur_logs.recherche import DemandeRecherche
-from analyseur_logs.report import cles_des_regles, noms_fichiers_courts
+from analyseur_logs.config import cles_des_regles
+from analyseur_logs.ordre import noms_fichiers_courts
 from analyseur_logs.stats import DemandeStats
 from analyseur_logs.synthese import Synthese, construire_synthese
 

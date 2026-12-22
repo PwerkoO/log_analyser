@@ -514,9 +514,11 @@ def tache_preanalyse(formulaire: FormulairePreanalyse, reglages: Reglages, ctx: 
     fichiers = elargir_dossiers(list(commun.fichiers), None, commun.recursif)
     with Analyse(fichiers, lu.texte, commun.profil, reglages, arret=ctx.arret, progression=ctx.progression,
                  avertir=ctx.avertir, preanalyse=demande) as a:
-        for avertissement in a.avertissements:
-            ctx.avertir(avertissement)
-        bilan = a.lire()
+        try:
+            bilan = a.lire()
+        finally:   # la page Pré-analyse ne montre pas le bilan : ses avertissements, y compris ceux de la lecture
+            for avertissement in a.avertissements:   # (dossier temporaire, processus), passent par le travail
+                ctx.avertir(avertissement)
         if not a.complet:
             return ResultatPreanalyse(a.fichiers, a.profil, bilan, None)
         synthese = synthese_preanalyse(a, bilan, demande, commun.profil, lu.sha256, ["interface", "pre-analyse"],

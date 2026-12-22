@@ -691,6 +691,15 @@ class TestCommandeInterface(unittest.TestCase):
         r = self.vu["reglages"]
         self.assertEqual((r.processus, r.memoire, r.dossier), (1, 64 << 20, dossier))
 
+    def test_dossier_temporaire_introuvable_refuse_au_lancement(self) -> None:
+        sortie, erreur = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"PATH": ""}, clear=True), \
+                mock.patch.object(ServeurLocal, "__init__", side_effect=AssertionError("aucun port pris")), \
+                contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
+            code = main(["interface", "--no-browser", "--tmp-dir", "/nulle/part"])
+        self.assertEqual(code, CODE_ECRITURE)
+        self.assertIn("--tmp-dir : dossier temporaire introuvable : /nulle/part", erreur.getvalue())
+
     def test_avertit_sans_dossier_de_profils(self) -> None:
         code, _, erreur = self.lancer(["interface", "--no-browser", "--port", "0"], {"PATH": ""})
         self.assertEqual(code, CODE_OK)   # un avertissement n'empêche jamais de démarrer
