@@ -8,7 +8,7 @@ import csv
 import datetime
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, TextIO, Tuple
 
-from analyseur_logs.config import ParamStats, Profil, RegleFenetre, RegleSequence
+from analyseur_logs.config import TYPES_NUMERIQUES, ParamStats, Profil, RegleFenetre, RegleSequence
 from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.ordre import Bilan, Progression
@@ -199,7 +199,7 @@ def _cellule(type_: str, valeur: Any, avec_ms: bool) -> Any:
         return ""
     if type_ == "date":
         return formater_date(valeur, avec_ms)
-    if type_ in ("int", "float", "duration"):
+    if type_ in TYPES_NUMERIQUES:
         return valeur
     texte = str(valeur)
     # texte du log lu par un tableur : une cellule qui commence par = + - @ serait une formule

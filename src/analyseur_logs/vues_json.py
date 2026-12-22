@@ -7,7 +7,7 @@ les mêmes colonnes en CLI et dans l'interface.
 import json
 from typing import Any, Dict, List, Optional, Sequence
 
-from analyseur_logs.config import (OPERATEURS_FEUILLE, OPERATEURS_TEXTE, TYPES, Profil, RegleEntree, RegleFenetre,
+from analyseur_logs.config import (OPERATEURS_FEUILLE, OPERATEURS_TEXTE, TYPES, TYPES_PAR_OPERATEUR, Profil, RegleEntree, RegleFenetre,
                                    RegleSequence)
 from analyseur_logs.en_clair import LIBELLES_OPERATEURS, NOMS_TYPES, regle_en_clair
 from analyseur_logs.valeurs import UNITES_CHAMP
@@ -153,11 +153,6 @@ def vue_scene(scene: Any) -> Dict[str, Any]:
 
 # ------------------------------------------------------------------ onglet Règles
 
-# Opérateurs admis par type de champ (grammaire §2) ; un champ de type inconnu les admet tous.
-_TYPES_OPERATEURS = {"regex": ("str",), "contains": ("str",), "starts_with": ("str",), "ends_with": ("str",),
-                     "equals": TYPES, "in": TYPES, "exists": TYPES,
-                     "gt": ("int", "float", "duration"), "gte": ("int", "float", "duration"),
-                     "lt": ("int", "float", "duration"), "lte": ("int", "float", "duration")}
 _EXEMPLES_SAISIE = {"regex": "expression régulière", "in": "une valeur par ligne", "gt": "nombre ou durée (2s, 500ms)",
                     "gte": "nombre ou durée (2s, 500ms)", "lt": "nombre ou durée (2s, 500ms)",
                     "lte": "nombre ou durée (2s, 500ms)"}
@@ -175,7 +170,7 @@ def catalogue_regles() -> Dict[str, Any]:
     """Ce que l'éditeur de la page propose, tiré de la grammaire (aucun opérateur écrit en dur dans le JS)."""
     return {
         # saisie : « texte » (une valeur), « liste » (une par ligne) ou « oui_non » ; casse : `ignore_case` admis.
-        "operateurs": [{"op": op, "libelle": LIBELLES_OPERATEURS[op], "types": list(_TYPES_OPERATEURS[op]),
+        "operateurs": [{"op": op, "libelle": LIBELLES_OPERATEURS[op], "types": list(TYPES_PAR_OPERATEUR[op]),
                         "texte": op in OPERATEURS_TEXTE, "casse": op in OPERATEURS_TEXTE + ("equals", "in"),
                         "saisie": "liste" if op == "in" else "oui_non" if op == "exists" else "texte",
                         "exemple": _EXEMPLES_SAISIE.get(op, "valeur")} for op in OPERATEURS_FEUILLE],

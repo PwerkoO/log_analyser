@@ -47,6 +47,13 @@ OPERATEURS_LOGIQUES = ("all", "any", "not")
 OPERATEURS_TEXTE = ("regex", "contains", "starts_with", "ends_with")
 OPERATEURS_ORDRE = ("gt", "gte", "lt", "lte")
 OPERATEURS_FEUILLE = OPERATEURS_TEXTE + ("equals", "in", "exists") + OPERATEURS_ORDRE
+TYPES_NUMERIQUES = ("int", "float", "duration")   # comparables par gt/gte/lt/lte, résumés par `summary`
+TYPES_EGALITE = ("str", "int", "float", "duration")  # equals / in : pas de date (comparaison de dates hors v1)
+# Types de champ admis par chaque opérateur de feuille : la validation (`_Validateur.feuille`) et le catalogue de
+# l'onglet Règles (`vues_json`) lisent cette table.
+TYPES_PAR_OPERATEUR = dict([(op, ("str",)) for op in OPERATEURS_TEXTE]
+                           + [("equals", TYPES_EGALITE), ("in", TYPES_EGALITE), ("exists", TYPES)]
+                           + [(op, TYPES_NUMERIQUES) for op in OPERATEURS_ORDRE])  # type: Dict[str, Tuple[str, ...]]
 CLES_NOEUD = OPERATEURS_LOGIQUES + OPERATEURS_FEUILLE + ("field", "ignore_case")
 
 CLES_RACINE = (
@@ -80,7 +87,7 @@ MAX_DETAILS_DEFAUT = 10
 CLES_SEARCH = ("fields",)
 CLES_STATS = ("count_by", "summary", "by", "top", "max_keys", "max_buckets")
 TYPES_COUNT_BY = ("str", "int")
-TYPES_SUMMARY = ("int", "float", "duration")
+TYPES_SUMMARY = TYPES_NUMERIQUES
 PAS_PAR_DEFAUT = datetime.timedelta(hours=1)
 CLES_SELECTION = ("match", "rules", "fields")   # critère de recherche venu de la CLI ou de l'interface
 CLES_REGLE = {
@@ -1725,7 +1732,7 @@ class _Validateur:
                 valeur = tuple(self.litteral("%s[%d]" % (cop, k), type_, v)
                                for k, v in enumerate(valeur))
         elif operateur in OPERATEURS_ORDRE:
-            if not indetermine and type_.nom not in ("int", "float", "duration"):
+            if not indetermine and type_.nom not in TYPES_NUMERIQUES:
                 self.err(cop, "comparaison réservée aux champs int, float ou duration "
                          "(le champ « %s » est de type %s)" % (nom_champ, type_.nom))
             else:

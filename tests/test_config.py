@@ -13,7 +13,7 @@ from typing import Any, Dict, List
 from unittest import mock
 
 from analyseur_logs import config
-from analyseur_logs.config import (ACTIONS, ErreurConfig, Feuille, Profil, charger_profil,
+from analyseur_logs.config import (ACTIONS, OPERATEURS_FEUILLE, OPERATEURS_TEXTE, TYPES, TYPES_PAR_OPERATEUR, ErreurConfig, Feuille, Profil, charger_profil,
                                    charger_profil_texte, lire_texte_profil, mot_proche, suggestion_proche,
                                    valider_profil, valider_selection, valider_stats)
 
@@ -1513,6 +1513,30 @@ class TestErreurConfigPickle(unittest.TestCase):
         self.assertEqual(e2.tronque, ctx.exception.tronque)
         self.assertEqual(e2.lignes(), ctx.exception.lignes())
 
+
+
+class TestTypesParOperateur(unittest.TestCase):
+    """La table du catalogue (onglet Règles) et la validation disent la même chose, couple par couple."""
+
+    def test_parite_avec_la_validation(self) -> None:
+        base = {"version": 1, "name": "x", "date_format": "%Y-%m-%d", "timestamp_field": "date",
+                "start_line": r"^(?P<date>\S+) (?P<s>\S+) (?P<i>\S+) (?P<f>\S+) (?P<d>\S+)$",
+                "fields": {"date": {"type": "date"}, "i": {"type": "int"}, "f": {"type": "float"},
+                           "d": {"type": "duration", "unit": "s"}}}
+        champ = {"str": "s", "int": "i", "float": "f", "duration": "d", "date": "date"}
+        valeur = {"str": "a", "int": 1, "float": 1.5, "duration": "1s", "date": "2026-01-01"}
+        self.assertEqual(sorted(TYPES_PAR_OPERATEUR), sorted(OPERATEURS_FEUILLE))
+        for op in OPERATEURS_FEUILLE:
+            for t in TYPES:
+                v = True if op == "exists" else [valeur[t]] if op == "in" else "a" if op in OPERATEURS_TEXTE else valeur[t]
+                texte = json.dumps(dict(base, rules=[{"name": "r", "match": {"field": champ[t], op: v}}]))
+                with self.subTest(op=op, type=t):
+                    try:
+                        charger_profil_texte(texte)
+                        accepte = True
+                    except ErreurConfig:
+                        accepte = False
+                    self.assertEqual(accepte, t in TYPES_PAR_OPERATEUR[op])
 
 
 class TestSuggestion(unittest.TestCase):

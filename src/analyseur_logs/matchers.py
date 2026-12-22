@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, List, Optional, Tuple
 
-from analyseur_logs.config import INCONNU, Et, Feuille, Noeud, Non, Ou, Profil
+from analyseur_logs.config import INCONNU, OPERATEURS_ORDRE, Et, Feuille, Noeud, Non, Ou, Profil
 from analyseur_logs.parser import Entree
 
 Predicat = Callable[[Entree], bool]
@@ -227,7 +227,7 @@ def _operation(f: Feuille) -> Callable[[Any], bool]:
     if operateur == "regex":
         recherche = f.regex.search  # type: ignore[union-attr]
         return lambda v: recherche(v) is not None
-    if operateur in ("gt", "gte", "lt", "lte"):
+    if operateur in OPERATEURS_ORDRE:
         if operateur == "gt":
             return lambda v: v > valeur
         if operateur == "gte":
