@@ -35,15 +35,15 @@ from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
 from analyseur_logs.demandes import bornes_periode
 from analyseur_logs.vues_json import vue_scene
-from analyseur_logs.demandes import (NOMS_CLI, demande_recherche, erreur_option as _erreur_option, lire_date,
+from analyseur_logs.demandes import (NOMS_CLI, demande_recherche, erreur_option as _erreur_option,
                                      traduire_chemins)
 from analyseur_logs.relecture import Relecteur
 from analyseur_logs.erreurs import (CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERNE, CODE_INTERROMPU, CODE_OK,
                                     classer_erreur)
 from analyseur_logs.execution import DemandeExecution, regles_voulues
 from analyseur_logs.sections import compter, sections
-from analyseur_logs.preanalyse import KO, DemandePreanalyse, SynthesePreanalyse, controles_voulus
-from analyseur_logs.verification import periode_effective, verifier
+from analyseur_logs.preanalyse import KO, DemandePreanalyse, controles_voulus
+from analyseur_logs.verification import synthese_preanalyse
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
                                    ecrire_csv_detections, ecrire_csv_preanalyse, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
                                    ligne_detection, lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
@@ -464,13 +464,11 @@ def _trajectoires(args: argparse.Namespace) -> int:
     profil = charger_profil_texte(texte, args.profil)
     trajectoires.parametres(profil)   # profil sans section : erreur avant toute lecture
     depuis, jusqua = bornes_periode(args.depuis, args.jusqua, NOMS_CLI, SOURCE_TRAJECTOIRES)
-    for chemin in _fichiers(args):
-        if args.output is not None and _meme_fichier(chemin, args.output):
-            raise _erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin,
-                                 SOURCE_TRAJECTOIRES)
+    fichiers = _fichiers(args)
+    _refuser_sortie_sur_log(fichiers, args.output, SOURCE_TRAJECTOIRES)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     _sortie_tolerante()
-    scene, bilan = trajectoires.analyser(_fichiers(args), texte, args.profil, reglages, depuis, jusqua,
+    scene, bilan = trajectoires.analyser(fichiers, texte, args.profil, reglages, depuis, jusqua,
                                          progression=_progression(args.quiet), avertir=_avertir)
     _effacer_progression(args.quiet)
     avec_ms = date_a_millisecondes(profil)
@@ -744,18 +742,11 @@ def _report(args: argparse.Namespace) -> int:
     texte = lu.texte
     profil = charger_profil_texte(texte, args.profil)
     regles = _regles_anomalies(profil, args.rule, exiger=False, source=SOURCE_REPORT)
-    depuis = lire_date(args.depuis, "--from", SOURCE_REPORT) if args.depuis is not None else None
-    jusqua = lire_date(args.jusqua, "--to", SOURCE_REPORT) if args.jusqua is not None else None
-    if depuis is not None and jusqua is not None and depuis >= jusqua:
-        raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_REPORT)
+    depuis, jusqua = bornes_periode(args.depuis, args.jusqua, NOMS_CLI, SOURCE_REPORT)
     filtre = filtre_anomalies(profil, regles, depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     fichiers = _fichiers(args)
-    if args.output is not None:
-        for chemin in fichiers:
-            if _meme_fichier(chemin, args.output):
-                raise _erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin,
-                                     SOURCE_REPORT)
+    _refuser_sortie_sur_log(fichiers, args.output, SOURCE_REPORT)
     _sortie_tolerante()
     try:
         analyse = Analyse(fichiers, texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
@@ -826,10 +817,7 @@ def _anomalies(args: argparse.Namespace) -> int:
     texte = lire_texte_profil(args.profil)
     profil = charger_profil_texte(texte, args.profil)
     choisies = _regles_anomalies(profil, args.rule)
-    depuis = lire_date(args.depuis, "--from", SOURCE_ANOMALIES) if args.depuis is not None else None
-    jusqua = lire_date(args.jusqua, "--to", SOURCE_ANOMALIES) if args.jusqua is not None else None
-    if depuis is not None and jusqua is not None and depuis >= jusqua:
-        raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_ANOMALIES)
+    depuis, jusqua = bornes_periode(args.depuis, args.jusqua, NOMS_CLI, SOURCE_ANOMALIES)
     filtre = filtre_anomalies(profil, choisies, depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     _sortie_tolerante()
@@ -885,10 +873,7 @@ def _run(args: argparse.Namespace) -> int:
     if args.full and args.count:
         raise _erreur_option("--full", "incompatible avec --count (rien n'est affiché)", SOURCE_RUN)
     regles = regles_voulues(profil, args.rule, SOURCE_RUN)
-    depuis = lire_date(args.depuis, "--from", SOURCE_RUN) if args.depuis is not None else None
-    jusqua = lire_date(args.jusqua, "--to", SOURCE_RUN) if args.jusqua is not None else None
-    if depuis is not None and jusqua is not None and depuis >= jusqua:
-        raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_RUN)
+    depuis, jusqua = bornes_periode(args.depuis, args.jusqua, NOMS_CLI, SOURCE_RUN)
     champs = tuple(c.strip() for c in args.fields.split(",") if c.strip()) if args.fields else ()
     demande = DemandeExecution(regles, champs, depuis, jusqua, args.count, args.limit)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
@@ -1000,18 +985,11 @@ def _preanalyse(args: argparse.Namespace) -> int:
     texte = lu.texte
     profil = charger_profil_texte(texte, args.profil)
     retenus = _controles_voulus(profil, args.only, SOURCE_PREANALYSE)
-    depuis = lire_date(args.depuis, "--from", SOURCE_PREANALYSE) if args.depuis is not None else None
-    jusqua = lire_date(args.jusqua, "--to", SOURCE_PREANALYSE) if args.jusqua is not None else None
-    if depuis is not None and jusqua is not None and depuis >= jusqua:
-        raise _erreur_option("--from", "doit être antérieure à --to", SOURCE_PREANALYSE)
+    depuis, jusqua = bornes_periode(args.depuis, args.jusqua, NOMS_CLI, SOURCE_PREANALYSE)
     demande = DemandePreanalyse(retenus, depuis, jusqua, args.details)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     fichiers = _fichiers(args)
-    if args.output is not None:
-        for chemin in fichiers:
-            if _meme_fichier(chemin, args.output):
-                raise _erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin,
-                                     SOURCE_PREANALYSE)
+    _refuser_sortie_sur_log(fichiers, args.output, SOURCE_PREANALYSE)
     _sortie_tolerante()
     with Analyse(fichiers, texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
                  preanalyse=demande) as a:
@@ -1020,15 +998,9 @@ def _preanalyse(args: argparse.Namespace) -> int:
         if not a.complet:   # annulée : des verdicts partiels seraient trompeurs
             print("pré-analyse non conclue : l'analyse a été interrompue", file=sys.stderr)
             return CODE_INTERROMPU
-        verdicts = verifier(a)
-        synthese = SynthesePreanalyse(
-            a.profil.name, verdicts, noms_fichiers_courts(a.fichiers), cles_des_regles(a.profil),
-            date_a_millisecondes(a.profil), periode_effective(a, demande), bilan.total.entrees)
-        if args.format != "texte":   # le texte reste sans en-tête, comme anomalies : sa traçabilité passe par --log
-            synthese.provenance = construire_provenance(
-                getattr(args, "ligne_commande", []), os.getcwd(), args.profil, lu.sha256, a.profil.version,
-                [(chemin, s.octets_total, s.modifie_ns) for chemin, s in zip(a.fichiers, bilan.par_fichier)],
-                _genere_le())
+        # le texte reste sans en-tête, comme anomalies : sa traçabilité passe par --log
+        commande = getattr(args, "ligne_commande", []) if args.format != "texte" else None
+        synthese = synthese_preanalyse(a, bilan, demande, args.profil, lu.sha256, commande, _genere_le())
     with _flux_sortie(args.output) as sortie:
         if args.format == "csv":
             ecrire_csv_preanalyse(synthese, sortie)
@@ -1036,14 +1008,14 @@ def _preanalyse(args: argparse.Namespace) -> int:
             sortie.write(page_html_preanalyse(synthese))
         else:
             couleur = args.output is None and couleur_active(args.color, sys.stdout, os.environ)
-            for ligne in lignes_preanalyse(synthese.profil, verdicts, synthese.fichiers_courts, synthese.cles,
+            for ligne in lignes_preanalyse(synthese.profil, synthese.verdicts, synthese.fichiers_courts, synthese.cles,
                                            synthese.avec_ms, couleur, synthese.periode, synthese.entrees):
                 sortie.write(ligne + "\n")
         sortie.flush()
     if not args.quiet:
         for ligne in lignes_diagnostic(bilan):
             print(ligne, file=sys.stderr)
-    return CODE_DETECTION if args.fail_on_ko and any(v.statut == KO for v in verdicts) else CODE_OK
+    return CODE_DETECTION if args.fail_on_ko and any(v.statut == KO for v in synthese.verdicts) else CODE_OK
 
 
 def executer_analyse(travail: Callable[[], int]) -> int:
@@ -1129,6 +1101,15 @@ def _log_confondu(args: argparse.Namespace) -> Optional[str]:
         if chemin and _meme_fichier(chemin, journal_cible):
             return "--log désigne %s (%s) : choisissez un autre fichier de journal" % (nature, chemin)
     return None
+
+
+def _refuser_sortie_sur_log(fichiers: List[str], sortie: Optional[str], source: str) -> None:
+    """`-o` ne doit jamais écraser un des logs lus : `ErreurConfig` sur `--output` sinon."""
+    if sortie is None:
+        return
+    for chemin in fichiers:
+        if _meme_fichier(chemin, sortie):
+            raise _erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin, source)
 
 
 def _meme_fichier(a: str, b: str) -> bool:

@@ -16,7 +16,8 @@ from unittest import mock
 
 import analyseur_logs
 from analyseur_logs.cli import (CODE_CONFIG_INVALIDE, CODE_DETECTION, CODE_INTERNE, CODE_OK, construire_demande, construire_parseur,
-                                _progression, executer_analyse, lire_date, lire_taille, main)
+                                _progression, executer_analyse, lire_taille, main)
+from analyseur_logs.demandes import lire_date
 from analyseur_logs.config import ErreurConfig, ErreurValidation
 from analyseur_logs.ordre import Progression
 from analyseur_logs.parser import ArretStrict, ErreurLecture

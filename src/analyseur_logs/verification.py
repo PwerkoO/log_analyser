@@ -4,6 +4,7 @@
 aiguille les événements de silence vers leur `Trou` et les autres vers le `Detecteur`, puis rend les
 `Verdict`. Séparé de `preanalyse` pour que `ordre` puisse importer celui-ci sans cycle.
 """
+import os
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from analyseur_logs.anomalies import Detecteur
@@ -11,7 +12,9 @@ from analyseur_logs.config import Controle
 from analyseur_logs.detection import INCOMPLET, Detection
 from analyseur_logs.moteur import FICHIER, LIGNE, REGLE, T, Evenement, microsecondes
 from analyseur_logs.preanalyse import (INCERTAIN, KO, OK, CalculPreanalyse, ConstatEntree, Constats,
-                                       DemandePreanalyse, Trou, Verdict, _en_microsecondes)
+                                       DemandePreanalyse, SynthesePreanalyse, Trou, Verdict, _en_microsecondes)
+from analyseur_logs.provenance import construire_provenance
+from analyseur_logs.report import cles_des_regles, date_a_millisecondes, noms_fichiers_courts
 
 
 def periode_effective(analyse: Any, demande: DemandePreanalyse) -> Tuple[Optional[int], Optional[int]]:
@@ -107,3 +110,21 @@ def verifier(analyse: Any) -> List[Verdict]:
     for evenement in analyse.evenements():
         verificateur.traiter(evenement)
     return verificateur.verdicts(analyse, analyse.constats)
+
+
+def synthese_preanalyse(analyse: Any, bilan: Any, demande: DemandePreanalyse, chemin_profil: str, sha256: str,
+                        commande: Optional[List[str]], genere_le: str) -> SynthesePreanalyse:
+    """Verdicts d'une pré-analyse terminée et leur contexte, communs à la CLI et à l'interface.
+
+    `commande` : la ligne de commande à consigner dans la provenance, ou None pour s'en passer (`pre-analyse` en
+    texte reste sans en-tête, comme `anomalies`). `genere_le` : date de génération, fournie par l'appelant."""
+    synthese = SynthesePreanalyse(analyse.profil.name, verifier(analyse), noms_fichiers_courts(analyse.fichiers),
+                                  cles_des_regles(analyse.profil), date_a_millisecondes(analyse.profil),
+                                  periode_effective(analyse, demande), bilan.total.entrees)
+    if commande is not None:
+        # `par_fichier` suit l'ordre de `analyse.fichiers` (un bilan par fichier lu)
+        synthese.provenance = construire_provenance(
+            commande, os.getcwd(), chemin_profil, sha256, analyse.profil.version,
+            [(chemin, s.octets_total, s.modifie_ns) for chemin, s in zip(analyse.fichiers, bilan.par_fichier)],
+            genere_le)
+    return synthese

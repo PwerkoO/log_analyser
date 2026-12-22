@@ -11,7 +11,6 @@ intervalle régulier. Le serveur répond pendant que l'analyse tourne.
   une erreur inattendue est journalisée avec sa trace, et la page reçoit un message court.
 """
 import contextlib
-import os
 import threading
 import time
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
@@ -29,9 +28,8 @@ from analyseur_logs.recherche import Recherche, Trouvaille
 from analyseur_logs.relecture import Relecteur
 from analyseur_logs.suites import DossierSession
 from analyseur_logs.preanalyse import DemandePreanalyse, SynthesePreanalyse, controles_voulus
-from analyseur_logs.provenance import construire_provenance, date_generation
-from analyseur_logs.report import cles_des_regles, date_a_millisecondes, noms_fichiers_courts
-from analyseur_logs.verification import periode_effective, verifier
+from analyseur_logs.provenance import date_generation
+from analyseur_logs.verification import synthese_preanalyse
 from analyseur_logs.windows import GARDER_DETAILS, GARDER_EXTREMITES
 
 journal = _journal()
@@ -523,14 +521,8 @@ def tache_preanalyse(formulaire: FormulairePreanalyse, reglages: Reglages, ctx: 
         bilan = a.lire()
         if not a.complet:
             return ResultatPreanalyse(a.fichiers, a.profil, bilan, None)
-        verdicts = verifier(a)
-        synthese = SynthesePreanalyse(a.profil.name, verdicts, noms_fichiers_courts(a.fichiers),
-                                      cles_des_regles(a.profil), date_a_millisecondes(a.profil),
-                                      periode_effective(a, demande), bilan.total.entrees)
-        synthese.provenance = construire_provenance(
-            ["interface", "pre-analyse"], os.getcwd(), commun.profil, lu.sha256, a.profil.version,
-            # `par_fichier` suit l'ordre de `a.fichiers` (un bilan par fichier lu), comme dans la CLI
-            [(chemin, s.octets_total, s.modifie_ns) for chemin, s in zip(a.fichiers, bilan.par_fichier)], genere_le())
+        synthese = synthese_preanalyse(a, bilan, demande, commun.profil, lu.sha256, ["interface", "pre-analyse"],
+                                       genere_le())
         return ResultatPreanalyse(a.fichiers, a.profil, bilan, synthese)
 
 
