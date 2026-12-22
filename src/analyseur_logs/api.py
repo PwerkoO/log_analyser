@@ -252,12 +252,16 @@ class Api:
         try:
             chemin = resoudre_profil(formulaire.profil, self.env)
         except ErreurConfig as erreur:   # nom de profil qu'aucun dossier ne contient
-            return Reponse(400, {"message": "profil introuvable", "lignes": list(erreur.lignes()),
-                                 "erreurs": [{"champ": "profile", "message": " ".join(erreur.lignes())}]})
+            return _profil_introuvable(erreur)
         formulaire = dataclasses.replace(formulaire, profil=chemin)
+        return self._lancer("recherche", tache_recherche, formulaire)
+
+    def _lancer(self, nature: str, tache: Callable[[Any, Reglages, Any], Any], formulaire: Any) -> Reponse:
+        """Lance `tache(formulaire, reglages, ctx)` en arrière-plan : 202 et l'état du travail, ou 409 si un
+        autre travail tourne."""
         reglages = self.reglages
         try:
-            travail = self.travaux.lancer("recherche", lambda ctx: tache_recherche(formulaire, reglages, ctx))
+            travail = self.travaux.lancer(nature, lambda ctx: tache(formulaire, reglages, ctx))
         except Occupe as erreur:
             return _message(409, str(erreur))
         return Reponse(202, {"travail": self._etat_travail(travail)})
@@ -297,15 +301,9 @@ class Api:
         try:
             chemin = resoudre_profil(formulaire.commun.profil, self.env)
         except ErreurConfig as erreur:
-            return Reponse(400, {"message": "profil introuvable", "lignes": list(erreur.lignes()),
-                                 "erreurs": [{"champ": "profile", "message": " ".join(erreur.lignes())}]})
+            return _profil_introuvable(erreur)
         formulaire = dataclasses.replace(formulaire, commun=dataclasses.replace(formulaire.commun, profil=chemin))
-        reglages = self.reglages
-        try:
-            travail = self.travaux.lancer("anomalies", lambda ctx: tache_anomalies(formulaire, reglages, ctx))
-        except Occupe as erreur:
-            return _message(409, str(erreur))
-        return Reponse(202, {"travail": self._etat_travail(travail)})
+        return self._lancer("anomalies", tache_anomalies, formulaire)
 
     def _anomalies(self, parametres: Mapping[str, List[str]]) -> Tuple[ResultatAnomalies, Optional[str]]:
         travail = self.travaux.courant
@@ -367,15 +365,9 @@ class Api:
         try:
             chemin = resoudre_profil(formulaire.commun.profil, self.env)
         except ErreurConfig as erreur:
-            return Reponse(400, {"message": "profil introuvable", "lignes": list(erreur.lignes()),
-                                 "erreurs": [{"champ": "profile", "message": " ".join(erreur.lignes())}]})
+            return _profil_introuvable(erreur)
         formulaire = dataclasses.replace(formulaire, commun=dataclasses.replace(formulaire.commun, profil=chemin))
-        reglages = self.reglages
-        try:
-            travail = self.travaux.lancer("preanalyse", lambda ctx: tache_preanalyse(formulaire, reglages, ctx))
-        except Occupe as erreur:
-            return _message(409, str(erreur))
-        return Reponse(202, {"travail": self._etat_travail(travail)})
+        return self._lancer("preanalyse", tache_preanalyse, formulaire)
 
     def _preanalyse(self) -> ResultatPreanalyse:
         travail = self.travaux.courant
@@ -398,9 +390,7 @@ class Api:
                              "tronquee": tronquee, "max_lignes": resultat.profil.max_entry_lines})
 
     def preanalyse_export(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
-        tampon = io.StringIO()
-        ecrire_csv_preanalyse(self._preanalyse().synthese, tampon)
-        return Reponse(200, flux=iter([("\ufeff" + tampon.getvalue()).encode("utf-8")]),
+        return Reponse(200, flux=iter([_octets_csv_preanalyse(self._preanalyse().synthese)]),
                        type_contenu="text/csv; charset=utf-8",
                        en_tetes=[("Content-Disposition", 'attachment; filename="pre-analyse.csv"')])
 
@@ -426,9 +416,7 @@ class Api:
                 raise ErreurParametre(409, "analyse sans liste de détections (comptage seulement)")
             return ("anomalies-" + nom if nom else "anomalies"), "csv", _flux_csv_detections(ano, nom)
         if quoi == "preanalyse-csv":
-            tampon = io.StringIO()
-            ecrire_csv_preanalyse(self._preanalyse().synthese, tampon)
-            return "pre-analyse", "csv", iter([("\ufeff" + tampon.getvalue()).encode("utf-8")])
+            return "pre-analyse", "csv", iter([_octets_csv_preanalyse(self._preanalyse().synthese)])
         if quoi == "preanalyse-html":
             return "pre-analyse", "html", iter([page_html_preanalyse(self._preanalyse().synthese).encode("utf-8")])
         raise ErreurParametre(400, "« quoi » : recherche, anomalies, preanalyse-csv ou preanalyse-html attendu")
@@ -550,12 +538,7 @@ class Api:
         except ErreurConfig as erreur:
             return _erreurs(erreur)
         formulaire = dataclasses.replace(formulaire, profil=chemin, texte_profil=texte)
-        reglages = self.reglages
-        try:
-            travail = self.travaux.lancer("recherche", lambda ctx: tache_recherche(formulaire, reglages, ctx))
-        except Occupe as erreur:
-            return _message(409, str(erreur))
-        return Reponse(202, {"travail": self._etat_travail(travail)})
+        return self._lancer("recherche", tache_recherche, formulaire)
 
     # ------------------------------------------------------------ résultats
 
@@ -608,12 +591,7 @@ class Api:
             return Reponse(400, {"message": "profil refusé", "lignes": list(erreur.lignes()),
                                  "erreurs": [{"champ": "profile", "message": " ; ".join(erreur.lignes())}]})
         formulaire = dataclasses.replace(formulaire, profil=chemin)
-        reglages = self.reglages
-        try:
-            travail = self.travaux.lancer("trajectoires", lambda ctx: tache_trajectoires(formulaire, reglages, ctx))
-        except Occupe as erreur:
-            return _message(409, str(erreur))
-        return Reponse(202, {"travail": self._etat_travail(travail)})
+        return self._lancer("trajectoires", tache_trajectoires, formulaire)
 
     def scene(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         travail = self.travaux.courant
@@ -655,49 +633,61 @@ def _texte_progression(p: Optional[Dict[str, Any]], ecoule: float) -> Tuple[str,
     return texte_progression(Progression(**p), ecoule), pourcent
 
 
+def _profil_introuvable(erreur: ErreurConfig) -> Reponse:
+    """400 sur le champ `profile` : nom de profil qu'aucun dossier de `ANALYSEUR_LOGS_PROFILS` ne contient."""
+    return Reponse(400, {"message": "profil introuvable", "lignes": list(erreur.lignes()),
+                         "erreurs": [{"champ": "profile", "message": " ".join(erreur.lignes())}]})
+
+
+def _octets_csv_preanalyse(synthese: Any) -> bytes:
+    """CSV de la pré-analyse (petit : un verdict par contrôle), avec la BOM des tableurs."""
+    tampon = io.StringIO()
+    ecrire_csv_preanalyse(synthese, tampon)
+    return ("\ufeff" + tampon.getvalue()).encode("utf-8")
+
+
+def _par_lots(lecture: Any, page: Callable[[int, int], List[Any]],
+              ecrire: Callable[[List[Any], io.StringIO, bool], None]) -> Iterator[bytes]:
+    """CSV par morceaux de `LOT_EXPORT` lignes, sans jamais tout garder en mémoire ; BOM pour les tableurs.
+
+    Tout l'export se fait dans une seule `lecture` : une nouvelle analyse lancée pendant le téléchargement attend
+    sa fin pour supprimer le cahier (`export_csv` ouvre la lecture avant d'envoyer les en-têtes). `page(debut, n)` :
+    éléments décodés ; `ecrire(elements, tampon, entete)` : leurs lignes CSV (l'en-tête au premier lot seulement)."""
+    with lecture:
+        yield "\ufeff".encode("utf-8")
+        debut, premier = 0, True
+        while True:
+            elements = page(debut, LOT_EXPORT)
+            if not elements and not premier:
+                return
+            tampon = io.StringIO()
+            ecrire(elements, tampon, premier)
+            premier = False
+            yield tampon.getvalue().encode("utf-8")
+            if len(elements) < LOT_EXPORT:
+                return
+            debut += len(elements)
+
+
 def _flux_csv_detections(resultat: ResultatAnomalies, regle: Optional[str]) -> Iterator[bytes]:
-    """Détections en CSV par lots, dans une seule `lecture()` (voir `_flux_csv`) ; avec « toutes les entrées »,
-    colonne `entrees` comme `anomalies --details --format csv`."""
+    """Détections en CSV par lots (`_par_lots`) ; avec « toutes les entrées », colonne `entrees` comme
+    `anomalies --details --format csv`."""
     noms = noms_fichiers_courts(resultat.fichiers)
     avec_ms = date_a_millisecondes(resultat.profil)
     cles = cles_des_regles(resultat.profil)
     cahier = resultat.cahier(regle)
     details = resultat.formulaire.details
-    with resultat.lecture():
-        yield "\ufeff".encode("utf-8")
-        debut, premier = 0, True
-        while True:
-            page = [decoder_detection(e) for e in cahier.page(debut, LOT_EXPORT)]
-            if not page and not premier:
-                return
-            tampon = io.StringIO()
-            ecrire_csv_detections(page, tampon, cles, noms, avec_ms, details, entete=premier)
-            premier = False
-            yield tampon.getvalue().encode("utf-8")
-            if len(page) < LOT_EXPORT:
-                return
-            debut += len(page)
+    return _par_lots(resultat.lecture(), lambda debut, n: [decoder_detection(e) for e in cahier.page(debut, n)],
+                     lambda page, tampon, entete: ecrire_csv_detections(page, tampon, cles, noms, avec_ms, details,
+                                                                        entete=entete))
 
 
 def _flux_csv(resultat: ResultatRecherche) -> Iterator[bytes]:
-    """Le CSV par morceaux (`LOT_EXPORT` résultats), sans jamais tout garder en mémoire ; BOM pour les tableurs.
-
-    Tout l'export se fait dans une seule `lecture()` : une nouvelle recherche lancée pendant le téléchargement
-    attend sa fin pour supprimer le cahier (`export_csv` ouvre la lecture avant d'envoyer les en-têtes)."""
+    """Résultats de la recherche en CSV par lots (`_par_lots`)."""
     noms = noms_fichiers_courts(resultat.fichiers)
     avec_ms = date_a_millisecondes(resultat.profil)
     decoder = resultat.decodeur()
-    with resultat.lecture():
-        yield "\ufeff".encode("utf-8")
-        debut, premier = 0, True
-        while True:
-            page = [decoder(e) for e in resultat.cahier.page(debut, LOT_EXPORT)]
-            if not page and not premier:
-                return
-            tampon = io.StringIO()
-            ecrire_csv(page, tampon, noms, resultat.champs, resultat.types, avec_ms, entete=premier)
-            premier = False
-            yield tampon.getvalue().encode("utf-8")
-            if len(page) < LOT_EXPORT:
-                return
-            debut += len(page)
+    cahier = resultat.cahier
+    return _par_lots(resultat.lecture(), lambda debut, n: [decoder(e) for e in cahier.page(debut, n)],
+                     lambda page, tampon, entete: ecrire_csv(page, tampon, noms, resultat.champs, resultat.types,
+                                                             avec_ms, entete=entete))
