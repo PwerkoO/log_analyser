@@ -26,12 +26,37 @@ Aucun bloquant (réseau, dépendances, `innerHTML`, mémoire, API 3.12, `serveur
 12. Synthèse de pré-analyse construite deux fois.
 13. Imports morts, docstrings périmées.
 
+## Résultat
+Treize points corrigés (un commit par sujet), puis une seconde relecture de l'architecte : 13 confirmés, deux
+défauts introduits par les corrections (dépendance `verification` -> `report`, docstring fausse) et deux
+remarques (avertissements de lecture invisibles dans la page Pré-analyse, `--tmp-dir` absent découvert trop tard),
+corrigés. Troisième relecture : tout confirmé, revue close. 1815 tests OK sous 3.12.7, `essai_navigateur.py`
+20 constats OK. Suggestions appliquées en plus : import de `re._parser` sous garde, BOM écrite `"\ufeff"`,
+ordre des groupes d'aide pour `run`, `trajectoires` et `interface`.
+
+Changement visible pour l'utilisateur :
+- un avertissement (profil, fichier donné deux fois) n'apparaît plus qu'une fois ;
+- l'onglet Règles ne propose plus `equals` / `in` sur un champ date (la validation les refusait déjà) ;
+- `interface` accepte `--processes`, `--memory`, `--tmp-dir` ;
+- règle inconnue dans Anomalies : suggestion « vouliez-vous dire » ; contrôle inconnu : message aligné sur
+  celui des règles.
+
 ## Décisions
 | Décision | Raison | Réversible ? |
 |---|---|---|
+| Branche créée depuis `auto/annexes-interface` | la revue porte sur le dernier code, absent de `main` | oui |
+| `synthese_preanalyse` dans `verification` | `report` importe `synthese` (cycle) | oui |
+| `cles_des_regles`, `date_a_millisecondes` dans `config`, `noms_fichiers_courts` dans `ordre` | `verification` (logique) ne doit pas dépendre de `report` (rendu) | oui |
+| Pré-analyse : avertissements transmis directement, après la lecture | sa page ne montre pas le bilan | oui |
+| Messages de l'interface sans nom d'option | les options se donnent au lancement, pas dans la page | oui |
+| Tests écrits directement, sans l'agent `testeur` ; pas de passe du `gardien` | l'architecte a relu trois fois le diff, point par point | — |
 
 ## Points laissés de côté
+Notés au BACKLOG (M22) : `colonnesParDefaut` dans le JS, triple validation du profil par `trajectoires`,
+arguments positionnels de `construire_synthese`, `_confirmer_affichage`, typage de `_section_multi`,
+`microsecondes_de`. Limite connue du test d'imports : un nom cité seulement dans un commentaire compte comme
+utilisé.
 
 ## Risques
-- Refactorisations sans changement de comportement : la suite de tests et `scripts/essai_navigateur.py` servent
-  de filet.
+- Refactorisations sans changement de comportement voulu : la suite de tests et `scripts/essai_navigateur.py`
+  servent de filet ; rien n'a été essayé sur la VM.

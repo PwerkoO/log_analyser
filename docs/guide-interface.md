@@ -56,6 +56,9 @@ démarrage, le terminal (et un bandeau en haut de la page) signale ce qui gêner
   clé **à usage unique** : elle n'ouvre l'interface qu'une fois.
 - **Port** : toujours le même (47615) pour que Chrome retrouve les champs remplis, l'onglet choisi et la largeur
   des panneaux ; `--port N` pour un autre. S'il est pris, un port libre est choisi et ces réglages repartent de zéro.
+- **Ressources** : `--processes N`, `--memory 1G` et `--tmp-dir /disque/local` valent pour toutes les analyses
+  lancées depuis la page, comme pour les commandes en ligne. Sur la VM, si `/tmp` est en mémoire (tmpfs), lancez
+  l'interface avec `--tmp-dir` sur un disque local ; un dossier absent est refusé dès le lancement.
 - **Arrêter** : bouton **Quitter** de la page, ou Ctrl+C dans le terminal.
 - **Après une mise à jour de l'outil**, relancer l'interface : elle sert la page de la version avec laquelle elle a
   démarré. Une page plus récente que le serveur affiche « le serveur ne connaît pas cette action… relancez-la ».

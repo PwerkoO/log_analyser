@@ -619,7 +619,7 @@ analyseur-logs anomalies   PROFIL FICHIERS [--rule N] [--details] [--count] [--f
 analyseur-logs pre-analyse PROFIL FICHIERS [--only N] [--details N] [--fail-on-ko] [--format csv|html] [-o F]
 analyseur-logs report      PROFIL FICHIERS [--format texte|csv|html] [-o F]
 analyseur-logs trajectoires PROFIL FICHIERS [--format texte|csv|json] [-o F]
-analyseur-logs interface   [--port N] [--no-browser] [--browser CHROME]
+analyseur-logs interface   [--port N] [--no-browser] [--browser CHROME] [--processes N --memory 1G --tmp-dir D]
 
 Communes : --from D --to D · --include M --recursive · --processes N --memory 1G --tmp-dir D
            --quiet · --color / --no-color · --log F · --debug · -h
