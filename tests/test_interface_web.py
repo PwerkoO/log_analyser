@@ -548,6 +548,44 @@ class TestNavigateur(unittest.TestCase):
         navigateur.fermer_chrome(vivant)
         vivant.terminate.assert_called_once_with()
 
+    def test_ouvrir_sans_affichage_ni_chrome(self) -> None:
+        o = navigateur.ouvrir("http://127.0.0.1:1/ouvrir?jeton=x", None, {})
+        self.assertEqual((o.processus, o.session), (None, None))
+        self.assertIn("DISPLAY", o.raison)
+        o = navigateur.ouvrir("http://127.0.0.1:1/ouvrir?jeton=x", "/nulle/part/chrome", {"DISPLAY": ":0"})
+        self.assertEqual(o.raison, "Chrome introuvable (/nulle/part/chrome)")
+        self.assertIsNone(o.session)
+
+    def _faux_chrome(self, dossier: str) -> str:
+        chrome = os.path.join(dossier, "chrome")
+        with open(chrome, "w") as f:
+            f.write("#!/bin/sh\n")
+        os.chmod(chrome, stat.S_IRWXU)
+        return chrome
+
+    def test_ouvrir_lance_chrome_sur_une_page_locale(self) -> None:
+        with tempfile.TemporaryDirectory() as dossier, \
+                mock.patch("analyseur_logs.navigateur.subprocess.Popen") as popen, \
+                mock.patch("analyseur_logs.navigateur.tempfile.mkdtemp", return_value=os.path.join(dossier, "s")):
+            os.mkdir(os.path.join(dossier, "s"), 0o700)
+            o = navigateur.ouvrir("http://127.0.0.1:1/ouvrir?jeton=SECRET", self._faux_chrome(dossier),
+                                  {"DISPLAY": ":0", "HOME": dossier})
+            self.assertIsNone(o.raison)
+            self.assertIs(o.processus, popen.return_value)
+            self.assertEqual(o.session, os.path.join(dossier, "s"))
+            self.assertTrue(os.path.isfile(os.path.join(o.session, navigateur.NOM_PAGE_OUVERTURE)))
+
+    def test_ouvrir_echec_rend_la_session_a_nettoyer(self) -> None:
+        with tempfile.TemporaryDirectory() as dossier, \
+                mock.patch("analyseur_logs.navigateur.subprocess.Popen", side_effect=PermissionError(13, "Permission non accordée")), \
+                mock.patch("analyseur_logs.navigateur.tempfile.mkdtemp", return_value=os.path.join(dossier, "s")):
+            os.mkdir(os.path.join(dossier, "s"), 0o700)
+            o = navigateur.ouvrir("http://127.0.0.1:1/ouvrir?jeton=x", self._faux_chrome(dossier),
+                                  {"DISPLAY": ":0", "HOME": dossier})
+            self.assertEqual(o.raison, "Chrome n'a pas pu être lancé (Permission non accordée)")
+            self.assertIsNone(o.processus)
+            self.assertEqual(o.session, os.path.join(dossier, "s"))   # créée : la CLI la supprime à l'arrêt
+
     def test_affichage(self) -> None:
         self.assertIsNone(navigateur.raison_sans_affichage({"DISPLAY": "localhost:10.0"}))
         self.assertIsNone(navigateur.raison_sans_affichage({"WAYLAND_DISPLAY": "wayland-0"}))

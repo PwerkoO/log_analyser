@@ -16,6 +16,8 @@ import os
 import shutil
 import stat
 import subprocess
+import tempfile
+from dataclasses import dataclass
 from typing import List, Mapping, Optional
 
 CANDIDATS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
@@ -130,6 +132,39 @@ def lancer_chrome(chrome: str, page: str, env: Mapping[str, str]) -> "subprocess
     return subprocess.Popen(commande_chrome(chrome, url_fichier(page), profil), stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
                             env=dict(env))
+
+
+@dataclass
+class Ouverture:
+    """Résultat de `ouvrir` : Chrome lancé (ou None), dossier de la page d'ouverture à supprimer à l'arrêt (ou
+    None), et la raison pour laquelle Chrome n'a pas été ouvert (None s'il l'a été)."""
+    processus: "Optional[subprocess.Popen[bytes]]" = None
+    session: Optional[str] = None
+    raison: Optional[str] = None
+
+
+def ouvrir(url_ouverture: str, explicite: Optional[str], env: Mapping[str, str]) -> Ouverture:
+    """Ouvre l'adresse à jeton dans Chrome, par une page locale ; ne lève pas d'OSError : un échec devient une
+    raison, à montrer avec l'adresse à copier. `explicite` : le Chrome de `--browser`, sinon les `CANDIDATS`."""
+    raison = raison_sans_affichage(env)
+    chrome = trouver_chrome(explicite)
+    if raison is None and chrome is None:
+        raison = ("Chrome introuvable (%s)" % explicite if explicite
+                  else "Chrome introuvable (google-chrome, chromium) : précisez --browser")
+    if raison is not None or chrome is None:
+        return Ouverture(raison=raison)
+    ouverture = Ouverture()
+    try:
+        snap = dossier_snap(chrome, env)   # Chromium en snap : pas de /tmp
+        if snap is not None:
+            preparer_profil(snap)
+        ouverture.session = tempfile.mkdtemp(prefix="analyseur-logs-interface-", dir=snap)
+        page = ecrire_page_ouverture(ouverture.session, url_ouverture)
+        ouverture.processus = lancer_chrome(chrome, page, env)
+    except OSError as erreur:
+        ouverture.raison = "Chrome n'a pas pu être lancé (%s)" % (
+            erreur if isinstance(erreur, ErreurProfil) else erreur.strerror or erreur)
+    return ouverture
 
 
 def fermer_chrome(processus: "Optional[subprocess.Popen[bytes]]", attente: float = 3.0) -> None:

@@ -398,36 +398,20 @@ def commande_interface(args: argparse.Namespace) -> int:
         _ecrire_erreur("impossible d'écouter sur 127.0.0.1:%d : %s%s" % (
             port, erreur.strerror or erreur, " (port déjà pris ? essayez sans --port)" if port else ""))
         return CODE_ECRITURE
-    session = None   # type: Optional[str]   # dossier privé (0700) de la page d'ouverture
-    chrome_lance = None   # type: Any
+    ouverture = navigateur.Ouverture()
     try:
         url_ouverture = serveur.gardien.url_ouverture
         journal.info("interface : écoute sur %s", serveur.gardien.url)
         for message in serveur.api.avertissements():   # mêmes textes que le bandeau de la page
             journal.warning("interface : %s", message)
             _avertir(message)
-        raison = None   # type: Optional[str]
         if not args.sans_navigateur:
-            raison = navigateur.raison_sans_affichage(os.environ)
-            chrome = navigateur.trouver_chrome(args.navigateur)
-            if raison is None and chrome is None:
-                raison = ("Chrome introuvable (%s)" % args.navigateur if args.navigateur
-                          else "Chrome introuvable (google-chrome, chromium) : précisez --browser")
-            if raison is None and chrome is not None:
-                try:
-                    snap = navigateur.dossier_snap(chrome, os.environ)   # Chromium en snap : pas de /tmp
-                    if snap is not None:
-                        navigateur.preparer_profil(snap)
-                    session = tempfile.mkdtemp(prefix="analyseur-logs-interface-", dir=snap)
-                    page = navigateur.ecrire_page_ouverture(session, url_ouverture)
-                    chrome_lance = navigateur.lancer_chrome(chrome, page, os.environ)
-                    journal.info("interface : Chrome lancé (%s)", chrome)
-                except OSError as erreur:
-                    raison = "Chrome n'a pas pu être lancé (%s)" % (
-                        erreur if isinstance(erreur, navigateur.ErreurProfil) else erreur.strerror or erreur)
-            if raison is not None:
-                _avertir(raison)
-        if args.sans_navigateur or raison is not None:
+            ouverture = navigateur.ouvrir(url_ouverture, args.navigateur, os.environ)
+            if ouverture.raison is not None:
+                _avertir(ouverture.raison)
+            else:
+                journal.info("interface : Chrome lancé")
+        if args.sans_navigateur or ouverture.raison is not None:
             _ecrire_erreur("ouvrez cette adresse dans Chrome, sur cette machine (valable une fois) :")
             print(url_ouverture, flush=True)
         _ecrire_erreur("interface sur %s ; arrêt : bouton « Quitter » de la page, ou Ctrl+C ici" % serveur.gardien.url)
@@ -449,9 +433,9 @@ def commande_interface(args: argparse.Namespace) -> int:
         if not serveur.api.fermer(ATTENTE_FIN_TRAVAIL):   # analyse en cours : annulée, fichiers temporaires nettoyés
             _avertir("l'analyse en cours ne s'est pas arrêtée en %d s ; ses fichiers temporaires seront purgés au "
                      "prochain lancement" % ATTENTE_FIN_TRAVAIL)
-        navigateur.fermer_chrome(chrome_lance)
-        if session is not None:
-            shutil.rmtree(session, ignore_errors=True)
+        navigateur.fermer_chrome(ouverture.processus)
+        if ouverture.session is not None:   # dossier privé (0700) de la page d'ouverture
+            shutil.rmtree(ouverture.session, ignore_errors=True)
 
 
 def commande_trajectoires(args: argparse.Namespace) -> int:
