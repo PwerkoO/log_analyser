@@ -187,6 +187,12 @@ class TestReglesVoulues(unittest.TestCase):
         self.assertIn("vouliez-vous dire « erreurs »", texte)
         self.assertIn("--rule[1]", texte)
 
+    def test_option_nomme_le_reglage(self) -> None:
+        with self.assertRaises(ErreurConfig) as c:
+            regles_voulues(self.profil(), ["x"], option="rules")
+        self.assertIn("rules[0]", str(c.exception))
+        self.assertNotIn("--rule", str(c.exception))
+
     def test_profil_sans_regle(self) -> None:
         profil = charger_profil_texte(json.dumps(profil_json(rules=[])), "p.json")
         with self.assertRaises(ErreurConfig) as c:

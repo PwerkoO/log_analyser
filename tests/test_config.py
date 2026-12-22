@@ -14,8 +14,8 @@ from unittest import mock
 
 from analyseur_logs import config
 from analyseur_logs.config import (ACTIONS, ErreurConfig, Feuille, Profil, charger_profil,
-                                   charger_profil_texte, lire_texte_profil, valider_profil,
-                                   valider_selection, valider_stats)
+                                   charger_profil_texte, lire_texte_profil, mot_proche, suggestion_proche,
+                                   valider_profil, valider_selection, valider_stats)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
@@ -1512,6 +1512,19 @@ class TestErreurConfigPickle(unittest.TestCase):
         e2 = pickle.loads(pickle.dumps(ctx.exception))
         self.assertEqual(e2.tronque, ctx.exception.tronque)
         self.assertEqual(e2.lignes(), ctx.exception.lignes())
+
+
+
+class TestSuggestion(unittest.TestCase):
+    def test_mot_proche(self) -> None:
+        self.assertEqual(mot_proche("erreur", ["erreurs", "tout"]), "erreurs")
+        self.assertIsNone(mot_proche("zzz", ["erreurs", "tout"]))
+        self.assertIsNone(mot_proche(3, ["erreurs"]))      # valeur non textuelle du JSON
+        self.assertIsNone(mot_proche("x", []))
+
+    def test_suggestion_proche(self) -> None:
+        self.assertEqual(suggestion_proche("erreur", ["erreurs"]), " (vouliez-vous dire « erreurs » ?)")
+        self.assertEqual(suggestion_proche("zzz", ["erreurs"]), "")
 
 
 if __name__ == "__main__":

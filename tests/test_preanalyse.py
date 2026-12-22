@@ -10,7 +10,7 @@ from analyseur_logs.moteur import Moteur, microsecondes
 from analyseur_logs.parser import Statistiques, lire_entrees
 from analyseur_logs.preanalyse import (INCERTAIN, KO, OK, CalculPreanalyse, Constats, DemandePreanalyse,
                                        Trou, Verdict, resume)
-from analyseur_logs.verification import Verificateur, bornes_periode
+from analyseur_logs.verification import Verificateur, periode_effective
 
 START = (r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] "
          r"(?P<host>\S+) (?P<message>.*)$")
@@ -60,7 +60,7 @@ def verifier(controles: List[Dict[str, Any]], lignes: List[str], demande: Option
     moteur.consommer(lire_entrees(profil, lignes, stats))
     evenements.sort(key=lambda e: (e[0], e[1], e[2], e[3]))
     analyse = SimpleNamespace(complet=True, resultats=[SimpleNamespace(stats=stats)])
-    debut, fin = bornes_periode(analyse, demande)
+    debut, fin = periode_effective(analyse, demande)
     verificateur = Verificateur(calcul, debut, fin)
     for evenement in evenements:
         verificateur.traiter(evenement)

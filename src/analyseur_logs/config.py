@@ -580,11 +580,19 @@ def _montrer(valeur: Any) -> str:
     return texte if len(texte) <= 60 else texte[:57] + "..."
 
 
-def _suggestion(valeur: Any, admises: Any) -> str:
-    if not isinstance(valeur, str):
-        return ""
-    proches = difflib.get_close_matches(valeur, list(admises), n=1, cutoff=0.6)
-    return " (vouliez-vous dire « %s » ?)" % proches[0] if proches else ""
+def mot_proche(mot: Any, candidats: Any) -> Optional[str]:
+    """Candidat le plus proche d'une faute de frappe (`difflib`), sinon None. Seule règle de proximité de l'outil :
+    profil, options de la CLI, règles et contrôles demandés."""
+    if not isinstance(mot, str):
+        return None
+    proches = difflib.get_close_matches(mot, list(candidats), n=1, cutoff=0.6)
+    return proches[0] if proches else None
+
+
+def suggestion_proche(valeur: Any, admises: Any) -> str:
+    """« (vouliez-vous dire « x » ?) », à ajouter à un message d'erreur ; rien si aucun candidat n'est proche."""
+    proche = mot_proche(valeur, admises)
+    return " (vouliez-vous dire « %s » ?)" % proche if proche is not None else ""
 
 
 def _est_entier(valeur: Any) -> bool:
@@ -663,7 +671,7 @@ class _Validateur:
     def profil(self, d: Dict[str, Any]) -> Optional[Profil]:
         for cle in d:
             if cle not in CLES_RACINE:
-                self.err(_cle("", cle), "clé inconnue" + _suggestion(cle, CLES_RACINE))
+                self.err(_cle("", cle), "clé inconnue" + suggestion_proche(cle, CLES_RACINE))
         version = self.version(d)
         name = self.texte_non_vide(d, "name", "")
         encoding, encodage_lecture = self.encoding(d)
@@ -808,7 +816,7 @@ class _Validateur:
                     chemin = _cle("fields", nom)
                     if self.groupes_connus and nom not in groupes:
                         self.err(chemin, "« %s » n'est pas un groupe nommé de start_line%s"
-                                 % (nom, _suggestion(nom, groupes)))
+                                 % (nom, suggestion_proche(nom, groupes)))
                         continue
                     type_ = self.definition_type(chemin, definition, CLES_CHAMP_DEBUT)
                     if self.groupes_connus:
@@ -825,13 +833,13 @@ class _Validateur:
         avant = len(self.erreurs)
         for cle in definition:
             if cle not in admises:
-                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, admises))
+                self.err(_cle(chemin, cle), "clé inconnue" + suggestion_proche(cle, admises))
         nom = None  # type: Optional[str]
         t = definition.get("type", _MANQUANT)
         if t is _MANQUANT:
             self.err(_cle(chemin, "type"), "obligatoire (%s)" % ", ".join(TYPES))
         elif not isinstance(t, str) or t not in TYPES:
-            self.err(_cle(chemin, "type"), "type inconnu %s%s" % (_montrer(t), _suggestion(t, TYPES)))
+            self.err(_cle(chemin, "type"), "type inconnu %s%s" % (_montrer(t), suggestion_proche(t, TYPES)))
         else:
             nom = t
         format_ = unit = None  # type: Optional[str]
@@ -856,7 +864,7 @@ class _Validateur:
                 self.err(c, "option réservée au type duration")
             elif not isinstance(v, str) or v not in UNITES_CHAMP:
                 self.err(c, "unité inconnue %s (attendu : %s)%s"
-                         % (_montrer(v), ", ".join(UNITES_CHAMP), _suggestion(v, UNITES_CHAMP)))
+                         % (_montrer(v), ", ".join(UNITES_CHAMP), suggestion_proche(v, UNITES_CHAMP)))
             else:
                 unit = v
         if "decimal" in definition:
@@ -902,7 +910,7 @@ class _Validateur:
         elif not self.groupes_connus:
             pass  # start_line invalide : on ne peut pas vérifier
         elif v not in types:
-            self.err(cle, "« %s » n'est pas un groupe nommé de start_line%s" % (v, _suggestion(v, types)))
+            self.err(cle, "« %s » n'est pas un groupe nommé de start_line%s" % (v, suggestion_proche(v, types)))
         elif exige_date and types[v].nom == INCONNU:
             pass  # sa définition est déjà signalée
         elif exige_date and types[v].nom != "date":
@@ -944,7 +952,7 @@ class _Validateur:
         v = d.get("unmatched", "liste")
         if not isinstance(v, str) or v not in MODES_UNMATCHED:
             self.err("unmatched", "valeur attendue : %s%s"
-                     % (", ".join(MODES_UNMATCHED), _suggestion(v, MODES_UNMATCHED)))
+                     % (", ".join(MODES_UNMATCHED), suggestion_proche(v, MODES_UNMATCHED)))
             return None
         return v
 
@@ -960,7 +968,7 @@ class _Validateur:
             return ()
         for cle in v:
             if cle not in CLES_SEARCH:
-                self.err(_cle("search", cle), "clé inconnue" + _suggestion(cle, CLES_SEARCH))
+                self.err(_cle("search", cle), "clé inconnue" + suggestion_proche(cle, CLES_SEARCH))
         if "fields" not in v:
             return ()
         return self.champs_affiches(v["fields"], "search.fields") or ()
@@ -984,7 +992,7 @@ class _Validateur:
         valeurs = {}  # type: Dict[str, Any]
         for cle in v:
             if cle not in CLES_STATS:
-                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_STATS))
+                self.err(_cle(chemin, cle), "clé inconnue" + suggestion_proche(cle, CLES_STATS))
         for cle, types, ailleurs in (("count_by", TYPES_COUNT_BY, "summary"), ("summary", TYPES_SUMMARY, "count_by")):
             if cle in v:
                 liste = self.champs_stats(v[cle], _cle(chemin, cle), types, ailleurs)
@@ -1069,7 +1077,7 @@ class _Validateur:
     def selection(self, profil: Profil, d: Dict[str, Any]) -> Optional[Selection]:
         for cle in d:
             if cle not in CLES_SELECTION:
-                self.err(_cle("", cle), "clé inconnue" + _suggestion(cle, CLES_SELECTION))
+                self.err(_cle("", cle), "clé inconnue" + suggestion_proche(cle, CLES_SELECTION))
         match = self.noeud(d["match"], "match", 0) if d.get("match") is not None else None
         regles = self.regles_choisies(profil, d.get("rules"))
         champs = self.champs_affiches(d["fields"], "fields") if d.get("fields") is not None \
@@ -1093,7 +1101,7 @@ class _Validateur:
             if not isinstance(nom, str):
                 self.err(ck, "nom de règle (texte) attendu")
             elif regle is None:
-                self.err(ck, "règle inconnue « %s »%s" % (nom, _suggestion(nom, par_nom)))
+                self.err(ck, "règle inconnue « %s »%s" % (nom, suggestion_proche(nom, par_nom)))
             elif not isinstance(regle, RegleEntree):
                 self.err(ck, "« %s » est une règle « %s » : seules les règles d'entrée (kind « entry ») "
                          "peuvent servir de critère" % (nom, regle.kind))
@@ -1150,7 +1158,7 @@ class _Validateur:
         kind = r.get("kind", "entry")
         if not isinstance(kind, str) or kind not in KINDS:
             self.err(_cle(chemin, "kind"), "kind inconnu %s (attendu : %s)%s"
-                     % (_montrer(kind), ", ".join(KINDS), _suggestion(kind, KINDS)))
+                     % (_montrer(kind), ", ".join(KINDS), suggestion_proche(kind, KINDS)))
             self.declarer_inconnus(i, r)
             return None
         admises = CLES_REGLE[kind] + (_cles_actions() if kind == "entry" else ())
@@ -1160,7 +1168,7 @@ class _Validateur:
                     self.err(_cle(chemin, cle), "« %s » n'existe que sur une règle d'entrée (kind « entry »)" % cle)
                 else:
                     self.err(_cle(chemin, cle), "clé inconnue pour une règle « %s »%s"
-                             % (kind, _suggestion(cle, admises)))
+                             % (kind, suggestion_proche(cle, admises)))
         if kind == "entry":
             regle = self.regle_entree(i, r, name if isinstance(name, str) else "")
         elif kind == "window":
@@ -1189,7 +1197,7 @@ class _Validateur:
         action_ok = True
         if "action" in r and (not isinstance(action, str) or action not in ACTIONS):
             self.err(_cle(chemin, "action"), "action inconnue %s (attendu : %s)%s"
-                     % (_montrer(action), ", ".join(sorted(ACTIONS)), _suggestion(action, ACTIONS)))
+                     % (_montrer(action), ", ".join(sorted(ACTIONS)), suggestion_proche(action, ACTIONS)))
             action_ok = False
             self.declarer_inconnus(i, r)
         elif "action" not in r and "fields" in r:
@@ -1232,7 +1240,7 @@ class _Validateur:
             self.err(_cle(chemin, "mode"), "obligatoire (%s)" % ", ".join(MODES_SEQUENCE))
         elif not isinstance(mode, str) or mode not in MODES_SEQUENCE:
             self.err(_cle(chemin, "mode"), "mode inconnu %s (attendu : %s)%s"
-                     % (_montrer(mode), ", ".join(MODES_SEQUENCE), _suggestion(mode, MODES_SEQUENCE)))
+                     % (_montrer(mode), ", ".join(MODES_SEQUENCE), suggestion_proche(mode, MODES_SEQUENCE)))
             mode = None
         first = self.noeud_obligatoire(r, "first", chemin)
         then = self.noeud_obligatoire(r, "then", chemin)
@@ -1263,7 +1271,7 @@ class _Validateur:
             return None
         for cle in v:
             if cle not in CLES_PREANALYSE:
-                self.err(_cle("preanalyse", cle), "clé inconnue" + _suggestion(cle, CLES_PREANALYSE))
+                self.err(_cle("preanalyse", cle), "clé inconnue" + suggestion_proche(cle, CLES_PREANALYSE))
         max_details = self.entier(v, "max_details", "preanalyse", MAX_DETAILS_DEFAUT, 1)
         liste = v.get("checks", _MANQUANT)
         if liste is _MANQUANT:
@@ -1297,7 +1305,7 @@ class _Validateur:
         avant = len(self.erreurs)
         for cle in c:
             if cle not in CLES_CONTROLE:
-                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_CONTROLE))
+                self.err(_cle(chemin, cle), "clé inconnue" + suggestion_proche(cle, CLES_CONTROLE))
         name = c.get("name", _MANQUANT)
         if name is _MANQUANT:
             self.err(_cle(chemin, "name"), "obligatoire")
@@ -1313,7 +1321,7 @@ class _Validateur:
             kind = None
         elif not isinstance(kind, str) or kind not in KINDS_CONTROLE:
             self.err(_cle(chemin, "kind"), "kind inconnu %s (attendu : %s)%s"
-                     % (_montrer(kind), ", ".join(KINDS_CONTROLE), _suggestion(kind, KINDS_CONTROLE)))
+                     % (_montrer(kind), ", ".join(KINDS_CONTROLE), suggestion_proche(kind, KINDS_CONTROLE)))
             kind = None
         description = c.get("description", "")
         if not isinstance(description, str):
@@ -1329,7 +1337,7 @@ class _Validateur:
             nom_regle = c["rule"]
             if not isinstance(nom_regle, str) or nom_regle not in noms_regles:
                 self.err(_cle(chemin, "rule"), "règle inconnue %s%s"
-                         % (_montrer(nom_regle), _suggestion(nom_regle, noms_regles)))
+                         % (_montrer(nom_regle), suggestion_proche(nom_regle, noms_regles)))
             else:
                 regle = par_nom.get(nom_regle)   # None : règle elle-même invalide, déjà signalée
         else:
@@ -1371,7 +1379,7 @@ class _Validateur:
         avant = len(self.erreurs)
         for cle in v:
             if cle not in CLES_TRAJECTOIRES:
-                self.err(_cle("trajectories", cle), "clé inconnue" + _suggestion(cle, CLES_TRAJECTOIRES))
+                self.err(_cle("trajectories", cle), "clé inconnue" + suggestion_proche(cle, CLES_TRAJECTOIRES))
         if timestamp_field is None and not self.horodatage_en_erreur and self.groupes_connus:
             self.err("trajectories", "exige un timestamp_field de type date (une position sans date ne se place pas "
                                      "dans le temps)")
@@ -1407,7 +1415,7 @@ class _Validateur:
         if not isinstance(nom, str) or nom not in par_nom:
             if isinstance(nom, str) and self.erreurs_dans_regles():
                 return None   # la règle est peut-être invalide, déjà signalée
-            self.err(c, "règle inconnue %s%s" % (_montrer(nom), _suggestion(nom, list(par_nom))))
+            self.err(c, "règle inconnue %s%s" % (_montrer(nom), suggestion_proche(nom, list(par_nom))))
             return None
         if not isinstance(par_nom[nom], RegleEntree):
             self.err(c, "« %s » n'est pas une règle d'entrée (kind « entry » attendu)" % nom)
@@ -1436,7 +1444,7 @@ class _Validateur:
         connu = self.champs.get(nom)
         if connu is None:
             if self.groupes_connus and not self.erreurs_dans_regles():
-                self.err(c, "champ inconnu « %s »%s" % (nom, _suggestion(nom, [n for n in self.champs if not n.startswith("_")])))
+                self.err(c, "champ inconnu « %s »%s" % (nom, suggestion_proche(nom, [n for n in self.champs if not n.startswith("_")])))
             return None
         if connu.type.nom != INCONNU and connu.type.nom not in types:
             self.err(c, "le champ « %s » est de type %s (attendu : %s)" % (nom, connu.type.nom, " ou ".join(types)))
@@ -1451,7 +1459,7 @@ class _Validateur:
         avant = len(self.erreurs)
         for cle in v:
             if cle not in CLES_POSITIONS:
-                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_POSITIONS))
+                self.err(_cle(chemin, cle), "clé inconnue" + suggestion_proche(cle, CLES_POSITIONS))
         regle = self.regle_d_entree(v, chemin, par_nom)
         entite = self.champs_entite(v, chemin)
         separateur = v.get("entity_separator", SEPARATEUR_ENTITE_DEFAUT)
@@ -1492,7 +1500,7 @@ class _Validateur:
         avant = len(self.erreurs)
         for cle in v:
             if cle not in CLES_CONES:
-                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_CONES))
+                self.err(_cle(chemin, cle), "clé inconnue" + suggestion_proche(cle, CLES_CONES))
         regle = self.regle_d_entree(v, chemin, par_nom)
         type_ = self.champ_lu(v, "type", chemin, ("str", "int"), obligatoire=False)
         angles = [self.champ_lu(v, cle, chemin, ("int", "float"))
@@ -1525,7 +1533,7 @@ class _Validateur:
         avant = len(self.erreurs)
         for cle in v:
             if cle not in CLES_RESULTATS:
-                self.err(_cle(chemin, cle), "clé inconnue" + _suggestion(cle, CLES_RESULTATS))
+                self.err(_cle(chemin, cle), "clé inconnue" + suggestion_proche(cle, CLES_RESULTATS))
         regle = self.regle_d_entree(v, chemin, par_nom)
         id_ = self.champ_lu(v, "id", chemin, ("str", "int"))
         valeur = self.champ_lu(v, "value", chemin, ("str", "int"))
@@ -1551,7 +1559,7 @@ class _Validateur:
                 continue
             for k in d:
                 if k not in CLES_TYPE_CONE:
-                    self.err(_cle(c, k), "clé inconnue" + _suggestion(k, CLES_TYPE_CONE))
+                    self.err(_cle(c, k), "clé inconnue" + suggestion_proche(k, CLES_TYPE_CONE))
             libelle = d.get("label", cle)
             if not isinstance(libelle, str) or not libelle.strip():
                 self.err(_cle(c, "label"), "texte non vide attendu")
@@ -1621,7 +1629,7 @@ class _Validateur:
             self.err(chemin, "champ « %s » défini plus loin, par rules[%d] : il doit être extrait avant"
                      % (nom, self.definis_plus_loin[nom]))
         else:
-            self.err(chemin, "champ inconnu « %s »%s" % (nom, _suggestion(nom, self.champs)))
+            self.err(chemin, "champ inconnu « %s »%s" % (nom, suggestion_proche(nom, self.champs)))
         return None
 
     # -- matchers
@@ -1635,7 +1643,7 @@ class _Validateur:
             return None
         inconnues = [cle for cle in d if cle not in CLES_NOEUD]
         for cle in inconnues:
-            self.err(_cle(chemin, cle), "opérateur ou clé inconnu" + _suggestion(cle, CLES_NOEUD))
+            self.err(_cle(chemin, cle), "opérateur ou clé inconnu" + suggestion_proche(cle, CLES_NOEUD))
         if inconnues:
             return None
         operateurs = [cle for cle in d if cle in OPERATEURS_LOGIQUES + OPERATEURS_FEUILLE]

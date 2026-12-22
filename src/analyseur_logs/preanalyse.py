@@ -19,8 +19,7 @@ import heapq
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
-from analyseur_logs.aide import suggestion
-from analyseur_logs.config import Controle, ErreurConfig, ErreurValidation, Profil, RegleEntree
+from analyseur_logs.config import Controle, ErreurConfig, ErreurValidation, Profil, RegleEntree, suggestion_proche
 from analyseur_logs.detection import Detection
 from analyseur_logs.matchers import compiler
 from analyseur_logs.moteur import FiltreMulti, Observateurs, Sortie, microsecondes
@@ -57,8 +56,8 @@ def controles_voulus(profil: Profil, noms: Optional[Iterable[str]], source: str,
     if not noms:
         return None
     connus = [c.name for c in profil.preanalyse.controles]
-    erreurs = [ErreurValidation("%s[%d]" % (option, j), "contrôle inconnu « %s » (contrôles : %s)%s"
-                                % (nom, ", ".join(connus), suggestion(nom, connus)))
+    erreurs = [ErreurValidation("%s[%d]" % (option, j), "contrôle inconnu « %s »%s ; contrôles du profil : %s"
+                                % (nom, suggestion_proche(nom, connus), ", ".join(connus)))
                for j, nom in enumerate(noms) if nom not in connus]
     if erreurs:
         raise ErreurConfig(source, erreurs)

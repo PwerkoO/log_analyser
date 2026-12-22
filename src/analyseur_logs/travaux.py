@@ -31,7 +31,7 @@ from analyseur_logs.suites import DossierSession
 from analyseur_logs.preanalyse import DemandePreanalyse, SynthesePreanalyse, controles_voulus
 from analyseur_logs.provenance import construire_provenance, date_generation
 from analyseur_logs.report import cles_des_regles, date_a_millisecondes, noms_fichiers_courts
-from analyseur_logs.verification import bornes_periode, verifier
+from analyseur_logs.verification import periode_effective, verifier
 from analyseur_logs.windows import GARDER_DETAILS, GARDER_EXTREMITES
 
 journal = _journal()
@@ -526,7 +526,7 @@ def tache_preanalyse(formulaire: FormulairePreanalyse, reglages: Reglages, ctx: 
         verdicts = verifier(a)
         synthese = SynthesePreanalyse(a.profil.name, verdicts, noms_fichiers_courts(a.fichiers),
                                       cles_des_regles(a.profil), date_a_millisecondes(a.profil),
-                                      bornes_periode(a, demande), bilan.total.entrees)
+                                      periode_effective(a, demande), bilan.total.entrees)
         synthese.provenance = construire_provenance(
             ["interface", "pre-analyse"], os.getcwd(), commun.profil, lu.sha256, a.profil.version,
             # `par_fichier` suit l'ordre de `a.fichiers` (un bilan par fichier lu), comme dans la CLI

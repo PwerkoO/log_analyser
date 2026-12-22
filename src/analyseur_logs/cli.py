@@ -33,7 +33,7 @@ from analyseur_logs import interaction
 from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossiers
 from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
-from analyseur_logs.demandes import bornes_periode as bornes_periode_cli
+from analyseur_logs.demandes import bornes_periode
 from analyseur_logs.vues_json import vue_scene
 from analyseur_logs.demandes import (NOMS_CLI, demande_recherche, erreur_option as _erreur_option, lire_date,
                                      traduire_chemins)
@@ -43,7 +43,7 @@ from analyseur_logs.erreurs import (CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_IN
 from analyseur_logs.execution import DemandeExecution, regles_voulues
 from analyseur_logs.sections import compter, sections
 from analyseur_logs.preanalyse import KO, DemandePreanalyse, SynthesePreanalyse, controles_voulus
-from analyseur_logs.verification import bornes_periode, verifier
+from analyseur_logs.verification import periode_effective, verifier
 from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_millisecondes, ecrire_csv,
                                    ecrire_csv_detections, ecrire_csv_preanalyse, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
                                    ligne_detection, lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
@@ -463,7 +463,7 @@ def _trajectoires(args: argparse.Namespace) -> int:
     texte = lire_texte_profil(args.profil)
     profil = charger_profil_texte(texte, args.profil)
     trajectoires.parametres(profil)   # profil sans section : erreur avant toute lecture
-    depuis, jusqua = bornes_periode_cli(args.depuis, args.jusqua, NOMS_CLI, SOURCE_TRAJECTOIRES)
+    depuis, jusqua = bornes_periode(args.depuis, args.jusqua, NOMS_CLI, SOURCE_TRAJECTOIRES)
     for chemin in _fichiers(args):
         if args.output is not None and _meme_fichier(chemin, args.output):
             raise _erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin,
@@ -1023,7 +1023,7 @@ def _preanalyse(args: argparse.Namespace) -> int:
         verdicts = verifier(a)
         synthese = SynthesePreanalyse(
             a.profil.name, verdicts, noms_fichiers_courts(a.fichiers), cles_des_regles(a.profil),
-            date_a_millisecondes(a.profil), bornes_periode(a, demande), bilan.total.entrees)
+            date_a_millisecondes(a.profil), periode_effective(a, demande), bilan.total.entrees)
         if args.format != "texte":   # le texte reste sans en-tête, comme anomalies : sa traçabilité passe par --log
             synthese.provenance = construire_provenance(
                 getattr(args, "ligne_commande", []), os.getcwd(), args.profil, lu.sha256, a.profil.version,

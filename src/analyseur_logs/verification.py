@@ -14,7 +14,7 @@ from analyseur_logs.preanalyse import (INCERTAIN, KO, OK, CalculPreanalyse, Cons
                                        DemandePreanalyse, Trou, Verdict, _en_microsecondes)
 
 
-def bornes_periode(analyse: Any, demande: DemandePreanalyse) -> Tuple[Optional[int], Optional[int]]:
+def periode_effective(analyse: Any, demande: DemandePreanalyse) -> Tuple[Optional[int], Optional[int]]:
     """(début, fin) de la période en µs : `--from`/`--to` sinon dates lues ; fin = dernière date lue,
     ramenée à la veille de `--to`."""
     minima = [r.stats.horodatage_min for r in analyse.resultats if r.stats.horodatage_min is not None]
@@ -102,7 +102,7 @@ def verifier(analyse: Any) -> List[Verdict]:
     calcul = analyse.calcul_preanalyse
     if calcul is None:
         raise ValueError("l'analyse n'a pas été créée avec une pré-analyse")
-    debut, fin = bornes_periode(analyse, calcul.demande)
+    debut, fin = periode_effective(analyse, calcul.demande)
     verificateur = Verificateur(calcul, debut, fin)
     for evenement in analyse.evenements():
         verificateur.traiter(evenement)

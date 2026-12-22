@@ -12,7 +12,7 @@ analyse annulée ne doit pas appeler `terminer`.
 """
 from typing import Collection, Dict, Iterator, List, Optional, Sequence as Suite, Tuple
 
-from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, RegleFenetre, RegleSequence
+from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, RegleFenetre, RegleSequence, suggestion_proche
 from analyseur_logs.detection import Detection
 from analyseur_logs.moteur import CLE, FICHIER, LIGNE, REGLE, ROLE, T, Evenement, FiltreMulti, microsecondes
 from analyseur_logs.ordre import Analyse
@@ -41,7 +41,8 @@ def regles_anomalies(profil: Profil, noms: Optional[Suite[str]], source: str, op
     erreurs = []  # type: List[ErreurValidation]
     for j, nom in enumerate(noms):
         if nom not in par_nom:
-            erreurs.append(ErreurValidation("%s[%d]" % (option, j), "règle inconnue « %s »" % nom))
+            erreurs.append(ErreurValidation("%s[%d]" % (option, j), "règle inconnue « %s »%s"
+                                            % (nom, suggestion_proche(nom, list(par_nom)))))
         elif nom not in multi:
             erreurs.append(ErreurValidation("%s[%d]" % (option, j), "« %s » est une règle d'entrée : seules les "
                                             "règles de fenêtre et de séquence détectent des anomalies" % nom))

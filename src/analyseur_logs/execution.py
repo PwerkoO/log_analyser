@@ -16,11 +16,10 @@ que si le `match` d'une règle utilise un champ extrait par une règle placée a
 Mémoire : un compteur par règle et par fichier (`Retenues`, fusionnable dans l'ordre des fichiers).
 Ce module ne dépend ni de `ordre` ni de `anomalies` (c'est `ordre` qui l'importe).
 """
-import difflib
 from dataclasses import dataclass
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
-from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, RegleEntree
+from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, RegleEntree, suggestion_proche
 from analyseur_logs.moteur import Evenement, FiltreMulti, Observateurs, Sortie
 from analyseur_logs.parser import Entree, Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche
@@ -42,10 +41,12 @@ class DemandeExecution:
                                             # les `limite` plus anciens (les totaux restent exacts)
 
 
-def regles_voulues(profil: Profil, noms: Optional[Sequence[str]], source: str = SOURCE) -> Tuple[str, ...]:
+def regles_voulues(profil: Profil, noms: Optional[Sequence[str]], source: str = SOURCE,
+                   option: str = "--rule") -> Tuple[str, ...]:
     """Règles à exécuter : celles de `--rule` (sans doublon, dans l'ordre donné), sinon toutes, dans l'ordre du profil.
 
-    Lève `ErreurConfig` pour une règle inconnue (avec une suggestion) ou un profil sans règle.
+    Lève `ErreurConfig` pour une règle inconnue (avec une suggestion) ou un profil sans règle. `option` nomme le
+    réglage dans les erreurs (`--rule[1]` en CLI, comme `regles_anomalies` et `controles_voulus`).
     """
     existantes = [r.name for r in profil.rules]
     if not existantes:
@@ -55,10 +56,8 @@ def regles_voulues(profil: Profil, noms: Optional[Sequence[str]], source: str = 
     erreurs = []  # type: List[ErreurValidation]
     for j, nom in enumerate(noms):
         if nom not in existantes:
-            proches = difflib.get_close_matches(nom, existantes, n=1)
-            suggestion = " (vouliez-vous dire « %s » ?)" % proches[0] if proches else ""
-            erreurs.append(ErreurValidation("--rule[%d]" % j, "règle inconnue « %s »%s ; règles du profil : %s"
-                                            % (nom, suggestion, ", ".join(existantes))))
+            erreurs.append(ErreurValidation("%s[%d]" % (option, j), "règle inconnue « %s »%s ; règles du profil : %s"
+                                            % (nom, suggestion_proche(nom, existantes), ", ".join(existantes))))
     if erreurs:
         raise ErreurConfig(source, erreurs)
     return tuple(dict.fromkeys(noms))

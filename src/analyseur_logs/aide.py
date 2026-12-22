@@ -6,10 +6,11 @@ courants sont en français. Les exemples utilisent `analyseur-logs` : `./analyse
 `python3 -m analyseur_logs` selon la façon de lancer l'outil.
 """
 import argparse
-import difflib
 import re
 import sys
 from typing import Any, Dict, List, Optional, Sequence
+
+from analyseur_logs.config import mot_proche
 
 PROG = "analyseur-logs"
 
@@ -336,8 +337,8 @@ _CHOIX = re.compile(r"invalid choice: '(.*?)' \(choose from (.*)\)")
 def suggestion(mot: str, candidats: Sequence[str]) -> str:
     """« Vouliez-vous dire « x » ? » pour un mot proche d'un candidat, sinon rien."""
     sans_tiret = {c.lstrip("-"): c for c in candidats}   # « -search » ou « --limite » : on compare sans les tirets
-    proches = difflib.get_close_matches(mot.lstrip("-"), list(sans_tiret), n=1, cutoff=0.6)
-    return " Vouliez-vous dire « %s » ?" % sans_tiret[proches[0]] if proches else ""
+    proche = mot_proche(mot.lstrip("-"), sans_tiret)
+    return " Vouliez-vous dire « %s » ?" % sans_tiret[proche] if proche is not None else ""
 
 
 def traduire_erreur(message: str) -> str:

@@ -83,7 +83,14 @@ class TestCommande(Base):
         log = self.ecrire("a.log", ligne(0) + "\n")
         code, out, err = lancer(["pre-analyse", profil, log, "--only", "zzz"])
         self.assertEqual((code, out), (CODE_CONFIG_INVALIDE, ""))
-        self.assertIn("--only[0] : contrôle inconnu « zzz » (contrôles : a)", err)
+        self.assertIn("--only[0] : contrôle inconnu « zzz » ; contrôles du profil : a", err)
+
+    def test_only_proche_suggere(self) -> None:
+        profil = self.profil([interdit("absence", rule="erreurs")])
+        log = self.ecrire("a.log", ligne(0) + "\n")
+        code, _, err = lancer(["pre-analyse", profil, log, "--only", "absense"])
+        self.assertEqual(code, CODE_CONFIG_INVALIDE)
+        self.assertIn("(vouliez-vous dire « absence » ?)", err)
 
     def test_profil_sans_controle(self) -> None:
         d = profil_json([interdit(rule="erreurs")])

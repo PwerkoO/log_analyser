@@ -253,6 +253,11 @@ class TestReglesAnomalies(unittest.TestCase):
         self.assertEqual([e.chemin for e in contexte.exception.erreurs], ["anomaly_rules[1]", "anomaly_rules[2]"])
         self.assertIn("règle d'entrée", contexte.exception.erreurs[1].message)
 
+    def test_regle_proche_suggeree(self) -> None:
+        with self.assertRaises(ErreurConfig) as contexte:
+            regles_anomalies(self.profil, ["rafale-erreur"], "<s>")
+        self.assertIn("(vouliez-vous dire « rafale-erreurs » ?)", contexte.exception.erreurs[0].message)
+
     def test_profil_sans_regle_multi(self) -> None:
         texte = json.dumps({"version": 1, "name": "x", "start_line": "^(?P<m>.*)$", "rules": []})
         profil = charger_profil_texte(texte)
