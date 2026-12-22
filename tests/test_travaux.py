@@ -172,6 +172,14 @@ class TestRecherche(unittest.TestCase):
         self.assertIn("Timeout amont", lignes[0])
         self.assertFalse(tronquee)
 
+    def test_avertissement_une_seule_fois(self) -> None:
+        # fichier donné deux fois : l'avertissement est au bilan, il ne repasse pas par les avertissements du travail
+        travail = self.rechercher(regex="ERROR", files=[SIMPLE, SIMPLE])
+        etat = travail.etat()
+        self.assertEqual(etat["statut"], TERMINE, etat)
+        self.assertTrue(any("plusieurs fois" in a for a in travail.resultat.bilan.avertissements))
+        self.assertFalse(any("plusieurs fois" in a for a in etat["avertissements"]))
+
     def test_fermeture_differee_pendant_une_lecture(self) -> None:
         r = self.rechercher(regex="ERROR").resultat
         with r.lecture():

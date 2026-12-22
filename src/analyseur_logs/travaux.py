@@ -22,7 +22,7 @@ from analyseur_logs.demandes import (NOMS_FORMULAIRE, SOURCE_FORMULAIRE, SOURCE_
 from analyseur_logs.detection import Detection, decoder_detection, encoder_detection
 from analyseur_logs.erreurs import CODE_INTERNE, CODE_OK, classer_erreur
 from analyseur_logs.journal import journal as _journal
-from analyseur_logs.ordre import Analyse, Bilan, Progression, Reglages, elargir_dossiers
+from analyseur_logs.ordre import Analyse, Bilan, Progression, Reglages, elargir_dossiers, lire_sinon_avertir
 from analyseur_logs.pagination import Cahier
 from analyseur_logs.recherche import Recherche, Trouvaille
 from analyseur_logs.relecture import Relecteur
@@ -325,11 +325,9 @@ def tache_recherche(formulaire: FormulaireRecherche, reglages: Reglages, ctx: Co
     except ErreurConfig as erreur:
         raise traduire_chemins(erreur, NOMS_FORMULAIRE, formulaire.match_donne, formulaire.regex_donne) \
             if erreur.source == SOURCE_RECHERCHE else erreur
-    for avertissement in analyse.avertissements:
-        ctx.avertir(avertissement)
     limite = formulaire.limite
     with analyse as a:
-        bilan = a.lire()
+        bilan = lire_sinon_avertir(a, ctx.avertir)
         resultat = ResultatRecherche(a.fichiers, a.profil, bilan, a.recherche, None, None, limite)
         if not bilan.complet:
             return resultat
@@ -342,7 +340,8 @@ def tache_recherche(formulaire: FormulaireRecherche, reglages: Reglages, ctx: Co
         try:
             cahier = Cahier(session.nouveau("cahier"))
             for avertissement in session.avertissements:
-                ctx.avertir(avertissement)
+                if avertissement not in bilan.avertissements:   # même dossier que la lecture : déjà au bilan
+                    ctx.avertir(avertissement)
             resultat = ResultatRecherche(a.fichiers, a.profil, bilan, a.recherche, cahier, session, limite)
             n = 0
             for evenement in a.evenements():
@@ -434,9 +433,7 @@ def tache_anomalies(formulaire: FormulaireAnomalies, reglages: Reglages, ctx: Co
     filtre = filtre_anomalies(profil, choisies, commun.depuis, commun.jusqua)
     with Analyse(fichiers, texte, commun.profil, reglages, arret=ctx.arret, progression=ctx.progression,
                  avertir=ctx.avertir, filtre=filtre) as a:
-        for avertissement in a.avertissements:
-            ctx.avertir(avertissement)
-        bilan = a.lire()
+        bilan = lire_sinon_avertir(a, ctx.avertir)
         resultat = ResultatAnomalies(a.fichiers, a.profil, bilan, tuple(choisies), None, {}, formulaire)
         if not bilan.complet:
             return resultat
@@ -454,7 +451,8 @@ def tache_anomalies(formulaire: FormulaireAnomalies, reglages: Reglages, ctx: Co
         cahiers = {}  # type: Dict[Optional[str], Cahier]
         try:
             for avertissement in session.avertissements:
-                ctx.avertir(avertissement)
+                if avertissement not in bilan.avertissements:   # même dossier que la lecture : déjà au bilan
+                    ctx.avertir(avertissement)
             for cle in [None] + list(choisies):   # type: List[Optional[str]]
                 cahiers[cle] = Cahier(session.nouveau("detections"))
             resultat = ResultatAnomalies(a.fichiers, a.profil, bilan, tuple(choisies), session, cahiers, formulaire)

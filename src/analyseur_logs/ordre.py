@@ -308,6 +308,19 @@ def processus_effectifs(demandes: int, nb_fichiers: int) -> int:
 
 # -------------------------------------------------------------------- analyse
 
+def lire_sinon_avertir(analyse: "Analyse", avertir: Optional[Callable[[str], None]]) -> Bilan:
+    """`analyse.lire()` pour un appelant qui montre le bilan : ses avertissements (`lignes_diagnostic`) y sont
+    déjà, on ne les écrit pas une seconde fois. Si la lecture échoue, il n'y aura pas de bilan à montrer : les
+    avertissements de la préparation (profil, fichiers en double) passent alors par `avertir`."""
+    try:
+        return analyse.lire()
+    except BaseException:
+        if avertir is not None:
+            for avertissement in analyse.avertissements:
+                avertir(avertissement)
+        raise
+
+
 class Analyse:
     """Analyse d'un ensemble de fichiers (gestionnaire de contexte : nettoie les fichiers temporaires)."""
 

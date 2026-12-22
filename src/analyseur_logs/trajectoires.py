@@ -24,7 +24,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tu
 from analyseur_logs.config import ErreurConfig, ErreurValidation, ParamTrajectoires, Profil
 from analyseur_logs.execution import DemandeExecution
 from analyseur_logs.moteur import Evenement
-from analyseur_logs.ordre import Analyse, Bilan, Progression, Reglages
+from analyseur_logs.ordre import Analyse, Bilan, Progression, Reglages, lire_sinon_avertir
 
 SOURCE = "trajectoires"
 LARGEUR_INITIALE = 1   # µs : au départ, chaque position a sa case
@@ -335,9 +335,6 @@ def analyser(fichiers: Sequence[str], texte_profil: str, source_profil: str, reg
                  avertir=avertir, execution=dem) as a:
         if a.calcul_execution is None:
             raise RuntimeError("analyse créée sans exécution de règles")
-        for avertissement in a.avertissements:
-            if avertir is not None:
-                avertir(avertissement)
         index = {r.name: r.index for r in a.profil.rules}
         cones = param.cones
         resultats = cones.resultats if cones is not None else None
@@ -345,7 +342,7 @@ def analyser(fichiers: Sequence[str], texte_profil: str, source_profil: str, reg
                                 index[cones.regle] if cones is not None else None,
                                 a.calcul_execution.champs, a.fichiers,
                                 index[resultats.regle] if resultats is not None else None)
-        bilan = a.lire()
+        bilan = lire_sinon_avertir(a, avertir)
         if bilan.complet:
             for evenement in a.evenements():
                 collecteur.ajouter(evenement)

@@ -14,7 +14,7 @@ from analyseur_logs.config import ErreurConfig, charger_profil_texte, lire_texte
 from analyseur_logs.matchers import compiler_profil
 from analyseur_logs.moteur import analyser_fichier, microsecondes
 from analyseur_logs.ordre import (Analyse, Progression, Reglages, agreger, capacite_tampon, elargir_dossiers,
-                                  preparer_fichiers, processus_effectifs, traiter_fichier)
+                                  lire_sinon_avertir, preparer_fichiers, processus_effectifs, traiter_fichier)
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche
 from analyseur_logs.stats import DemandeStats
@@ -1150,6 +1150,31 @@ class TestExemplesBilan(Base):
         with self.analyse([self.copie("v.log", "vide.log")]) as an:
             bilan = an.lire()
         self.assertEqual(bilan.par_fichier[0].exemples, {})
+
+
+
+class TestLireSinonAvertir(unittest.TestCase):
+    class Fausse:
+        def __init__(self, erreur: Optional[BaseException]) -> None:
+            self.erreur, self.avertissements = erreur, ["profil : avertissement"]
+
+        def lire(self) -> str:
+            if self.erreur is not None:
+                raise self.erreur
+            return "bilan"
+
+    def test_lecture_reussie_sans_avertir(self) -> None:
+        recus = []  # type: List[str]
+        self.assertEqual(lire_sinon_avertir(self.Fausse(None), recus.append), "bilan")   # type: ignore[arg-type]
+        self.assertEqual(recus, [])   # le bilan les porte déjà
+
+    def test_lecture_en_echec_avertit_puis_relance(self) -> None:
+        recus = []  # type: List[str]
+        with self.assertRaises(ErreurLecture):
+            lire_sinon_avertir(self.Fausse(ErreurLecture("a.log", "illisible")), recus.append)   # type: ignore[arg-type]
+        self.assertEqual(recus, ["profil : avertissement"])
+        with self.assertRaises(KeyboardInterrupt):   # sans `avertir` : rien à appeler
+            lire_sinon_avertir(self.Fausse(KeyboardInterrupt()), None)   # type: ignore[arg-type]
 
 
 if __name__ == "__main__":
