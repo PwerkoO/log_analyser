@@ -14,7 +14,7 @@ from analyseur_logs.valeurs import UNITES_CHAMP
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.preanalyse import resume as resume_preanalyse
-from analyseur_logs.report import (_cle_texte, _description, _fin_texte, _lignes_details, _resume_verdict,
+from analyseur_logs.report import (cle_texte, description_detection, fin_texte, lignes_details, resume_verdict,
                                    cles_des_regles, date_a_millisecondes, formater_date, formater_valeur, lignes_bilan,
                                    lignes_bilan_anomalies, lignes_preanalyse, noms_fichiers_courts)
 from analyseur_logs.moteur import horodatage_de
@@ -239,11 +239,11 @@ def vue_detection(index: int, d: Detection, cles: Any, noms: Sequence[str], avec
         "index": index,
         "t": d.fin,
         "debut": formater_date(horodatage_de(d.debut), avec_ms),
-        "fin": _fin_texte(d, avec_ms),
+        "fin": fin_texte(d, avec_ms),
         "regle": d.regle,
         "genre": LIBELLES_GENRES.get(d.genre, d.genre),
-        "cle": _cle_texte(d, cles, avec_ms),
-        "description": _description(d),
+        "cle": cle_texte(d, cles, avec_ms),
+        "description": description_detection(d),
         "nombre": d.nb_entrees,
         "entrees": [{"k": k, "fichier": noms[e[1]], "ligne": e[2], "date": formater_date(horodatage_de(e[0]), avec_ms)}
                     for k, e in enumerate(d.entrees)],
@@ -315,9 +315,9 @@ def vue_resultat_preanalyse(r: Any) -> Dict[str, Any]:
             "nom": v.controle.name,
             "type": "interdit" if v.controle.kind == "forbidden" else "attendu",
             "statut": v.statut,
-            "resume": _resume_verdict(v),
+            "resume": resume_verdict(v),
             "description": v.controle.description or "",
-            "details": _lignes_details(v, syn.fichiers_courts, syn.cles, syn.avec_ms, False),
+            "details": lignes_details(v, syn.fichiers_courts, syn.cles, syn.avec_ms, False),
             "positions": _positions_verdict(v, syn.fichiers_courts, syn.avec_ms),
         } for v in syn.verdicts],
         "fichiers": list(r.fichiers),

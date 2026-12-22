@@ -48,7 +48,7 @@ from analyseur_logs.report import (cles_des_regles, couleur_active, date_a_milli
                                    ecrire_csv_detections, ecrire_csv_preanalyse, ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee,
                                    ligne_detection, lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
                                    lignes_diagnostic, lignes_entree_complete, texte_progression, lignes_rapport, lignes_stats, noms_fichiers_courts,
-                                   _nettoyer, colonnes_csv_execution, ligne_csv_execution, ligne_entete_section,
+                                   nettoyer, colonnes_csv_execution, ligne_csv_execution, ligne_entete_section,
                                    ligne_pied_section, lignes_bilan_run, lignes_trajectoires, lignes_bilan_trajectoires,
                                    ecrire_csv_trajectoires)
 from analyseur_logs.journal import configurer_journal, fermer_journal, journal as _journal, secondes
@@ -482,7 +482,7 @@ def _trajectoires(args: argparse.Namespace) -> int:
             ecrire_csv_trajectoires(scene, sortie, avec_ms)
         else:
             for ligne in lignes_trajectoires(scene, avec_ms):
-                print(_nettoyer(ligne), file=sortie)
+                print(nettoyer(ligne), file=sortie)
     if not args.quiet:
         for ligne in lignes_bilan_trajectoires(scene, bilan):
             print(ligne, file=sys.stderr)
@@ -515,7 +515,7 @@ def commande_check(args: argparse.Namespace) -> int:
 def _check(args: argparse.Namespace) -> int:
     lu = lire_profil(args.profil)
     profil = charger_profil_texte(lu.texte, args.profil)
-    print("%s : profil valide (« %s », %d règle(s))" % (args.profil, _nettoyer(profil.name), len(profil.rules)))
+    print("%s : profil valide (« %s », %d règle(s))" % (args.profil, nettoyer(profil.name), len(profil.rules)))
     if profil.preanalyse is not None:
         print("  %d contrôle(s) de pré-analyse" % len(profil.preanalyse.controles))
     print("  empreinte SHA-256 : %s" % lu.sha256)   # comparable à `sha256sum` sur la machine qui a produit un rapport

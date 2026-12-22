@@ -2,7 +2,7 @@
 
 Le contenu des logs n'est pas fiable. Défenses, du plus au moins important :
 - **Tout texte** passe par `_t` : caractères de contrôle et marques bidirectionnelles remplacés
-  (`report._nettoyer`), puis `html.escape(quote=True)`. Les nombres sont formatés par le code.
+  (`report.nettoyer`), puis `html.escape(quote=True)`. Les nombres sont formatés par le code.
 - Aucun attribut (`href`, `src`, `style`, `on*`, `id`) n'est construit à partir du log ; le texte du log
   n'apparaît que comme contenu d'éléments (`<td>`, `<li>`, `<title>` SVG).
 - Une politique de sécurité de contenu (`<meta http-equiv="Content-Security-Policy">`) interdit tout
@@ -13,8 +13,8 @@ import html
 from typing import List, Tuple
 
 from analyseur_logs.moteur import horodatage_de
-from analyseur_logs.report import (_cle_texte, _compte_texte, _description, _entree_texte, _fin_texte, _format_case,
-                                   _nettoyer, _position_texte, _resume_verdict, formater_date, formater_duree, formater_valeur, lignes_bilan_synthese)
+from analyseur_logs.report import (cle_texte, compte_texte, description_detection, entree_texte, fin_texte, format_case,
+                                   nettoyer, position_texte, resume_verdict, formater_date, formater_duree, formater_valeur, lignes_bilan_synthese)
 from analyseur_logs.preanalyse import OK, SynthesePreanalyse, Verdict, resume
 from analyseur_logs.provenance import Provenance
 from analyseur_logs.stats import PERCENTILES, Frequences, Resume, Serie
@@ -48,7 +48,7 @@ svg{display:block;width:100%;height:auto;max-height:10rem}.barre{fill:var(--acce
 
 def _t(texte: object) -> str:
     """Texte du log (ou du profil) échappé : le seul chemin vers le HTML pour du texte non fiable."""
-    return html.escape(_nettoyer(str(texte)), quote=True)
+    return html.escape(nettoyer(str(texte)), quote=True)
 
 
 def _barre(part: float) -> str:
@@ -81,7 +81,7 @@ def _bloc_frequences(nom: str, f: Frequences, type_: str, top: int) -> str:
     for valeur, n in classees:
         part = n / f.total if f.total else 0.0
         lignes.append("<tr>%s%s%s<td>%s</td></tr>" % (_cellule(formater_valeur(type_, valeur)),
-                                                      _cellule(_compte_texte(f, n), "n"),
+                                                      _cellule(compte_texte(f, n), "n"),
                                                       _cellule("%.1f %%" % (100 * part), "n"), _barre(part)))
     notes = []
     reste = f.distinctes() - len(classees)
@@ -117,7 +117,7 @@ def _graphique_serie(serie: Serie) -> str:
     for i, (debut, n) in enumerate(cases):
         h = HAUTEUR_SVG * n / plus_grand
         barres.append('<rect class="barre" x="%.2f" y="%.2f" width="%.2f" height="%.2f"><title>%s : %d</title></rect>'
-                      % (i * largeur, HAUTEUR_SVG - h, max(largeur - 0.5, 0.3), h, _t(_format_case(debut, serie.pas)), n))
+                      % (i * largeur, HAUTEUR_SVG - h, max(largeur - 0.5, 0.3), h, _t(format_case(debut, serie.pas)), n))
     return ('<svg viewBox="0 0 %d %d" role="img" aria-label="entrées par case de temps" preserveAspectRatio="none">%s</svg>'
             % (LARGEUR_SVG, HAUTEUR_SVG, "".join(barres)))
 
@@ -127,7 +127,7 @@ def _bloc_serie(serie: Serie) -> str:
     note = "pas de %s, %d case(s)" % (_duree_pas(serie), len(cases))
     if not complete:
         note += " — série creuse : intervalle trop grand pour être complété par des zéros"
-    lignes = ["<tr>%s%s</tr>" % (_cellule(_format_case(debut, serie.pas)), _cellule(n, "n")) for debut, n in cases]
+    lignes = ["<tr>%s%s</tr>" % (_cellule(format_case(debut, serie.pas)), _cellule(n, "n")) for debut, n in cases]
     plafond = ""
     if serie.hors_plafond:
         plafond = '<p class="alerte">%s</p>' % _t("%d entrée(s) dans des cases au-delà du plafond de %d cases : "
@@ -173,11 +173,11 @@ def _tableau_detections(syn: Synthese, liste: list) -> str:
     lignes = []
     for d in liste:
         debut = formater_date(horodatage_de(d.debut), syn.avec_ms)
-        localisation = " → ".join([_entree_texte(e, syn.fichiers_courts) for e in d.entrees]) if d.nb_entrees <= 2 else \
-            "%s … %s" % (_entree_texte(d.entrees[0], syn.fichiers_courts), _entree_texte(d.entrees[-1], syn.fichiers_courts))
-        lignes.append("<tr>%s%s%s%s%s</tr>" % (_cellule(debut), _cellule(_fin_texte(d, syn.avec_ms)),
-                                               _cellule(_cle_texte(d, syn.cles, syn.avec_ms)),
-                                               _cellule(_description(d)), _cellule(localisation, "mono")))
+        localisation = " → ".join([entree_texte(e, syn.fichiers_courts) for e in d.entrees]) if d.nb_entrees <= 2 else \
+            "%s … %s" % (entree_texte(d.entrees[0], syn.fichiers_courts), entree_texte(d.entrees[-1], syn.fichiers_courts))
+        lignes.append("<tr>%s%s%s%s%s</tr>" % (_cellule(debut), _cellule(fin_texte(d, syn.avec_ms)),
+                                               _cellule(cle_texte(d, syn.cles, syn.avec_ms)),
+                                               _cellule(description_detection(d)), _cellule(localisation, "mono")))
     return _tableau([("début", False), ("fin", False), ("clé", False), ("description", False), ("entrées", False)], lignes)
 
 
@@ -239,7 +239,7 @@ def _bloc_verdict(v: Verdict) -> str:
     statut = v.statut.lower()
     return ("<tr><td class=\"%s\"><strong>%s</strong></td>%s%s%s%s</tr>"
             % (statut, _t(v.statut), _cellule(c.name), _cellule("interdit" if c.kind == "forbidden" else "attendu"),
-               _cellule(_resume_verdict(v)), _cellule(c.description, "doux")))
+               _cellule(resume_verdict(v)), _cellule(c.description, "doux")))
 
 
 def _details_verdict(syn: SynthesePreanalyse, v: Verdict) -> str:
@@ -253,8 +253,8 @@ def _details_verdict(syn: SynthesePreanalyse, v: Verdict) -> str:
         parties.append(_tableau_detections(syn, v.detections))   # type: ignore[arg-type]
     if v.plus_longs:
         lignes = ["<tr>%s%s%s</tr>" % (_cellule(formater_duree(duree / 1e6), "n"),
-                                       _cellule(_position_texte(de, syn.fichiers_courts, syn.avec_ms, True)),
-                                       _cellule(_position_texte(a, syn.fichiers_courts, syn.avec_ms, False)))
+                                       _cellule(position_texte(de, syn.fichiers_courts, syn.avec_ms, True)),
+                                       _cellule(position_texte(a, syn.fichiers_courts, syn.avec_ms, False)))
                   for duree, de, a in v.plus_longs]
         parties.append("<p class=\"doux\">%d silence(s), les plus longs</p>" % v.trous)
         parties.append(_tableau([("durée", True), ("de", False), ("à", False)], lignes))
