@@ -138,6 +138,17 @@ def _critere() -> argparse.ArgumentParser:
     return critere
 
 
+def _options_performance(perf: Any) -> None:
+    """Ressources d'une analyse : communes aux commandes de lecture et à `interface` (toutes ses analyses)."""
+    perf.add_argument("--processes", type=_entier_min(0), default=0, metavar="N",
+                      help="processus de lecture en parallèle, un par fichier (0 = automatique, 1 = séquentiel)")
+    perf.add_argument("--memory", type=lire_taille, default=Reglages().memoire, metavar="TAILLE",
+                      help="mémoire du tri avant d'écrire sur disque : 256M, 2G... (défaut 512M)")
+    perf.add_argument("--tmp-dir", metavar="DOSSIER",
+                      help="dossier des fichiers temporaires du tri (défaut : celui du système) ; un disque local "
+                           "avec de la place, jamais un partage réseau ni un dossier en mémoire (tmpfs)")
+
+
 def _parent() -> argparse.ArgumentParser:
     """Arguments et options communes aux sous-commandes qui analysent des fichiers."""
     parent = argparse.ArgumentParser(add_help=False)
@@ -152,14 +163,7 @@ def _parent() -> argparse.ArgumentParser:
     p = parent.add_argument_group("période (facultatif ; seules les entrées de la période comptent)")
     p.add_argument("--from", dest="depuis", metavar="DATE", help="début de période, inclus : AAAA-MM-JJ[ HH:MM[:SS]]")
     p.add_argument("--to", dest="jusqua", metavar="DATE", help="fin de période, exclue (même format)")
-    perf = parent.add_argument_group("performance")
-    perf.add_argument("--processes", type=_entier_min(0), default=0, metavar="N",
-                      help="processus de lecture en parallèle, un par fichier (0 = automatique, 1 = séquentiel)")
-    perf.add_argument("--memory", type=lire_taille, default=Reglages().memoire, metavar="TAILLE",
-                      help="mémoire du tri avant d'écrire sur disque : 256M, 2G... (défaut 512M)")
-    perf.add_argument("--tmp-dir", metavar="DOSSIER",
-                      help="dossier des fichiers temporaires du tri (défaut : celui du système) ; un disque local "
-                           "avec de la place, jamais un partage réseau ni un dossier en mémoire (tmpfs)")
+    _options_performance(parent.add_argument_group("performance"))
     sortie = parent.add_argument_group("affichage")
     sortie.add_argument("--quiet", action="store_true", help="n'écrit ni progression ni bilan sur la sortie d'erreur")
     sortie.add_argument("--color", dest="color", action="store_const", const=True, default=None,
@@ -199,8 +203,8 @@ def _options_stats(parseur: argparse.ArgumentParser) -> None:
                    help="tranches de temps gardées au plus dans la série (défaut 100000)")
 
 
-_ORDRE_GROUPES = ("arguments obligatoires", "critère", "résultat", "statistiques", "anomalies", "rapport", "période",
-                  "performance", "affichage", "aide")
+_ORDRE_GROUPES = ("arguments obligatoires", "interface", "règles", "critère", "résultat", "statistiques", "anomalies",
+                  "pré-analyse", "rapport", "période", "dossiers", "performance", "affichage", "aide")
 
 
 def _ordonner_groupes(parseur: ParseurFr) -> None:
@@ -353,11 +357,12 @@ def construire_parseur() -> argparse.ArgumentParser:
                    help="n'ouvre pas Chrome : affiche seulement l'adresse à ouvrir")
     g.add_argument("--browser", dest="navigateur", metavar="CHROME",
                    help="nom ou chemin de Chrome (défaut : google-chrome, google-chrome-stable, chromium...)")
+    _options_performance(interface.add_argument_group("performance (toutes les analyses lancées depuis la page)"))
     g_affichage = interface.add_argument_group("affichage")
     _option_debug(g_affichage)
     _option_log(g_affichage)
     interface.set_defaults(fonction=commande_interface)
-    for sous_parseur in (check, search, stats, anomalies, preanalyse, report):
+    for sous_parseur in (check, run, search, stats, anomalies, preanalyse, report, trajectoires, interface):
         _ordonner_groupes(sous_parseur)
     return parseur
 
@@ -375,11 +380,13 @@ def _port(texte: str) -> int:
 def commande_interface(args: argparse.Namespace) -> int:
     """Serveur de l'interface sur 127.0.0.1 jusqu'à « Quitter », Ctrl+C ou un signal d'arrêt."""
     from analyseur_logs import navigateur
+    from analyseur_logs.api import Api
     from analyseur_logs.serveur import ServeurLocal, StatiqueManquant   # import différé : seul module réseau
     port = PORT_INTERFACE if args.port is None else args.port
+    reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     try:
         try:
-            serveur = ServeurLocal(port)
+            serveur = ServeurLocal(port, api=Api(os.environ, reglages))
         except OSError:
             if args.port is not None:
                 raise
@@ -388,7 +395,7 @@ def commande_interface(args: argparse.Namespace) -> int:
             _avertir("port %d déjà pris : port libre choisi (les champs retenus par Chrome ne seront pas "
                      "proposés cette fois)" % PORT_INTERFACE)
             port = 0
-            serveur = ServeurLocal(0)
+            serveur = ServeurLocal(0, api=Api(os.environ, reglages))
     except StatiqueManquant as erreur:   # avant OSError : rien à voir avec le port
         journal.error("interface : %s", erreur)
         _ecrire_erreur(str(erreur))

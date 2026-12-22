@@ -30,7 +30,8 @@ class Classement:
 def classer_erreur(erreur: BaseException, conseils_cli: bool = False) -> Optional[Classement]:
     """Erreur attendue d'une analyse -> message français et code ; None si elle est inattendue (bug) ou si
     c'est un tube fermé (`| head`, que la CLI traite à part). `conseils_cli` : ajoute l'option de la ligne de
-    commande qui aide (`--processes 1`, `--tmp-dir`) ; l'interface n'a pas ces options, ses messages restent neutres."""
+    commande qui aide (`--processes 1`, `--tmp-dir`) ; dans l'interface, ces options se donnent au lancement et non
+    dans la page : ses messages restent neutres."""
     if isinstance(erreur, ErreurConfig):
         lignes = tuple(erreur.lignes())
         return Classement(CODE_CONFIG_INVALIDE, lignes, lignes)

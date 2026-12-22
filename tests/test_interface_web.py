@@ -661,6 +661,7 @@ class TestCommandeInterface(unittest.TestCase):
 
         def servir(serveur: ServeurLocal, poll_interval: float = 0.5) -> None:
             vu["url"] = serveur.gardien.url_ouverture
+            vu["reglages"] = serveur.api.reglages
             serveur.demander_arret()   # arrêt immédiat, comme le bouton « Quitter »
             demarre.set()
             SERVIR(serveur, poll_interval=0.05)
@@ -681,6 +682,14 @@ class TestCommandeInterface(unittest.TestCase):
         self.assertIn("/ouvrir?jeton=", sortie)
         self.assertIn("interface arrêtée", erreur)
         self.assertNotIn("attention", erreur)
+
+    def test_reglages_de_ressources_transmis_aux_analyses(self) -> None:
+        with tempfile.TemporaryDirectory() as dossier:
+            code, _, _ = self.lancer(["interface", "--no-browser", "--port", "0", "--processes", "1", "--memory", "64M",
+                                      "--tmp-dir", dossier], {"PATH": ""})
+        self.assertEqual(code, CODE_OK)
+        r = self.vu["reglages"]
+        self.assertEqual((r.processus, r.memoire, r.dossier), (1, 64 << 20, dossier))
 
     def test_avertit_sans_dossier_de_profils(self) -> None:
         code, _, erreur = self.lancer(["interface", "--no-browser", "--port", "0"], {"PATH": ""})
