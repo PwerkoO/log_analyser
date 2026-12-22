@@ -15,7 +15,7 @@ parce que `max_groups` est atteint perd son comptage partiel : c'est compté dan
 """
 import datetime
 from collections import OrderedDict, deque
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any, Deque, List, Optional, Tuple
 
 from analyseur_logs.config import RegleFenetre
 from analyseur_logs.detection import RAFALE, Detection, Entree

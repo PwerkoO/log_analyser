@@ -20,7 +20,6 @@ même heure) : le même ensemble de fichiers donne toujours la même analyse.
 """
 import fnmatch
 import glob
-import logging
 import os
 import time
 from dataclasses import dataclass, field

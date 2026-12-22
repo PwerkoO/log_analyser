@@ -15,7 +15,6 @@ ses lignes de suite, jusqu'au début de l'entrée suivante ou `max_entry_lines` 
 """
 import bisect
 import io
-import os
 from typing import Callable, Dict, List, Optional, Tuple
 
 from analyseur_logs.config import Profil

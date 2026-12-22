@@ -7,15 +7,13 @@ intervalle régulier. Le serveur répond pendant que l'analyse tourne.
   attend la fin, pour que le nettoyage (`with Analyse`, dossiers temporaires) se termine.
 - L'annulation passe par un `threading.Event`, consulté par l'analyse (`arret`).
 - La progression est une « dernière valeur » protégée par un verrou : la page la lit à chaque tic.
-- Une erreur attendue devient un message français et un code (`classer_erreur`, partagé avec la CLI) ;
+- Une erreur attendue devient un message français et un code (`erreurs.classer_erreur`, partagé avec la CLI) ;
   une erreur inattendue est journalisée avec sa trace, et la page reçoit un message court.
 """
 import contextlib
-import logging
 import os
 import threading
 import time
-from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from analyseur_logs.anomalies import Detecteur, filtre_anomalies, regles_anomalies
@@ -23,13 +21,13 @@ from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, li
 from analyseur_logs.demandes import (NOMS_FORMULAIRE, SOURCE_FORMULAIRE, SOURCE_RECHERCHE, FormulaireAnomalies,
                                      FormulaireFichiers, FormulairePreanalyse, FormulaireRecherche, traduire_chemins)
 from analyseur_logs.detection import Detection, decoder_detection, encoder_detection
+from analyseur_logs.erreurs import CODE_INTERNE, CODE_OK, classer_erreur
 from analyseur_logs.journal import journal as _journal
 from analyseur_logs.ordre import Analyse, Bilan, Progression, Reglages, elargir_dossiers
 from analyseur_logs.pagination import Cahier
-from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.recherche import Recherche, Trouvaille
 from analyseur_logs.relecture import Relecteur
-from analyseur_logs.suites import DossierSession, ErreurProcessus, ErreurTri
+from analyseur_logs.suites import DossierSession
 from analyseur_logs.preanalyse import DemandePreanalyse, SynthesePreanalyse, controles_voulus
 from analyseur_logs.provenance import construire_provenance, date_generation
 from analyseur_logs.report import cles_des_regles, date_a_millisecondes, noms_fichiers_courts
@@ -38,60 +36,12 @@ from analyseur_logs.windows import GARDER_DETAILS, GARDER_EXTREMITES
 
 journal = _journal()
 
-CODE_OK = 0
-CODE_CONFIG_INVALIDE = 2
-CODE_ARRET_STRICT = 3
-CODE_LECTURE = 4
-CODE_ECRITURE = 5
-CODE_INTERROMPU = 130
-CODE_INTERNE = 70
 MAX_AVERTISSEMENTS = 100   # gardés par travail (la page n'en montre pas davantage)
 
 EN_COURS = "en_cours"
 TERMINE = "termine"
 ANNULE = "annule"
 ERREUR = "erreur"
-
-
-# ------------------------------------------------------------------ erreurs
-
-@dataclass(frozen=True)
-class Classement:
-    """Une erreur d'analyse traduite : code de sortie, lignes à montrer, lignes pour le journal."""
-    code: int
-    lignes: Tuple[str, ...]
-    journal: Tuple[str, ...]
-
-
-def classer_erreur(erreur: BaseException, conseils_cli: bool = False) -> Optional[Classement]:
-    """Erreur attendue d'une analyse -> message français et code ; None si elle est inattendue (bug) ou si
-    c'est un tube fermé (`| head`, que la CLI traite à part). `conseils_cli` : ajoute l'option de la ligne de
-    commande qui aide (`--processes 1`, `--tmp-dir`) ; l'interface n'a pas ces options, ses messages restent neutres."""
-    if isinstance(erreur, ErreurConfig):
-        lignes = tuple(erreur.lignes())
-        return Classement(CODE_CONFIG_INVALIDE, lignes, lignes)
-    if isinstance(erreur, ArretStrict):
-        texte = "arrêt (mode strict) : %s" % erreur
-        return Classement(CODE_ARRET_STRICT, (texte,), (texte,))
-    if isinstance(erreur, ErreurLecture):
-        texte = "lecture impossible : %s" % erreur
-        return Classement(CODE_LECTURE, (texte,), (texte,))
-    if isinstance(erreur, ErreurProcessus):
-        conseil = " (essayez --processes 1)" if conseils_cli else ""
-        return Classement(CODE_ECRITURE, ("erreur de processus de lecture : %s%s" % (erreur, conseil),),
-                          ("processus de lecture : %s" % erreur,))
-    if isinstance(erreur, ErreurTri):
-        conseil = (" (essayez --tmp-dir sur un disque avec plus de place)" if conseils_cli
-                   else " (place insuffisante sur le disque des fichiers temporaires ?)")
-        return Classement(CODE_ECRITURE, ("erreur de fichier temporaire : %s%s" % (erreur, conseil),),
-                          ("fichier temporaire : %s" % erreur,))
-    if isinstance(erreur, KeyboardInterrupt):
-        return Classement(CODE_INTERROMPU, ("analyse annulée",), ("interrompu (Ctrl+C)",))
-    if isinstance(erreur, BrokenPipeError):
-        return None
-    if isinstance(erreur, OSError):   # écriture impossible (dossier, droits, disque plein)
-        return Classement(CODE_ECRITURE, ("erreur de fichier : %s" % erreur,), ("fichier : %s" % erreur,))
-    return None
 
 
 # ------------------------------------------------------------------ travail

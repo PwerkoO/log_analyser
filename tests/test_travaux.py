@@ -11,9 +11,10 @@ from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.suites import ErreurProcessus, ErreurTri
 from analyseur_logs.relecture import RelectureAnnulee
-from analyseur_logs.travaux import (ANNULE, CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERNE, CODE_LECTURE,
-                                    CODE_OK, ERREUR, MAX_AVERTISSEMENTS, TERMINE, Contexte, Occupe, ResultatFerme, Travaux,
-                                    classer_erreur, tache_recherche)
+from analyseur_logs.erreurs import (CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERNE, CODE_LECTURE, CODE_OK,
+                                    classer_erreur)
+from analyseur_logs.travaux import (ANNULE, ERREUR, MAX_AVERTISSEMENTS, TERMINE, Contexte, Occupe, ResultatFerme, Travaux,
+                                    tache_recherche)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROFIL = os.path.join(RACINE, "profiles", "exemple.json")

@@ -1,14 +1,15 @@
 """Ligne de commande : analyse des arguments et appel des modules (aucune logique ici).
 
-Sous-commandes : `check` (valide un profil), `search` (recherche condensée sur plusieurs fichiers),
-`anomalies` (rafales et séquences), `stats` (comptages, résumés, série) et `report` (bilan, statistiques
-et anomalies en texte, CSV ou HTML autonome).
+Sous-commandes : `check` (valide un profil), `profils` (profils retrouvables par leur nom), `run` (règles du
+profil, un résultat par règle), `search` (recherche condensée sur plusieurs fichiers), `stats` (comptages,
+résumés, série), `anomalies` (rafales et séquences), `pre-analyse` (contrôles « interdit » / « attendu »),
+`report` (bilan, statistiques et anomalies en texte, CSV ou HTML autonome), `trajectoires` (positions et cônes)
+et `interface` (serveur local et Chrome). Textes d'aide : `aide`.
 """
 import argparse
 import contextlib
 import csv
 import errno
-import itertools
 import json
 import logging
 import os
@@ -21,14 +22,13 @@ import traceback
 from typing import Any, Callable, Dict, Iterator, List, Optional, TextIO, Tuple
 
 from analyseur_logs import __version__
-from analyseur_logs.anomalies import Detecteur, filtre_anomalies, regles_anomalies, regles_multi
+from analyseur_logs.anomalies import Detecteur, filtre_anomalies, regles_anomalies
 from analyseur_logs.aide import (AIDE_COMMANDES, DESCRIPTION_GENERALE, DESCRIPTIONS, EPILOGUE_GENERAL, PROG,
                                  ParseurFr, suggestion)
 from analyseur_logs.profils import VARIABLE as VARIABLE_PROFILS, dossiers_profils, lister_profils, resoudre_profil
 from analyseur_logs.config import (VERSION_GRAMMAIRE, ErreurConfig, ErreurValidation, Profil,
                                    charger_profil_texte, lire_profil, lire_texte_profil)
 from analyseur_logs.detection import INCOMPLET, Detection
-from analyseur_logs.moteur import FiltreMulti
 from analyseur_logs import interaction
 from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossiers
 from analyseur_logs.parser import ErreurLecture
@@ -38,7 +38,8 @@ from analyseur_logs.vues_json import vue_scene
 from analyseur_logs.demandes import (NOMS_CLI, demande_recherche, erreur_option as _erreur_option, lire_date,
                                      traduire_chemins)
 from analyseur_logs.relecture import Relecteur
-from analyseur_logs.travaux import classer_erreur
+from analyseur_logs.erreurs import (CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERNE, CODE_INTERROMPU, CODE_OK,
+                                    classer_erreur)
 from analyseur_logs.execution import DemandeExecution, regles_voulues
 from analyseur_logs.sections import compter, sections
 from analyseur_logs.preanalyse import KO, DemandePreanalyse, SynthesePreanalyse, controles_voulus
@@ -59,14 +60,7 @@ from analyseur_logs.signaux import ArretSignal, arret_sur_signal
 from analyseur_logs.windows import GARDER_DETAILS, GARDER_EXTREMITES, GARDER_TOUT
 
 journal = _journal()
-CODE_OK = 0
-CODE_CONFIG_INVALIDE = 2  # profil refusé ; argparse utilise aussi 2 pour un mauvais usage
-CODE_ARRET_STRICT = 3     # mode `strict` : premier élément non reconnu
-CODE_LECTURE = 4          # log illisible (introuvable, droits, erreur d'entrée-sortie)
-CODE_ECRITURE = 5         # écriture et ressources : tri temporaire, `report -o`, processus de lecture
 CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection ; pre-analyse --fail-on-ko : un contrôle KO
-CODE_INTERROMPU = 130     # Ctrl+C
-CODE_INTERNE = 70         # erreur interne inattendue (EX_SOFTWARE) : bug ou mémoire épuisée
 PORT_INTERFACE = 47615         # `interface` : port habituel (Chrome retient les champs remplis par site, donc par port)
 ATTENTE_FIN_TRAVAIL = 30       # `interface` : secondes accordées à l'analyse en cours pour s'arrêter à la fermeture
 GARDER_DETAILS_RAPPORT = GARDER_DETAILS   # `report --details` : lignes gardées par rafale (rapport tenu en mémoire)
@@ -1055,8 +1049,8 @@ def _preanalyse(args: argparse.Namespace) -> int:
 def executer_analyse(travail: Callable[[], int]) -> int:
     """Exécute une analyse et traduit ses erreurs en message français + code de sortie (jamais de trace).
 
-    Partagé par `search`, `stats`, `anomalies` et `report` ; la traduction (`classer_erreur`) est celle des
-    travaux de l'interface. Le dossier temporaire est nettoyé par le `with Analyse(...)` de `travail`.
+    Partagé par `check` et les commandes qui lisent des logs (`run`, `search`, `stats`, `anomalies`, `pre-analyse`,
+    `report`, `trajectoires`) ; la traduction (`erreurs.classer_erreur`) est aussi celle des travaux de l'interface. Le dossier temporaire est nettoyé par le `with Analyse(...)` de `travail`.
     """
     try:
         return travail()

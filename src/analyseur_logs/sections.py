@@ -15,7 +15,7 @@ Disque : au pic, environ deux fois les événements (les suites des fichiers, pu
 """
 import os
 from dataclasses import dataclass, field
-from typing import Dict, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import Dict, Iterator, List, Optional, Sequence, Union
 
 from analyseur_logs.anomalies import Detecteur
 from analyseur_logs.detection import INCOMPLET, Detection
