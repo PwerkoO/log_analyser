@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lanceur : `./analyseur-logs <commande> ...` sans rien installer (Python 3.12, bibliothèque standard).
+"""Lanceur de Sentinelle : `./sentinelle <commande> ...` sans rien installer (Python 3.12, bibliothèque standard).
 
 Ajoute le dossier `src/` à côté de ce fichier au chemin de Python (le fichier peut être appelé par un
 lien symbolique), puis lance la ligne de commande. Équivalent de `PYTHONPATH=src python3 -m analyseur_logs`.

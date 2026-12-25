@@ -27,7 +27,7 @@ _PAGE_OUVERTURE = """<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="refresh" content="0;url=%s">
-<title>analyseur-logs</title></head>
+<title>Sentinelle</title></head>
 <body>Ouverture de l'interface…</body></html>
 """
 

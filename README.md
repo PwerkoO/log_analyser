@@ -1,6 +1,6 @@
-# Analyseur de logs
+# Sentinelle
 
-Outil en ligne de commande, Python 3.12 sans aucune dépendance (bibliothèque standard seulement), qui analyse de
+Analyseur de logs en ligne de commande (commande `sentinelle`) et interface web locale, Python 3.12 sans aucune dépendance (bibliothèque standard seulement), qui analyse de
 gros fichiers `.log` (plusieurs Go, plusieurs fichiers à la fois) à partir d'un **profil JSON** : le profil décrit
 le format des logs, l'outil n'en connaît aucun en dur. Lecture en flux, mémoire bornée.
 
@@ -14,13 +14,13 @@ Pour les développeurs : `CLAUDE.md` (conventions), `BACKLOG.md` (priorités), `
 
 Rien à installer. Deux façons de l'utiliser :
 
-- **Livraison** (réseau fermé) : copier `analyseur-logs-X.Y.Z.pyz` sur la machine, puis
-  `python3 analyseur-logs-X.Y.Z.pyz COMMANDE ...` (Python 3.12 ou plus). Les fichiers `SHA256SUMS` et
+- **Livraison** (réseau fermé) : copier `sentinelle-X.Y.Z.pyz` sur la machine, puis
+  `python3 sentinelle-X.Y.Z.pyz COMMANDE ...` (Python 3.12 ou plus). Les fichiers `SHA256SUMS` et
   `MODULES-STDLIB.txt` l'accompagnent : voir « Contrôler la livraison ».
-- **Dépôt** : `./analyseur-logs COMMANDE ...` depuis le dossier du projet (ou
+- **Dépôt** : `./sentinelle COMMANDE ...` depuis le dossier du projet (ou
   `PYTHONPATH=src python3 -m analyseur_logs ...`).
 
-`analyseur-logs --version` donne la version de l'outil, celle de Python et celle de la grammaire de profil.
+`sentinelle --version` donne la version de l'outil, celle de Python et celle de la grammaire de profil.
 
 ## Les commandes
 
@@ -42,12 +42,12 @@ Toutes s'écrivent `COMMANDE PROFIL FICHIER [FICHIER ...] [options]` ; un dossie
 Exemples :
 
 ```
-analyseur-logs check profiles/exemple.json
-analyseur-logs search profiles/exemple.json app-*.log --regex ERROR --limit 20
-analyseur-logs pre-analyse profiles/java-logback.json app-*.log --fail-on-ko
-analyseur-logs report profiles/exemple.json /mnt/partage/logs --format html -o rapport.html --log run.log
-analyseur-logs trajectoires profiles/trajectoires-exemple.json out/scenario/*.log
-analyseur-logs interface
+sentinelle check profiles/exemple.json
+sentinelle search profiles/exemple.json app-*.log --regex ERROR --limit 20
+sentinelle pre-analyse profiles/java-logback.json app-*.log --fail-on-ko
+sentinelle report profiles/exemple.json /mnt/partage/logs --format html -o rapport.html --log run.log
+sentinelle trajectoires profiles/trajectoires-exemple.json out/scenario/*.log
+sentinelle interface
 ```
 
 Pour essayer les trajectoires sans vrais logs : `python3 scripts/generer_scenario.py` (scénario fictif dans

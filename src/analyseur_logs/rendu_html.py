@@ -261,7 +261,7 @@ def _details_verdict(syn: SynthesePreanalyse, v: Verdict) -> str:
         parties.append("<p class=\"doux\">%d silence(s), les plus longs</p>" % v.trous)
         parties.append(_tableau([("durée", True), ("de", False), ("à", False)], lignes))
     if v.reste:
-        parties.append('<p class="doux">%s</p>' % _t("… et %d autre(s) (liste complète : analyseur-logs pre-analyse "
+        parties.append('<p class="doux">%s</p>' % _t("… et %d autre(s) (liste complète : sentinelle pre-analyse "
                                                     "--only %s --details N --format csv)" % (v.reste, v.controle.name)))
     return "".join(parties)
 

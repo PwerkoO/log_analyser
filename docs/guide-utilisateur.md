@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-Ce guide explique comment analyser des fichiers de log avec `analyseur-logs` : chercher des entrées, compter,
+Ce guide explique comment analyser des fichiers de log avec `sentinelle` : chercher des entrées, compter,
 repérer des anomalies et valider automatiquement un ensemble de contrôles. Il suppose seulement que vous savez
 ouvrir un terminal.
 
@@ -50,15 +50,15 @@ Ensuite, vous choisissez une **commande** :
 Toutes s'écrivent de la même façon :
 
 ```
-analyseur-logs COMMANDE PROFIL FICHIER [FICHIER ...] [options]
+sentinelle COMMANDE PROFIL FICHIER [FICHIER ...] [options]
 ```
 
 Les fichiers sont lus **en flux**, sans jamais tout charger en mémoire : quelques Go, ou plusieurs fichiers à la
 fois, ne posent pas de problème. Plusieurs fichiers sont **fusionnés et triés par date**, même s'ils se
 chevauchent ou arrivent dans le désordre.
 
-> **Sur ce guide.** Les exemples utilisent `./analyseur-logs` depuis le dossier du projet. Avec la livraison
-> (`.pyz`), remplacez par `python3 analyseur-logs-X.Y.Z.pyz`.
+> **Sur ce guide.** Les exemples utilisent `./sentinelle` depuis le dossier du projet. Avec la livraison
+> (`.pyz`), remplacez par `python3 sentinelle-X.Y.Z.pyz`.
 
 ---
 
@@ -78,7 +78,7 @@ java.lang.IllegalStateException: boom
 **1. Vérifier le profil.**
 
 ```
-./analyseur-logs check profiles/java-logback.json
+./sentinelle check profiles/java-logback.json
 ```
 
 ```
@@ -90,7 +90,7 @@ profiles/java-logback.json : profil valide (« java-logback », 4 règle(s))
 **2. Chercher les erreurs** (la pile d'appels reste rattachée à son entrée) :
 
 ```
-./analyseur-logs search profiles/java-logback.json app.log --rule erreur
+./sentinelle search profiles/java-logback.json app.log --rule erreur
 ```
 
 ```
@@ -104,7 +104,7 @@ lignes non reconnues...) est écrit à part, sur la **sortie d'erreur**.
 **3. Obtenir un verdict.**
 
 ```
-./analyseur-logs pre-analyse profiles/java-logback.json app.log
+./sentinelle pre-analyse profiles/java-logback.json app.log
 ```
 
 ```
@@ -251,7 +251,7 @@ Toutes les commandes acceptent les options de [la section 5](#5-choisir-fichiers
 ### 4.1 `check` : valider un profil
 
 ```
-./analyseur-logs check profil.json
+./sentinelle check profil.json
 ```
 
 Lit et valide le profil sans toucher à aucun log. Les erreurs sont toutes listées (50 au plus) avec leur
@@ -264,20 +264,22 @@ Pour ne pas avoir à savoir où se trouve le fichier, déclarez une fois les dos
 exemple dans `~/.bashrc` (plusieurs dossiers : séparez-les par `:`) :
 
 ```
-export ANALYSEUR_LOGS_PROFILS=/chemin/vers/profils
+export SENTINELLE_PROFILS=/chemin/vers/profils
 ```
 
 Toute commande accepte alors le **nom** du profil (le fichier sans `.json`), depuis n'importe quel dossier :
-`analyseur-logs report java-logback app.log`. Un chemin (`profiles/exemple.json`, `./mon.json`) marche toujours.
-À nom égal, le premier dossier de la variable l'emporte. `analyseur-logs profils` liste ce qui est trouvé, et
+`sentinelle report java-logback app.log`. Un chemin (`profiles/exemple.json`, `./mon.json`) marche toujours.
+À nom égal, le premier dossier de la variable l'emporte. `sentinelle profils` liste ce qui est trouvé, et
 dit quel fichier en masque un autre.
+L'ancien nom de la variable, `ANALYSEUR_LOGS_PROFILS`, est encore lu si `SENTINELLE_PROFILS` n'est pas
+définie, avec un avertissement : renommez-la dans `~/.bashrc`.
 
 ### 4.2 `run` : exécuter des règles
 
 ```
-./analyseur-logs run profil.json app-*.log
-./analyseur-logs run profil.json app.log --rule ping-sans-pong --rule erreur --limit 20
-./analyseur-logs run profil.json app.log --count
+./sentinelle run profil.json app-*.log
+./sentinelle run profil.json app.log --rule ping-sans-pong --rule erreur --limit 20
+./sentinelle run profil.json app.log --count
 ```
 
 Exécute les règles du profil **sans qu'il faille connaître leur type** : une règle d'entrée liste les entrées
@@ -302,7 +304,7 @@ par une règle placée après elle. Avec plusieurs règles, le disque temporaire
 ### 4.3 `search` : chercher des entrées
 
 ```
-./analyseur-logs search profil.json app-*.log --regex ERROR --from 2026-10-28 --to 2026-10-29
+./sentinelle search profil.json app-*.log --regex ERROR --from 2026-10-28 --to 2026-10-29
 ```
 
 Le critère est facultatif ; `--regex`, `--rule` et `--match` se combinent en **ET**, plusieurs `--rule` en OU.
@@ -325,13 +327,13 @@ Quelques usages :
 
 ```
 # La pile d'appels complète des 5 premières exceptions
-./analyseur-logs search profil.json app-*.log --regex Exception --limit 5 --full
+./sentinelle search profil.json app-*.log --regex Exception --limit 5 --full
 
 # Les erreurs lentes, avec seulement deux champs
-./analyseur-logs search profil.json app-*.log --rule erreur-lente --fields host,duree
+./sentinelle search profil.json app-*.log --rule erreur-lente --fields host,duree
 
 # Combien d'erreurs ?
-./analyseur-logs search profil.json app-*.log --regex ERROR --count
+./sentinelle search profil.json app-*.log --regex ERROR --count
 ```
 
 À savoir :
@@ -346,7 +348,7 @@ Quelques usages :
 ### 4.4 `stats` : compter et résumer
 
 ```
-./analyseur-logs stats profil.json app-*.log --count-by level,host --summary duree --by 15min
+./sentinelle stats profil.json app-*.log --count-by level,host --summary duree --by 15min
 ```
 
 Une seule lecture, sans tri ni fichier temporaire.
@@ -367,8 +369,8 @@ restent présentes.
 ### 4.5 `anomalies` : rafales et séquences
 
 ```
-./analyseur-logs anomalies profil.json app-*.log
-./analyseur-logs anomalies profil.json app-*.log --rule rafale-erreurs --details
+./sentinelle anomalies profil.json app-*.log
+./sentinelle anomalies profil.json app-*.log --rule rafale-erreurs --details
 ```
 
 Applique les règles `window` et `sequence` du profil et écrit chaque détection **dans l'ordre où elle est
@@ -388,9 +390,9 @@ est lui aussi « incomplet », pas un manque).
 ### 4.6 `pre-analyse` : un verdict par contrôle
 
 ```
-./analyseur-logs pre-analyse profil.json app-*.log
-./analyseur-logs pre-analyse profil.json app-*.log --only aucune-exception --details 50
-./analyseur-logs pre-analyse profil.json app-*.log --from 2026-10-28 --to 2026-10-29
+./sentinelle pre-analyse profil.json app-*.log
+./sentinelle pre-analyse profil.json app-*.log --only aucune-exception --details 50
+./sentinelle pre-analyse profil.json app-*.log --from 2026-10-28 --to 2026-10-29
 ```
 
 Évalue en **une seule lecture** les contrôles de la section `preanalyse` du profil, puis écrit une ligne par
@@ -442,8 +444,8 @@ Le détail d'un contrôle liste les **plus anciens** cas (10 par défaut, `--det
 externe, à ouvrir dans un navigateur ou à envoyer), avec `-o FICHIER` pour écrire dans un fichier :
 
 ```
-./analyseur-logs pre-analyse profil.json app-*.log --format html -o preanalyse.html
-./analyseur-logs pre-analyse profil.json app-*.log --format csv -o preanalyse.csv
+./sentinelle pre-analyse profil.json app-*.log --format html -o preanalyse.html
+./sentinelle pre-analyse profil.json app-*.log --format csv -o preanalyse.csv
 ```
 
 Les exports ajoutent la **provenance** : profil et son empreinte, commande complète, fichiers lus. Dans le CSV,
@@ -454,7 +456,7 @@ permise »).
 ### 4.7 `report` : tout dans un rapport
 
 ```
-./analyseur-logs report profil.json /mnt/partage/logs --format html -o rapport.html
+./sentinelle report profil.json /mnt/partage/logs --format html -o rapport.html
 ```
 
 Un bilan de lecture, les statistiques (comme `stats`), le nombre d'entrées retenues par chaque règle d'entrée
@@ -468,8 +470,8 @@ en `texte`, `csv` ou `html`. Il porte lui aussi sa provenance. Les options de st
 ### 4.8 `trajectoires` : positions et cônes
 
 ```
-./analyseur-logs trajectoires profil.json radar-*.log
-./analyseur-logs trajectoires profil.json radar-*.log --format json -o scene.json
+./sentinelle trajectoires profil.json radar-*.log
+./sentinelle trajectoires profil.json radar-*.log --format json -o scene.json
 ```
 
 Lit les **positions** d'entités (x, y, z) et les **cônes** joués depuis l'origine du repère, décrits par la
@@ -496,7 +498,7 @@ Pour essayer sans vrais logs : `python3 scripts/generer_scenario.py` écrit un s
 - Plusieurs fichiers : `app1.log app2.log`, ou un joker `app-*.log`. Si votre shell ne développe pas le joker,
   l'outil le fait lui-même.
 - Un **dossier** à la place des fichiers donne tous ses `*.log` (jamais les fichiers cachés) :
-  `./analyseur-logs search profil.json logs/ --regex ERROR`.
+  `./sentinelle search profil.json logs/ --regex ERROR`.
 - `--include MOTIF` change le motif dans un dossier (répétable) : `--include "*.log*"` pour des logs tournants
   (`app.log.1`...). `--recursive` descend aussi dans les sous-dossiers.
 - L'ordre des fichiers n'a pas d'importance : les entrées sont triées par date sur l'ensemble.
@@ -562,11 +564,11 @@ quand même la date telle qu'elle apparaît dans le fichier.
 
 ```
 # Échoue (code 1) si un contrôle est KO ; --quiet masque la progression et le bilan
-./analyseur-logs pre-analyse profil.json /var/log/app/ --fail-on-ko --quiet \
+./sentinelle pre-analyse profil.json /var/log/app/ --fail-on-ko --quiet \
     || echo "Contrôle KO : voir le rapport"
 
 # Garder un rapport horodaté
-./analyseur-logs pre-analyse profil.json /var/log/app/ --format html -o "preanalyse-$(date +%F).html"
+./sentinelle pre-analyse profil.json /var/log/app/ --format html -o "preanalyse-$(date +%F).html"
 ```
 
 Les résultats vont sur la **sortie standard** (redirigez avec `> fichier` ou `| less`) ; la progression et le
@@ -614,15 +616,15 @@ laissé à moitié écrit, et un log d'entrée n'est jamais écrasé.
 ## 9. Aide-mémoire
 
 ```
-analyseur-logs check       PROFIL
-analyseur-logs run         PROFIL FICHIERS [--rule N]... [--limit N] [--count] [--fields A,B] [--full] [--format csv]
-analyseur-logs search      PROFIL FICHIERS [--regex M] [--rule N] [--match J] [--fields A,B] [--full] [--limit N] [--count]
-analyseur-logs stats       PROFIL FICHIERS [--count-by A,B] [--summary A,B] [--by 15min] [--top N]
-analyseur-logs anomalies   PROFIL FICHIERS [--rule N] [--details] [--count] [--fail-on-detection]
-analyseur-logs pre-analyse PROFIL FICHIERS [--only N] [--details N] [--fail-on-ko] [--format csv|html] [-o F]
-analyseur-logs report      PROFIL FICHIERS [--format texte|csv|html] [-o F]
-analyseur-logs trajectoires PROFIL FICHIERS [--format texte|csv|json] [-o F]
-analyseur-logs interface   [--port N] [--no-browser] [--browser CHROME] [--processes N --memory 1G --tmp-dir D]
+sentinelle check       PROFIL
+sentinelle run         PROFIL FICHIERS [--rule N]... [--limit N] [--count] [--fields A,B] [--full] [--format csv]
+sentinelle search      PROFIL FICHIERS [--regex M] [--rule N] [--match J] [--fields A,B] [--full] [--limit N] [--count]
+sentinelle stats       PROFIL FICHIERS [--count-by A,B] [--summary A,B] [--by 15min] [--top N]
+sentinelle anomalies   PROFIL FICHIERS [--rule N] [--details] [--count] [--fail-on-detection]
+sentinelle pre-analyse PROFIL FICHIERS [--only N] [--details N] [--fail-on-ko] [--format csv|html] [-o F]
+sentinelle report      PROFIL FICHIERS [--format texte|csv|html] [-o F]
+sentinelle trajectoires PROFIL FICHIERS [--format texte|csv|json] [-o F]
+sentinelle interface   [--port N] [--no-browser] [--browser CHROME] [--processes N --memory 1G --tmp-dir D]
 
 Communes : --from D --to D · --include M --recursive · --processes N --memory 1G --tmp-dir D
            --quiet · --color / --no-color · --log F · --debug · -h
@@ -635,14 +637,14 @@ Durées   : 500ms  30s  10min  2h  1d
 ## 10. L'interface (Chrome)
 
 ```
-./analyseur-logs interface
+./sentinelle interface
 ```
 
 Démarre un petit serveur qui n'écoute **que sur cette machine** (127.0.0.1), protégé par une clé, sans aucune
 connexion sortante, et ouvre Chrome dans sa propre fenêtre ; **Quitter** (ou Ctrl+C) l'arrête. Les onglets
 **Recherche**, **Anomalies**, **Pré-analyse** et **Trajectoires** font ce que font `search`, `anomalies`,
 `pre-analyse` et `trajectoires` ; l'onglet **Règles** modifie le profil (s'il est dans un dossier de
-`ANALYSEUR_LOGS_PROFILS`, section 4.1). Les exports s'écrivent dans un dossier choisi depuis la page.
+`SENTINELLE_PROFILS`, section 4.1). Les exports s'écrivent dans un dossier choisi depuis la page.
 
 Tout le détail (démarrage sur la VM et affichage X11, chaque onglet avec une capture, exports, problèmes fréquents) :
 **[guide de l'interface](guide-interface.md)**.

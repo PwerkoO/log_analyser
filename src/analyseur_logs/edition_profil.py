@@ -1,7 +1,7 @@
 """Modifier un profil depuis l'interface : texte recomposé, valeurs saisies typées, enregistrement sûr.
 
 Le JSON reste la seule source : on ne fait que réécrire son tableau `rules` (ou tout le texte, en mode
-« JSON brut »), et le résultat passe par la même validation que `analyseur-logs check`
+« JSON brut »), et le résultat passe par la même validation que `sentinelle check`
 (`config.charger_profil_texte`). Logique pure, sauf `enregistrer` (fichier) ; aucune dépendance réseau.
 
 - `recomposer` : une règle inchangée garde son texte d'origine octet pour octet ; une règle nouvelle ou
@@ -14,7 +14,7 @@ Le JSON reste la seule source : on ne fait que réécrire son tableau `rules` (o
   entier, `2s` reste une durée), `not` de plusieurs enfants -> `not` d'un `all`, condition seule écrite sans
   groupe, action qui porte `fields` posée ou retirée selon qu'il y a des champs extraits. Une saisie
   impossible reste un texte : la validation donne alors le message habituel, avec son chemin.
-- `cible_modifiable` : seul un profil trouvé **par son nom** dans les dossiers de `ANALYSEUR_LOGS_PROFILS`
+- `cible_modifiable` : seul un profil trouvé **par son nom** dans les dossiers de `SENTINELLE_PROFILS`
   s'écrit ; jamais un chemin venu de la page.
 - `enregistrer` : contrôle d'empreinte (fichier changé entre-temps -> `Conflit`), copie `.bak` datée des
   octets d'origine, écriture dans un fichier temporaire du même dossier puis `os.replace`.
@@ -327,7 +327,7 @@ def raison_lecture_seule(nom: str, env: Mapping[str, str]) -> str:
 def cible_modifiable(nom: str, env: Mapping[str, str]) -> Tuple[Optional[str], str]:
     """(chemin, "") du profil `nom` s'il peut être réécrit ; sinon (chemin ou None, raison pour la page).
 
-    Seuls les profils des dossiers de `ANALYSEUR_LOGS_PROFILS` s'écrivent. Un chemin tapé dans la page
+    Seuls les profils des dossiers de `SENTINELLE_PROFILS` s'écrivent. Un chemin tapé dans la page
     désigne le même fichier qu'un profil de ces dossiers (même chemin réel, non masqué) : c'est le chemin
     de la liste qui est rendu, jamais celui reçu ; tout autre chemin s'ouvre en lecture seule."""
     profils = lister_profils(env)

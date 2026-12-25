@@ -236,7 +236,7 @@ LIBELLES_GENRES = {RAFALE: "rafale", SUIVI: "suivi", MANQUE: "manque", INCOMPLET
 
 
 def vue_detection(index: int, d: Detection, cles: Any, noms: Sequence[str], avec_ms: bool) -> Dict[str, Any]:
-    """Une ligne du tableau des détections, mêmes textes que `analyseur-logs anomalies` ; `index` : son rang
+    """Une ligne du tableau des détections, mêmes textes que `sentinelle anomalies` ; `index` : son rang
     dans la liste affichée (toutes les règles ou une seule), pour demander ses entrées."""
     return {
         "index": index,

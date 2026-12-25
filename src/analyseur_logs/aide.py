@@ -2,7 +2,7 @@
 
 Aucun comportement ici : des textes (description, exemples, notes de chaque commande) et un parseur
 `argparse` dont les en-têtes (« utilisation », « arguments obligatoires »...) et les messages d'erreur
-courants sont en français. Les exemples utilisent `analyseur-logs` : `./analyseur-logs` ou
+courants sont en français. Les exemples utilisent `sentinelle` : `./sentinelle` ou
 `python3 -m analyseur_logs` selon la façon de lancer l'outil.
 """
 import argparse
@@ -12,10 +12,10 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from analyseur_logs.config import mot_proche
 
-PROG = "analyseur-logs"
+PROG = "sentinelle"
 
 DESCRIPTION_GENERALE = """\
-Analyse de gros fichiers .log (plusieurs Go, plusieurs fichiers à la fois) à partir d'un profil JSON.
+Sentinelle : analyse de gros fichiers .log (plusieurs Go, plusieurs fichiers à la fois) à partir d'un profil JSON.
 
 Principe
   Le PROFIL est un fichier .json qui décrit le format de vos logs : comment reconnaître le début d'une
@@ -24,18 +24,18 @@ Principe
   Une COMMANDE dit ce qu'on veut faire : chercher, compter, repérer des anomalies, faire un rapport.
   Les FICHIERS sont lus en flux, avec une mémoire bornée ; plusieurs fichiers sont fusionnés et triés par date.
 
-Toutes les commandes s'écrivent :   analyseur-logs COMMANDE PROFIL FICHIER [FICHIER ...] [options]"""
+Toutes les commandes s'écrivent :   sentinelle COMMANDE PROFIL FICHIER [FICHIER ...] [options]"""
 
 EPILOGUE_GENERAL = """\
 Premiers pas
-  1. Vérifier le profil :              analyseur-logs check profil.json
-  2. Chercher des erreurs :            analyseur-logs search profil.json app-*.log --regex ERROR --limit 20
-  3. Voir la répartition :             analyseur-logs stats profil.json app-*.log --count-by level,host
-  4. Repérer rafales et manques :      analyseur-logs anomalies profil.json app-*.log
-  5. Valider d'un coup (OK / KO) :     analyseur-logs pre-analyse profil.json app-*.log
-  6. Tout dans une page :              analyseur-logs report profil.json app-*.log --format html -o rapport.html
+  1. Vérifier le profil :              sentinelle check profil.json
+  2. Chercher des erreurs :            sentinelle search profil.json app-*.log --regex ERROR --limit 20
+  3. Voir la répartition :             sentinelle stats profil.json app-*.log --count-by level,host
+  4. Repérer rafales et manques :      sentinelle anomalies profil.json app-*.log
+  5. Valider d'un coup (OK / KO) :     sentinelle pre-analyse profil.json app-*.log
+  6. Tout dans une page :              sentinelle report profil.json app-*.log --format html -o rapport.html
 
-Le détail d'une commande, ses options et d'autres exemples :   analyseur-logs COMMANDE --help
+Le détail d'une commande, ses options et d'autres exemples :   sentinelle COMMANDE --help
 
 À savoir
   - Les résultats vont sur la sortie standard (redirigez avec > fichier, ou | less) ; le bilan et la
@@ -46,11 +46,11 @@ Le détail d'une commande, ses options et d'autres exemples :   analyseur-logs C
     5 écriture impossible (rapport -o, disque ou dossier temporaire, processus de lecture) ;
     70 erreur interne (relancer avec --debug) ;
     130 Ctrl+C ; 129 et 143 arrêt par un signal (fermeture du terminal, kill) : le nettoyage est fait.
-  - Rien à installer : ./analyseur-logs depuis le dossier du projet, ou PYTHONPATH=src python3 -m analyseur_logs."""
+  - Rien à installer : ./sentinelle depuis le dossier du projet, ou PYTHONPATH=src python3 -m analyseur_logs."""
 
 AIDE_COMMANDES = {
     "check": "vérifie qu'un profil JSON est valide, avant de s'en servir",
-    "profils": "liste les profils retrouvables par leur nom (dossiers de ANALYSEUR_LOGS_PROFILS)",
+    "profils": "liste les profils retrouvables par leur nom (dossiers de SENTINELLE_PROFILS)",
     "search": "cherche des entrées (regex, règle du profil...) et les affiche, triées par date",
     "run": "exécute des règles du profil (toutes, ou --rule) : un résultat par règle, quel que soit son type",
     "stats": "compte les valeurs d'un champ, résume des durées ou des nombres, série par heure",
@@ -65,12 +65,12 @@ AIDE_COMMANDES = {
 
 DESCRIPTION_PROFILS = """\
 Liste les profils JSON que les commandes retrouvent par leur nom, pour écrire
-« analyseur-logs search java-logback app.log » depuis n'importe quel dossier."""
+« sentinelle search java-logback app.log » depuis n'importe quel dossier."""
 
 EPILOGUE_PROFILS = """\
-Les dossiers cherchés sont ceux de la variable d'environnement ANALYSEUR_LOGS_PROFILS, séparés par « : »
+Les dossiers cherchés sont ceux de la variable d'environnement SENTINELLE_PROFILS, séparés par « : »
 (à mettre une fois dans ~/.bashrc) :
-  export ANALYSEUR_LOGS_PROFILS=/chemin/vers/profils
+  export SENTINELLE_PROFILS=/chemin/vers/profils
 À nom égal, le premier dossier de la variable l'emporte. Un chemin (profiles/exemple.json, ./mon.json)
 marche toujours, avec ou sans cette variable."""
 
@@ -84,10 +84,10 @@ mêmes données ; --format json donne la scène complète, déjà réduite pour 
 
 EPILOGUE_TRAJECTOIRES = """\
 Exemples
-  analyseur-logs trajectoires profil.json radar-*.log
-  analyseur-logs trajectoires profil.json radar-*.log --from "2026-10-28 08:00" --to "2026-10-28 09:00"
-  analyseur-logs trajectoires profil.json radar-*.log --format csv -o entites.csv
-  analyseur-logs trajectoires profil.json radar-*.log --format json -o scene.json
+  sentinelle trajectoires profil.json radar-*.log
+  sentinelle trajectoires profil.json radar-*.log --from "2026-10-28 08:00" --to "2026-10-28 09:00"
+  sentinelle trajectoires profil.json radar-*.log --format csv -o entites.csv
+  sentinelle trajectoires profil.json radar-*.log --format json -o scene.json
 
 À savoir
   - Une position dont l'identifiant ou une coordonnée est absent ou invalide est ignorée et comptée dans le bilan.
@@ -104,9 +104,9 @@ on l'arrête par le bouton « Quitter » de la page, ou par Ctrl+C dans le termi
 
 EPILOGUE_INTERFACE = """\
 Exemples
-  analyseur-logs interface                       port habituel (47615), Chrome ouvert sur les champs déjà remplis
-  analyseur-logs interface --port 8765           port fixe
-  analyseur-logs interface --no-browser          affiche l'adresse à ouvrir soi-même
+  sentinelle interface                       port habituel (47615), Chrome ouvert sur les champs déjà remplis
+  sentinelle interface --port 8765           port fixe
+  sentinelle interface --no-browser          affiche l'adresse à ouvrir soi-même
 
 Sécurité
   Le serveur refuse toute connexion qui ne vient pas de cette machine. L'adresse affichée porte une clé
@@ -125,13 +125,13 @@ sont lus une seule fois. Sans --rule, toutes les règles du profil sont exécut�
 EPILOGUE_RUN = """\
 Exemples
   Toutes les règles du profil :
-    analyseur-logs run profil.json app-*.log
+    sentinelle run profil.json app-*.log
   Une règle (ou plusieurs : --rule est répétable), les 20 premiers résultats de chacune :
-    analyseur-logs run profil.json app.log --rule ping-sans-pong --rule erreur --limit 20
+    sentinelle run profil.json app.log --rule ping-sans-pong --rule erreur --limit 20
   Nombre de résultats par règle :
-    analyseur-logs run profil.json app.log --count
+    sentinelle run profil.json app.log --count
   Pour un tableur :
-    analyseur-logs run profil.json app.log --format csv > resultat.csv
+    sentinelle run profil.json app.log --format csv > resultat.csv
 
 À savoir
   - --limit, --fields et --full portent sur les règles d'entrée ; --details et --no-incomplete sur les autres.
@@ -147,7 +147,7 @@ chemin dans le fichier (par exemple rules[2].match.all[0].regex), pour les corri
 
 EPILOGUE_CHECK = """\
 Exemple
-  analyseur-logs check profil.json
+  sentinelle check profil.json
 
 Code de sortie : 0 si le profil est valide, 2 sinon (les erreurs sont écrites sur la sortie d'erreur)."""
 
@@ -167,18 +167,18 @@ du profil, ou la première ligne de l'entrée. --full affiche l'entrée entière
 EPILOGUE_SEARCH = """\
 Exemples
   Les erreurs du 28 octobre, sur tous les fichiers, dans l'ordre du temps :
-    analyseur-logs search profil.json app-*.log --regex ERROR --from 2026-10-28 --to 2026-10-29
+    sentinelle search profil.json app-*.log --regex ERROR --from 2026-10-28 --to 2026-10-29
   Les entrées retenues par une règle du profil, avec quelques champs seulement :
-    analyseur-logs search profil.json app-*.log --rule erreur-lente --fields host,duree
+    sentinelle search profil.json app-*.log --rule erreur-lente --fields host,duree
   La pile d'appels complète des 5 premières exceptions :
-    analyseur-logs search profil.json app-*.log --regex Exception --limit 5 --full
+    sentinelle search profil.json app-*.log --regex Exception --limit 5 --full
   « timeout » (majuscules ou non) dans le champ message, pour un tableur :
-    analyseur-logs search profil.json app-*.log --regex timeout -i --in message --format csv > resultats.csv
+    sentinelle search profil.json app-*.log --regex timeout -i --in message --format csv > resultats.csv
   Seulement le nombre de résultats :
-    analyseur-logs search profil.json app-*.log --regex ERROR --count
+    sentinelle search profil.json app-*.log --regex ERROR --count
   Tous les *.log d'un dossier (puis de ses sous-dossiers) :
-    analyseur-logs search profil.json logs/ --regex ERROR
-    analyseur-logs search profil.json logs/ --recursive --include "*.log*" --regex ERROR
+    sentinelle search profil.json logs/ --regex ERROR
+    sentinelle search profil.json logs/ --recursive --include "*.log*" --regex ERROR
 
 À savoir
   - Un DOSSIER à la place des fichiers donne ses fichiers *.log (pas les cachés, pas les sous-dossiers sauf
@@ -205,14 +205,14 @@ de champ, seuls le total et la série sont affichés ; le profil peut fixer des 
 EPILOGUE_STATS = """\
 Exemples
   Répartition par niveau et par hôte :
-    analyseur-logs stats profil.json app-*.log --count-by level,host
+    sentinelle stats profil.json app-*.log --count-by level,host
   Durées des requêtes (champ extrait « duree »), une série par quart d'heure :
-    analyseur-logs stats profil.json app-*.log --summary duree --by 15min
+    sentinelle stats profil.json app-*.log --summary duree --by 15min
   Seulement les erreurs de la matinée, 3 hôtes les plus touchés, sans série :
-    analyseur-logs stats profil.json app-*.log --regex ERROR --from 2026-10-28 --to "2026-10-28 12:00" \\
+    sentinelle stats profil.json app-*.log --regex ERROR --from 2026-10-28 --to "2026-10-28 12:00" \\
         --count-by host --top 3 --by none
   Pour un tableur :
-    analyseur-logs stats profil.json app-*.log --count-by level --summary duree --format csv > stats.csv
+    sentinelle stats profil.json app-*.log --count-by level --summary duree --format csv > stats.csv
 
 À savoir
   - --count-by accepte les champs texte et entiers ; --summary les entiers, flottants et durées.
@@ -235,13 +235,13 @@ Les détections sont écrites dans l'ordre où elles sont constatées."""
 EPILOGUE_ANOMALIES = """\
 Exemples
   Toutes les règles du profil :
-    analyseur-logs anomalies profil.json app-*.log
+    sentinelle anomalies profil.json app-*.log
   Une seule règle, toutes les lignes de chaque rafale :
-    analyseur-logs anomalies profil.json app-*.log --rule rafale-erreurs --details
+    sentinelle anomalies profil.json app-*.log --rule rafale-erreurs --details
   Nombre de détections par règle :
-    analyseur-logs anomalies profil.json app-*.log --count
+    sentinelle anomalies profil.json app-*.log --count
   Dans un script (échoue s'il y a au moins une détection) :
-    analyseur-logs anomalies profil.json app-*.log --fail-on-detection --quiet || echo "anomalies !"
+    sentinelle anomalies profil.json app-*.log --fail-on-detection --quiet || echo "anomalies !"
 
 À savoir
   - « incomplet » : un A dont le délai est encore ouvert à la fin des fichiers (on ne sait pas si B viendrait).
@@ -264,16 +264,16 @@ manquer des cas. Le détail n'est affiché que pour les contrôles qui ne sont p
 EPILOGUE_PREANALYSE = """\
 Exemples
   Tous les contrôles du profil :
-    analyseur-logs pre-analyse profil.json app-*.log
+    sentinelle pre-analyse profil.json app-*.log
   Un seul contrôle, avec plus de cas listés :
-    analyseur-logs pre-analyse profil.json app-*.log --only aucune-exception --details 50
+    sentinelle pre-analyse profil.json app-*.log --only aucune-exception --details 50
   Seulement la journée du 28 octobre :
-    analyseur-logs pre-analyse profil.json app-*.log --from 2026-10-28 --to 2026-10-29
+    sentinelle pre-analyse profil.json app-*.log --from 2026-10-28 --to 2026-10-29
   Dans un script (échoue si un contrôle est KO) :
-    analyseur-logs pre-analyse profil.json app-*.log --fail-on-ko --quiet || echo "contrôle KO !"
+    sentinelle pre-analyse profil.json app-*.log --fail-on-ko --quiet || echo "contrôle KO !"
   Une page à envoyer, ou un CSV pour un tableur :
-    analyseur-logs pre-analyse profil.json app-*.log --format html -o preanalyse.html
-    analyseur-logs pre-analyse profil.json app-*.log --format csv -o preanalyse.csv
+    sentinelle pre-analyse profil.json app-*.log --format html -o preanalyse.html
+    sentinelle pre-analyse profil.json app-*.log --format csv -o preanalyse.csv
 
 À savoir
   - Les contrôles se définissent dans le profil (clé « preanalyse », liste « checks ») ; voir docs/grammaire.md §12.
@@ -299,19 +299,19 @@ Produit un rapport complet en une seule lecture des fichiers : le bilan de lectu
 EPILOGUE_REPORT = """\
 Exemples
   Page HTML complète :
-    analyseur-logs report profil.json app-*.log --format html -o rapport.html
+    sentinelle report profil.json app-*.log --format html -o rapport.html
   Avec des statistiques choisies, sur une période :
-    analyseur-logs report profil.json app-*.log --count-by level,host --summary duree \\
+    sentinelle report profil.json app-*.log --count-by level,host --summary duree \\
         --from 2026-10-28 --to 2026-10-29 --format html -o rapport-28.html
   Seulement certaines règles d'anomalies, texte dans le terminal :
-    analyseur-logs report profil.json app-*.log --rule rafale-erreurs --rule requete-sans-reponse
+    sentinelle report profil.json app-*.log --rule rafale-erreurs --rule requete-sans-reponse
 
 À savoir
   - -o écrit le fichier d'un bloc : jamais de rapport à moitié écrit, et l'ancien reste intact en cas d'erreur.
   - Les options de « stats » (--count-by, --summary, --by, --top...) règlent les statistiques ; --rule choisit
     les règles d'anomalies. Pas de critère de recherche (--regex) : pour cela, utilisez « search » ou « stats ».
   - Au plus --max-detections détections sont listées par règle ; le total reste exact. La liste complète :
-    analyseur-logs anomalies profil.json app-*.log --rule NOM --format csv
+    sentinelle anomalies profil.json app-*.log --rule NOM --format csv
   - Traçabilité : le rapport (texte, CSV, HTML) porte la version de l'outil, l'empreinte SHA-256 du profil
     (celle de « sha256sum profil.json »), la date, le dossier, la commande et les fichiers lus (taille, date de
     modification). SOURCE_DATE_EPOCH fixe la date (rapports reproductibles). --log FICHIER garde en plus un

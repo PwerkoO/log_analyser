@@ -291,12 +291,12 @@ class TestProvenanceDuRapport(unittest.TestCase):
         i, j = lignes.index("== Provenance =="), lignes.index("== Bilan ==")
         self.assertLess(i, j)
         bloc = "\n".join(lignes[i:j])
-        self.assertIn("outil : analyseur-logs %s (Python " % analyseur_logs.__version__, bloc)
+        self.assertIn("outil : sentinelle %s (Python " % analyseur_logs.__version__, bloc)
         self.assertIn("généré le : 2026-10-31T14:05:12+01:00", bloc)
         self.assertIn("profil : %s (grammaire 1)" % EXEMPLE, bloc)
         self.assertIn("empreinte SHA-256 du profil : " + self.empreinte(), bloc)
         self.assertIn("dossier : " + os.getcwd(), bloc)
-        self.assertIn("commande : analyseur-logs report %s %s --processes 1 --quiet" % (EXEMPLE, RAFALE), bloc)
+        self.assertIn("commande : sentinelle report %s %s --processes 1 --quiet" % (EXEMPLE, RAFALE), bloc)
         self.assertIn("fichiers : 1 (%d octets)" % os.path.getsize(RAFALE), bloc)
         self.assertIn("%s : %d octets, modifié le " % (os.path.abspath(RAFALE), os.path.getsize(RAFALE)), bloc)
 
@@ -320,7 +320,7 @@ class TestProvenanceDuRapport(unittest.TestCase):
     def test_html_section_et_generator(self) -> None:
         code, out, _ = self.lancer_report("--format", "html")
         self.assertEqual(code, 0)
-        self.assertIn('<meta name="generator" content="analyseur-logs %s">' % analyseur_logs.__version__, out)
+        self.assertIn('<meta name="generator" content="sentinelle %s">' % analyseur_logs.__version__, out)
         self.assertIn("<h2>Provenance</h2>", out)
         self.assertIn(self.empreinte(), out)
         self.assertLess(out.index("<h2>Anomalies"), out.index("<h2>Provenance</h2>"))   # la page commence par le bilan
@@ -347,7 +347,7 @@ class TestProvenanceDuRapport(unittest.TestCase):
             with mock.patch("analyseur_logs.cli._genere_le", return_value="t"):
                 _, out, _ = lancer(["report", EXEMPLE, tmp, "--processes", "1", "--quiet"])
         self.assertIn("fichiers : 2 (%d octets)" % (2 * os.path.getsize(RAFALE)), out)
-        self.assertIn("commande : analyseur-logs report %s %s" % (EXEMPLE, shlex.quote(tmp)), out)
+        self.assertIn("commande : sentinelle report %s %s" % (EXEMPLE, shlex.quote(tmp)), out)
 
     def test_fichier_vide(self) -> None:
         with mock.patch("analyseur_logs.cli._genere_le", return_value="t"):
@@ -369,7 +369,7 @@ class TestJournalCli(unittest.TestCase):
         code, _, err = lancer(["report", EXEMPLE, RAFALE, SEQUENCE, "--processes", "1", "--quiet", "--log", self.log])
         self.assertEqual((code, err), (0, ""))   # rien sur la sortie d'erreur : tout va dans le fichier
         texte = self.lire()
-        for attendu in ("INFO début : analyseur-logs %s" % analyseur_logs.__version__, "INFO commande : analyseur-logs report",
+        for attendu in ("INFO début : sentinelle %s" % analyseur_logs.__version__, "INFO commande : sentinelle report",
                         "INFO profil : %s, sha256 " % EXEMPLE, "INFO fichiers : 2,", "INFO lecture %s : " % os.path.abspath(RAFALE),
                         "INFO lecture %s : " % os.path.abspath(SEQUENCE), "INFO phase lecture : ", "INFO phase fusion : ",
                         "INFO fin : code 0, "):
@@ -509,7 +509,7 @@ class TestVersion(unittest.TestCase):
             main(["--version"])
         self.assertEqual(ctx.exception.code, 0)
         texte = sortie.getvalue()
-        self.assertTrue(texte.startswith("analyseur-logs %s (Python " % analyseur_logs.__version__), texte)
+        self.assertTrue(texte.startswith("sentinelle %s (Python " % analyseur_logs.__version__), texte)
         self.assertIn("grammaire de profil 1", texte)
         self.assertEqual(len(texte.splitlines()), 1)
 
@@ -1527,8 +1527,8 @@ def aide(*args: str, colonnes: str = "100") -> str:
 class TestAide(unittest.TestCase):
     def test_aide_generale_explique_le_principe_et_les_premiers_pas(self) -> None:
         texte = aide()
-        for attendu in ("utilisation : analyseur-logs [-h] [--version] COMMANDE ...", "PROFIL", "COMMANDE", "Premiers pas",
-                        "analyseur-logs COMMANDE --help", "Codes de sortie", "profiles/exemple.json"):
+        for attendu in ("utilisation : sentinelle [-h] [--version] COMMANDE ...", "PROFIL", "COMMANDE", "Premiers pas",
+                        "sentinelle COMMANDE --help", "Codes de sortie", "profiles/exemple.json"):
             self.assertIn(attendu, texte)
         for commande in COMMANDES:
             self.assertIn(commande, texte)
@@ -1536,9 +1536,9 @@ class TestAide(unittest.TestCase):
     def test_chaque_commande_a_description_exemples_et_arguments(self) -> None:
         for commande in COMMANDES:
             texte = aide(commande)
-            self.assertIn("utilisation : analyseur-logs %s" % commande, texte, commande)
+            self.assertIn("utilisation : sentinelle %s" % commande, texte, commande)
             self.assertIn("Exemple", texte, commande)
-            self.assertIn("analyseur-logs %s profil" % commande, texte, commande)   # un exemple copiable
+            self.assertIn("sentinelle %s profil" % commande, texte, commande)   # un exemple copiable
             self.assertIn("arguments obligatoires:", texte, commande)
             self.assertIn("profil", texte)
             self.assertIn("affiche cette aide et quitte", texte, commande)
@@ -1611,15 +1611,15 @@ class TestAide(unittest.TestCase):
         texte = self.erreur()
         self.assertIn("arguments obligatoires manquants : COMMANDE", texte)
         self.assertIn("Commandes disponibles : check, profils, run, search, stats, anomalies, pre-analyse, report", texte)
-        self.assertIn("Aide : analyseur-logs -h", texte)
+        self.assertIn("Aide : sentinelle -h", texte)
 
     def test_aide_indiquee_pour_la_sous_commande(self) -> None:
-        self.assertIn("Aide : analyseur-logs search -h", self.erreur("search"))
+        self.assertIn("Aide : sentinelle search -h", self.erreur("search"))
 
     def test_faute_de_frappe_dans_une_option(self) -> None:
         texte = self.erreur("search", EXEMPLE, SIMPLE, "--limite", "3")
         self.assertIn("arguments non reconnus : --limite (Vouliez-vous dire « --limit » ?)", texte)
-        self.assertIn("analyseur-logs search : erreur", texte)
+        self.assertIn("sentinelle search : erreur", texte)
         self.assertIn("arguments non reconnus : --zzzzzz", self.erreur("search", EXEMPLE, SIMPLE, "--zzzzzz"))
 
     def test_traduction_messages(self) -> None:
@@ -1668,7 +1668,7 @@ class TestModuleExecutable(unittest.TestCase):
 
 
 class TestLanceur(unittest.TestCase):
-    LANCEUR = os.path.join(RACINE, "analyseur-logs")
+    LANCEUR = os.path.join(RACINE, "sentinelle")
 
     def lancer(self, *args: str, lanceur: str = "") -> "subprocess.CompletedProcess[str]":
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}   # le lanceur ne doit pas en dépendre

@@ -56,7 +56,7 @@ class Base(unittest.TestCase):
         self.profil = os.path.join(dossier, "controle.json")
         with open(self.profil, "w", encoding="utf-8") as f:
             json.dump(profil, f, ensure_ascii=False)
-        self.api = Api({"HOME": self.tmp.name, "ANALYSEUR_LOGS_PROFILS": dossier},
+        self.api = Api({"HOME": self.tmp.name, "SENTINELLE_PROFILS": dossier},
                        Reglages(processus=1, dossier=self.tmp.name))
 
     def tearDown(self) -> None:

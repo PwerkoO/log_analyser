@@ -1,4 +1,4 @@
-// Onglet Anomalies : ce que fait `analyseur-logs anomalies` (rafales des fenêtres, suivis, manques et incomplets
+// Onglet Anomalies : ce que fait `sentinelle anomalies` (rafales des fenêtres, suivis, manques et incomplets
 // des séquences), sur le formulaire commun. Aucune logique métier ici : la page choisit les règles et les options,
 // le serveur lit, détecte, range les détections par date de fin et rend des pages déjà mises en texte (les mêmes
 // textes que dans le terminal). Texte inséré par textContent seulement. Le suivi du travail passe par app.js

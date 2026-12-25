@@ -5,7 +5,7 @@ route appelle les modules du moteur (`profils`, `config`, `demandes`, `travaux`,
 
 Routes :
   GET  /api/etat                     version, travail courant
-  GET  /api/profils                  profils retrouvables par leur nom (ANALYSEUR_LOGS_PROFILS)
+  GET  /api/profils                  profils retrouvables par leur nom (SENTINELLE_PROFILS)
   POST /api/profil                   {"profile": nom ou chemin} -> profil vérifié, ou erreurs
   GET  /api/dossier?chemin=          contenu d'un dossier (dossiers puis fichiers, taille, date)
   POST /api/recherche                formulaire de recherche -> travail lancé (202), ou erreurs (400), ou occupé (409)
@@ -56,7 +56,7 @@ from analyseur_logs.demandes import (SOURCE_FORMULAIRE, formulaire_anomalies, fo
                                      formulaire_recherche, lire_date)
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ErreurLecture
-from analyseur_logs.profils import lister_profils, raison_sans_profil, resoudre_profil
+from analyseur_logs.profils import avertissement_ancienne_variable, lister_profils, raison_sans_profil, resoudre_profil
 from analyseur_logs.rendu_html import page_html_preanalyse
 from analyseur_logs.report import (ecrire_csv, ecrire_csv_detections, ecrire_csv_preanalyse,
                                    lignes_bilan_trajectoires, texte_progression)
@@ -192,7 +192,8 @@ class Api:
     def avertissements(self) -> List[str]:
         """Ce qui gêne l'usage de l'interface (version de Python, profils introuvables par leur nom) : affiché
         au terminal au lancement et en bandeau dans la page. N'empêche jamais de démarrer."""
-        messages = [avertissement_python(sys.version_info), raison_sans_profil(self.env)]
+        messages = [avertissement_python(sys.version_info), avertissement_ancienne_variable(self.env),
+                    raison_sans_profil(self.env)]
         return [m for m in messages if m]
 
     def profils(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
@@ -635,7 +636,7 @@ def _texte_progression(p: Optional[Dict[str, Any]], ecoule: float) -> Tuple[str,
 
 
 def _profil_introuvable(erreur: ErreurConfig) -> Reponse:
-    """400 sur le champ `profile` : nom de profil qu'aucun dossier de `ANALYSEUR_LOGS_PROFILS` ne contient."""
+    """400 sur le champ `profile` : nom de profil qu'aucun dossier de `SENTINELLE_PROFILS` ne contient."""
     return Reponse(400, {"message": "profil introuvable", "lignes": list(erreur.lignes()),
                          "erreurs": [{"champ": "profile", "message": " ".join(erreur.lignes())}]})
 

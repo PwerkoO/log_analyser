@@ -26,7 +26,7 @@ RAFALE = os.path.join(FIXTURES, "rafale.log")
 
 
 def detections_cli(chemins: List[str], sans_incomplets: bool = False) -> List[Detection]:
-    """Ce que rend `analyseur-logs anomalies` sur les mêmes fichiers (même flux, même ordre)."""
+    """Ce que rend `sentinelle anomalies` sur les mêmes fichiers (même flux, même ordre)."""
     with Analyse(chemins, lire_texte_profil(EXEMPLE), EXEMPLE, Reglages(processus=1)) as a:
         a.lire()
         return list(Detecteur(a.profil).flux(a, None, sans_incomplets))
@@ -70,7 +70,7 @@ class TestFormulaire(unittest.TestCase):
 class Base(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.api = Api({"HOME": self.tmp.name, "ANALYSEUR_LOGS_PROFILS": PROFILS},
+        self.api = Api({"HOME": self.tmp.name, "SENTINELLE_PROFILS": PROFILS},
                        Reglages(processus=1, dossier=self.tmp.name))
 
     def tearDown(self) -> None:

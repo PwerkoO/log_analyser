@@ -37,7 +37,7 @@ DELAI_CONNEXION = 30.0   # secondes : une connexion lente ou muette ne garde pas
 # la navigation vient alors du même site et Chrome envoie le cookie `SameSite=Strict`, même quand l'ouverture
 # a commencé par la page locale `file://` de `navigateur`.
 PAGE_OUVERTE = ("<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\">"
-                "<meta http-equiv=\"refresh\" content=\"0;url=/\"><title>analyseur-logs</title></head>"
+                "<meta http-equiv=\"refresh\" content=\"0;url=/\"><title>Sentinelle</title></head>"
                 "<body><a href=\"/\">Continuer vers l'interface</a></body></html>").encode("utf-8")
 
 
@@ -114,7 +114,7 @@ class ServeurLocal(socketserver.ThreadingMixIn, http.server.HTTPServer):
 class Gestionnaire(http.server.BaseHTTPRequestHandler):
     """Une requête : contrôle du gardien, puis page, fichier statique ou API."""
 
-    server_version = "analyseur-logs"
+    server_version = "sentinelle"
     sys_version = ""
     protocol_version = "HTTP/1.1"
     timeout = DELAI_CONNEXION
@@ -215,7 +215,7 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
             journal.warning("interface : jeton d'ouverture refusé (invalide ou déjà utilisé)")
             self.close_connection = True
             self._repondre(403, TYPE_TEXTE, "refusé : jeton d'ouverture invalide ou déjà utilisé ; relancez "
-                                            "« analyseur-logs interface »\n".encode("utf-8"), "GET")
+                                            "« sentinelle interface »\n".encode("utf-8"), "GET")
 
     def _lire_corps(self) -> Optional[bytes]:
         try:

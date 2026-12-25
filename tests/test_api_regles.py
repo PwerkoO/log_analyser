@@ -28,7 +28,7 @@ class Base(unittest.TestCase):
         os.mkdir(self.dossier)
         self.chemin = os.path.join(self.dossier, "exemple.json")
         shutil.copy(EXEMPLE, self.chemin)
-        self.api = Api({"HOME": self.tmp.name, "ANALYSEUR_LOGS_PROFILS": self.dossier},
+        self.api = Api({"HOME": self.tmp.name, "SENTINELLE_PROFILS": self.dossier},
                        Reglages(processus=1, dossier=self.tmp.name))
         self.api.maintenant = lambda: datetime.datetime(2026, 12, 22, 3, 4)
 

@@ -20,13 +20,13 @@ import analyseur_logs  # noqa: E402
 class TestEssaiVm(unittest.TestCase):
     def test_dossier_complet_et_verifiable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            pyz = Path(tmp) / "analyseur-logs-0.0.0.pyz"
+            pyz = Path(tmp) / "sentinelle-0.0.0.pyz"
             pyz.write_bytes(b"archive")
             dossier = Path(tmp) / "essai-vm"
             (dossier / "ancien").mkdir(parents=True)   # un dossier précédent est remplacé
             fichiers = construire_pyz.preparer_essai_vm(dossier, pyz)
             noms = sorted(f.relative_to(dossier).as_posix() for f in fichiers)
-            self.assertEqual(noms, sorted(["SHA256SUMS", "analyseur-logs-0.0.0.pyz", "essai-vm.md", "generer_scenario.py",
+            self.assertEqual(noms, sorted(["SHA256SUMS", "sentinelle-0.0.0.pyz", "essai-vm.md", "generer_scenario.py",
                                            "logs/rafale.log", "logs/sequence.log", "profils/essai.json",
                                            "profils/trajectoires-enu.json", "profils/trajectoires-exemple.json",
                                            "guide-interface.md"]
@@ -51,7 +51,7 @@ class TestLivraison(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_noms_et_version(self) -> None:
-        self.assertEqual(self.pyz.name, "analyseur-logs-%s.pyz" % analyseur_logs.__version__)
+        self.assertEqual(self.pyz.name, "sentinelle-%s.pyz" % analyseur_logs.__version__)
         self.assertEqual(construire_pyz.version(), analyseur_logs.__version__)
         self.assertEqual(sorted(f.name for f in self.fichiers), sorted(["MODULES-STDLIB.txt", "SHA256SUMS", self.pyz.name]))
 
@@ -98,7 +98,7 @@ class TestLivraison(unittest.TestCase):
         version = subprocess.run([sys.executable, "-I", str(self.pyz), "--version"], capture_output=True, text=True,
                                  env=env, cwd=self.tmp.name)
         self.assertEqual(version.returncode, 0, version.stderr)
-        self.assertIn("analyseur-logs " + analyseur_logs.__version__, version.stdout)
+        self.assertIn("sentinelle " + analyseur_logs.__version__, version.stdout)
         profil = os.path.join(RACINE, "profiles", "exemple.json")
         fixtures = os.path.join(RACINE, "tests", "fixtures")
         res = subprocess.run([sys.executable, "-I", str(self.pyz), "search", profil,

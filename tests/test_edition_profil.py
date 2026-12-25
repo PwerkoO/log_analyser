@@ -198,7 +198,7 @@ class TestEnregistrement(unittest.TestCase):
         shutil.copy(EXEMPLE, self.chemin)
         with open(self.chemin, "rb") as f:
             self.origine = f.read()
-        self.env = {"ANALYSEUR_LOGS_PROFILS": self.dossier}
+        self.env = {"SENTINELLE_PROFILS": self.dossier}
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -227,7 +227,7 @@ class TestEnregistrement(unittest.TestCase):
         shutil.copy(self.chemin, ailleurs)
         chemin, raison = cible_modifiable(ailleurs, self.env)
         self.assertIsNone(chemin)
-        self.assertIn("ANALYSEUR_LOGS_PROFILS=%s" % self.tmp.name, raison)
+        self.assertIn("SENTINELLE_PROFILS=%s" % self.tmp.name, raison)
         self.assertIn("« ailleurs »", raison)
 
     def test_lien_vers_un_profil_des_dossiers(self) -> None:
@@ -243,7 +243,7 @@ class TestEnregistrement(unittest.TestCase):
         autre = os.path.join(self.tmp.name, "premier")
         os.mkdir(autre)
         shutil.copy(EXEMPLE, os.path.join(autre, "exemple.json"))
-        env = {"ANALYSEUR_LOGS_PROFILS": os.pathsep.join([autre, self.dossier])}
+        env = {"SENTINELLE_PROFILS": os.pathsep.join([autre, self.dossier])}
         self.assertEqual(cible_modifiable("exemple", env), (os.path.join(autre, "exemple.json"), ""))
 
     @unittest.skipIf(os.name != "posix", "liens symboliques")

@@ -26,7 +26,7 @@ SIMPLE = os.path.join(FIXTURES, "simple.log")
 class Base(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.api = Api({"HOME": self.tmp.name, "ANALYSEUR_LOGS_PROFILS": PROFILS},
+        self.api = Api({"HOME": self.tmp.name, "SENTINELLE_PROFILS": PROFILS},
                        Reglages(processus=1, dossier=self.tmp.name))
 
     def tearDown(self) -> None:
@@ -65,7 +65,7 @@ class TestRoutes(Base):
         finally:
             api.fermer(10)
         self.assertEqual(len(avertissements), 1)
-        self.assertIn("ANALYSEUR_LOGS_PROFILS n'est pas définie", avertissements[0])
+        self.assertIn("SENTINELLE_PROFILS n'est pas définie", avertissements[0])
         self.assertIn("Python 3.14.0", autre[0])
 
     def test_profils(self) -> None:

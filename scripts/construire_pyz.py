@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Construit la livraison en un seul fichier : `dist/analyseur-logs-X.Y.Z.pyz` (archive exécutable, stdlib `zipfile`).
+"""Construit la livraison en un seul fichier : `dist/sentinelle-X.Y.Z.pyz` (archive exécutable, stdlib `zipfile`).
 
 Usage :
     python3 scripts/construire_pyz.py                 # construit dist/ (pyz, SHA256SUMS, MODULES-STDLIB.txt)
@@ -11,7 +11,7 @@ donnent le même fichier, donc la même empreinte (contrôle en réseau fermé).
 `analyseur_logs` et un `__main__.py` ; aucun module tiers. `MODULES-STDLIB.txt` liste les modules de la
 bibliothèque standard importés par le code, pour l'audit des bibliothèques autorisées.
 
-Lancement sur la machine cible (Python 3.12 ou plus) :  python3 analyseur-logs-X.Y.Z.pyz COMMANDE ...
+Lancement sur la machine cible (Python 3.12 ou plus) :  python3 sentinelle-X.Y.Z.pyz COMMANDE ...
 """
 import argparse
 import ast
@@ -100,10 +100,10 @@ def empreinte(octets: bytes) -> str:
 
 def ecrire_livraison(dossier: Path, racine: Path = RACINE) -> List[Path]:
     dossier.mkdir(parents=True, exist_ok=True)
-    pyz = dossier / ("analyseur-logs-%s.pyz" % version(racine))
+    pyz = dossier / ("sentinelle-%s.pyz" % version(racine))
     octets = construire_archive(pyz, racine)
     modules = dossier / "MODULES-STDLIB.txt"
-    modules.write_text("Modules de la bibliothèque standard importés par analyseur-logs %s :\n%s\n"
+    modules.write_text("Modules de la bibliothèque standard importés par sentinelle %s :\n%s\n"
                        % (version(racine), "\n".join(modules_stdlib(racine))), encoding="utf-8")
     sommes = dossier / "SHA256SUMS"
     sommes.write_text("".join("%s  %s\n" % (empreinte(f.read_bytes()), f.name) for f in (pyz, modules)),

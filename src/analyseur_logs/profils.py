@@ -1,24 +1,40 @@
-"""Retrouver un profil par son nom : `analyseur-logs search java-logback app.log`.
+"""Retrouver un profil par son nom : `sentinelle search java-logback app.log`.
 
 L'argument « profil » d'une commande est soit un chemin (comme avant : il contient un séparateur de
 dossier, finit par `.json` ou désigne un fichier qui existe), soit un nom cherché, dans l'ordre, dans
-les dossiers de la variable d'environnement `ANALYSEUR_LOGS_PROFILS` (séparés par `:` sous Linux, `;`
-sous Windows). Dans un dossier, `NOM.json` est essayé avant `NOM`. Aucun dossier n'est supposé par
-défaut : tout est réglage de l'utilisateur.
+les dossiers de la variable d'environnement `SENTINELLE_PROFILS` (séparés par `:` sous Linux, `;`
+sous Windows ; l'ancien nom `ANALYSEUR_LOGS_PROFILS` est encore lu si elle n'est pas définie). Dans
+un dossier, `NOM.json` est essayé avant `NOM`. Aucun dossier n'est supposé par défaut : tout est réglage
+de l'utilisateur.
 """
 import os
 from typing import List, Mapping, Optional, Tuple
 
 from analyseur_logs.config import ErreurConfig, ErreurValidation
 
-VARIABLE = "ANALYSEUR_LOGS_PROFILS"
+VARIABLE = "SENTINELLE_PROFILS"
+ANCIENNE_VARIABLE = "ANALYSEUR_LOGS_PROFILS"   # nom d'avant le renommage en Sentinelle, encore lu
 SUFFIXE = ".json"
 
 
+def _valeur(environnement: Mapping[str, str]) -> str:
+    """`SENTINELLE_PROFILS`, ou l'ancien nom si elle n'est pas définie (même vide, la nouvelle l'emporte)."""
+    if VARIABLE in environnement:
+        return environnement[VARIABLE]
+    return environnement.get(ANCIENNE_VARIABLE, "")
+
+
 def dossiers_profils(environnement: Mapping[str, str]) -> List[str]:
-    """Dossiers de la variable `ANALYSEUR_LOGS_PROFILS`, dans l'ordre, sans éléments vides."""
-    valeur = environnement.get(VARIABLE, "")
-    return [d for d in valeur.split(os.pathsep) if d.strip()]
+    """Dossiers de la variable `SENTINELLE_PROFILS` (ou de l'ancien nom), dans l'ordre, sans éléments vides."""
+    return [d for d in _valeur(environnement).split(os.pathsep) if d.strip()]
+
+
+def avertissement_ancienne_variable(environnement: Mapping[str, str]) -> Optional[str]:
+    """Message si seul l'ancien nom de la variable est défini ; None sinon."""
+    if VARIABLE in environnement or ANCIENNE_VARIABLE not in environnement:
+        return None
+    return ("%s est l'ancien nom de la variable, encore lu : renommez-la %s (dans ~/.bashrc)"
+            % (ANCIENNE_VARIABLE, VARIABLE))
 
 
 def est_un_chemin(argument: str) -> bool:
@@ -45,7 +61,7 @@ def resoudre_profil(argument: str, environnement: Mapping[str, str]) -> str:
     base = ("profil JSON introuvable : le premier argument de la commande doit être le fichier de profil "
             "(exemple : profiles/exemple.json) ou le nom d'un profil, suivi des fichiers de log")
     if dossiers:
-        message = "%s ; « %s » n'est dans aucun de ces dossiers : %s (liste : analyseur-logs profils)" % (
+        message = "%s ; « %s » n'est dans aucun de ces dossiers : %s (liste : sentinelle profils)" % (
             base, argument, ", ".join(dossiers))
     else:
         message = "%s ; pour retrouver un profil par son nom, exporter %s=/dossier/des/profils" % (base, VARIABLE)

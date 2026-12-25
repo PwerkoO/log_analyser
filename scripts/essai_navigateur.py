@@ -1,7 +1,7 @@
 """Essai de l'interface dans un vrai Chrome sans fenêtre : scénarios par onglet, constats, captures.
 
 Outil de développement, hors de la suite `unittest` (il lui faut Chrome). Tout se passe dans un dossier
-temporaire : profils copiés (`ANALYSEUR_LOGS_PROFILS` pointé dessus), `HOME`, scénario de trajectoires généré,
+temporaire : profils copiés (`SENTINELLE_PROFILS` pointé dessus), `HOME`, scénario de trajectoires généré,
 exports, profil Chrome jetable. `profiles/` du dépôt n'est jamais écrit (empreintes comparées à la fin).
 L'interface est lancée en sous-processus (`--no-browser`, port libre) ; Chrome est piloté par tubes
 (`scripts/cdp.py`), sans port de débogage ; l'adresse à jeton ne passe jamais dans une ligne de commande.
@@ -287,7 +287,7 @@ def preparer(tmp: str) -> Dict[str, str]:
         shutil.copy(profil, os.path.join(tmp, "profils"))
     generer_scenario.ecrire(os.path.join(tmp, "scenario"), 1800.0, 3, 7, "enu")
     return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.join(tmp, "home"),
-            "ANALYSEUR_LOGS_PROFILS": os.path.join(tmp, "profils"), "PYTHONPATH": SRC, "LANG": "C.UTF-8"}
+            "SENTINELLE_PROFILS": os.path.join(tmp, "profils"), "PYTHONPATH": SRC, "LANG": "C.UTF-8"}
 
 
 def lire_adresse(processus: subprocess.Popen, delai: float) -> str:

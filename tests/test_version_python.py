@@ -24,7 +24,7 @@ class TestVersionPython(unittest.TestCase):
         res = importer_sous("(3, 9, 24)")
         self.assertEqual(res.returncode, 1)
         self.assertEqual(res.stdout, "")
-        self.assertIn("analyseur-logs demande Python 3.12 ou plus récent (ici 3.9.24).", res.stderr)
+        self.assertIn("sentinelle demande Python 3.12 ou plus récent (ici 3.9.24).", res.stderr)
         self.assertNotIn("Traceback", res.stderr)
 
     def test_version_cible_et_plus_recente_acceptees(self) -> None:

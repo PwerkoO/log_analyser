@@ -179,10 +179,10 @@ def diagnostiquer_dossier(chemin: str, montages: Optional[str] = None, libre: Op
         systeme = None
     if systeme in SYSTEMES_EN_MEMOIRE:
         avertissements.append("dossier temporaire en mémoire (%s) : le tri consomme de la RAM ; "
-                              "option --tmp-dir sur un disque local, de la commande ou de « analyseur-logs interface »" % systeme)
+                              "option --tmp-dir sur un disque local, de la commande ou de « sentinelle interface »" % systeme)
     elif systeme is not None and (systeme in SYSTEMES_RESEAU or systeme.startswith("fuse")):
         avertissements.append("dossier temporaire sur un partage réseau ou virtuel (%s) : lent et fragile ; "
-                              "option --tmp-dir sur un disque local, de la commande ou de « analyseur-logs interface »" % systeme)
+                              "option --tmp-dir sur un disque local, de la commande ou de « sentinelle interface »" % systeme)
     if libre is None:
         try:
             libre = shutil.disk_usage(chemin).free

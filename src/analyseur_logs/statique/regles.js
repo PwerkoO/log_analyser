@@ -1,6 +1,6 @@
 // Onglet Règles : voir, modifier, ajouter, supprimer et tester les règles du profil. Aucune logique métier ici :
 // la page assemble du JSON ; le serveur convertit les valeurs saisies selon le type du champ, valide le profil
-// (mêmes messages et chemins que `analyseur-logs check`) et l'écrit (copie .bak). Les opérateurs, types et
+// (mêmes messages et chemins que `sentinelle check`) et l'écrit (copie .bak). Les opérateurs, types et
 // modèles de règle viennent du catalogue envoyé par le serveur. Texte inséré par textContent seulement.
 // Utilise les outils d'app.js ($, api, poster, element, vider), chargé avant ce fichier.
 "use strict";

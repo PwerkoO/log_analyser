@@ -354,7 +354,7 @@ class TestServeur(unittest.TestCase):
         cookie = self.ouvrir()
         reponse, corps = self.requete("GET", "/", {"Cookie": cookie})
         self.assertEqual(reponse.status, 200)
-        self.assertIn(b"analyseur-logs", corps)
+        self.assertIn(b"<h1>Sentinelle</h1>", corps)
         self.assertIn("default-src 'none'", reponse.getheader("Content-Security-Policy"))
         self.assertEqual(reponse.getheader("X-Content-Type-Options"), "nosniff")
         reponse, corps = self.requete("GET", "/statique/app.js", {"Cookie": cookie})
@@ -675,7 +675,7 @@ class TestCommandeInterface(unittest.TestCase):
         return code, sortie.getvalue(), erreur.getvalue()
 
     def test_sans_navigateur_affiche_l_url(self) -> None:
-        env = {"PATH": "", "ANALYSEUR_LOGS_PROFILS": os.path.join(RACINE, "profiles")}
+        env = {"PATH": "", "SENTINELLE_PROFILS": os.path.join(RACINE, "profiles")}
         code, sortie, erreur = self.lancer(["interface", "--no-browser", "--port", "0"], env)   # port libre : l'habituel peut être pris par une interface ouverte
         self.assertEqual(code, CODE_OK)
         self.assertEqual(sortie.strip(), self.vu["url"])
@@ -703,7 +703,7 @@ class TestCommandeInterface(unittest.TestCase):
     def test_avertit_sans_dossier_de_profils(self) -> None:
         code, _, erreur = self.lancer(["interface", "--no-browser", "--port", "0"], {"PATH": ""})
         self.assertEqual(code, CODE_OK)   # un avertissement n'empêche jamais de démarrer
-        self.assertIn("attention : ANALYSEUR_LOGS_PROFILS n'est pas définie", erreur)
+        self.assertIn("attention : SENTINELLE_PROFILS n'est pas définie", erreur)
 
     def test_installation_incomplete(self) -> None:
         sortie, erreur = io.StringIO(), io.StringIO()

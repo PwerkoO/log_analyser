@@ -25,7 +25,8 @@ from analyseur_logs import __version__
 from analyseur_logs.anomalies import Detecteur, filtre_anomalies, regles_anomalies
 from analyseur_logs.aide import (AIDE_COMMANDES, DESCRIPTION_GENERALE, DESCRIPTIONS, EPILOGUE_GENERAL, PROG,
                                  ParseurFr, suggestion)
-from analyseur_logs.profils import VARIABLE as VARIABLE_PROFILS, dossiers_profils, lister_profils, resoudre_profil
+from analyseur_logs.profils import (VARIABLE as VARIABLE_PROFILS, avertissement_ancienne_variable, dossiers_profils,
+                                     est_un_chemin, lister_profils, resoudre_profil)
 from analyseur_logs.config import (VERSION_GRAMMAIRE, ErreurConfig, ErreurValidation, Profil,
                                    charger_profil_texte, lire_profil, lire_texte_profil)
 from analyseur_logs.detection import INCOMPLET, Detection
@@ -154,7 +155,7 @@ def _options_performance(perf: Any) -> None:
 def _parent() -> argparse.ArgumentParser:
     """Arguments et options communes aux sous-commandes qui analysent des fichiers."""
     parent = argparse.ArgumentParser(add_help=False)
-    parent.add_argument("profil", help="profil JSON qui décrit le format des logs (exemple : profiles/exemple.json), ou son nom si ANALYSEUR_LOGS_PROFILS est défini (voir la commande « profils »)")
+    parent.add_argument("profil", help="profil JSON qui décrit le format des logs (exemple : profiles/exemple.json), ou son nom si SENTINELLE_PROFILS est défini (voir la commande « profils »)")
     parent.add_argument("fichiers", nargs="+", metavar="fichier",
                         help="fichiers de log (jokers acceptés : app-*.log) ou dossiers (tous leurs *.log) ; "
                              "plusieurs fichiers sont fusionnés et triés par date")
@@ -236,7 +237,7 @@ def construire_parseur() -> argparse.ArgumentParser:
     sous = parseur.add_subparsers(dest="commande", metavar="COMMANDE", title="commandes", parser_class=ParseurFr)
     sous.required = True
     check = _sous_commande(sous, "check", [])
-    check.add_argument("profil", help="profil JSON à vérifier (chemin, ou nom d'un profil de ANALYSEUR_LOGS_PROFILS)")
+    check.add_argument("profil", help="profil JSON à vérifier (chemin, ou nom d'un profil de SENTINELLE_PROFILS)")
     g_check = check.add_argument_group("affichage")
     _option_debug(g_check)
     _option_log(g_check)
@@ -484,6 +485,9 @@ def _trajectoires(args: argparse.Namespace) -> int:
 
 
 def commande_profils(args: argparse.Namespace) -> int:
+    ancienne = avertissement_ancienne_variable(os.environ)
+    if ancienne:
+        _avertir(ancienne)
     dossiers = dossiers_profils(os.environ)
     if not dossiers:
         print("aucun dossier de profils : %s n'est pas définie.\nExemple : export %s=/dossier/des/profils (à mettre "
@@ -1058,6 +1062,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             [a + (" (%s)" % suggestion(a, options).strip() if a.startswith("-") and suggestion(a, options) else "")
              for a in inconnus]))
     if getattr(args, "profil", None) is not None:   # un nom devient le chemin du fichier trouvé
+        ancienne = None if est_un_chemin(args.profil) else avertissement_ancienne_variable(os.environ)
+        if ancienne:
+            _avertir(ancienne)
         try:
             args.profil = resoudre_profil(args.profil, os.environ)
         except ErreurConfig as erreur:

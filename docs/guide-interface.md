@@ -34,7 +34,7 @@ profils et la grammaire des règles sont décrits dans le [guide utilisateur](gu
 **Une fois pour toutes**, dans `~/.bashrc` de la VM :
 
 ```
-export ANALYSEUR_LOGS_PROFILS=/chemin/vers/les/profils
+export SENTINELLE_PROFILS=/chemin/vers/les/profils
 ```
 
 Les profils de ce dossier se choisissent par leur nom et **se modifient** dans l'onglet Règles. Sans cette variable,
@@ -44,12 +44,12 @@ tout profil s'ouvre en lecture seule (voir [§8](#8-règles)). L'outil est écri
 **Lancer** :
 
 ```
-./analyseur-logs interface
+./sentinelle interface
 ```
 
 Le serveur démarre et ouvre Chrome dans sa propre fenêtre. Le terminal reste occupé tant que l'interface tourne. Au
 démarrage, le terminal (et un bandeau en haut de la page) signale ce qui gênera : un Python autre que 3.12, ou
-`ANALYSEUR_LOGS_PROFILS` absente, introuvable ou sans profil. Ces avertissements n'empêchent pas de travailler.
+`SENTINELLE_PROFILS` absente, introuvable ou sans profil. Ces avertissements n'empêchent pas de travailler.
 
 - **Sans affichage** ou sans Chrome trouvé, l'adresse à ouvrir est écrite dans le terminal ; `--no-browser` la
   demande d'office, `--browser /chemin/de/chrome` désigne Chrome. Cette adresse (`/ouvrir?jeton=…`) contient une
@@ -78,7 +78,7 @@ des autres onglets sont grisés ; **Annuler** l'arrête.
 
 Il sert à tous les onglets :
 
-- **Profil** : un nom (les profils de `ANALYSEUR_LOGS_PROFILS` sont proposés à la saisie) ou un chemin. Le profil
+- **Profil** : un nom (les profils de `SENTINELLE_PROFILS` sont proposés à la saisie) ou un chemin. Le profil
   est vérifié aussitôt : « ✓ profil valide » ou l'erreur, avec son chemin dans le JSON.
 - **Fichiers** : un chemin, un dossier ou un motif par ligne (`/partage/logs/app-*.log`). **Parcourir…** ouvre un
   explorateur des dossiers de la machine, où l'on coche des fichiers ou ajoute un dossier entier.
@@ -186,7 +186,7 @@ dans le fichier ».**
   est refusé ; **Recharger** relit le fichier (les modifications non enregistrées sont perdues).
 - Une fenêtre ou une séquence ajoutée ici ne s'exécute pas dans Recherche mais dans **Anomalies**.
 
-**Modifiable ou en lecture seule.** Un profil s'écrit s'il est dans un dossier de `ANALYSEUR_LOGS_PROFILS`, qu'on
+**Modifiable ou en lecture seule.** Un profil s'écrit s'il est dans un dossier de `SENTINELLE_PROFILS`, qu'on
 l'ait choisi par son nom ou par son chemin, et si c'est un fichier ordinaire (pas un lien) directement dans ce
 dossier. Sinon il s'ouvre en lecture seule : le bouton « Enregistrer » est grisé et la barre du bas dit pourquoi et
 quoi faire (le dossier à donner à la variable, ou la variable à définir). Renommer une règle citée par une
@@ -216,9 +216,9 @@ plein, droits), le fichier commencé est effacé et le message le dit.
 |---|---|---|
 | « refusé : clé absente ou invalide » | l'adresse à clé a déjà servi, ou Chromium n'a pas gardé le cookie | relancer avec `--no-browser` et coller l'adresse affichée, une seule fois |
 | « le serveur ne connaît pas cette action… relancez-la » | l'outil a été mis à jour pendant que l'interface tournait | Quitter (ou Ctrl+C) puis relancer |
-| bouton « Enregistrer dans le fichier » grisé | profil en lecture seule (raison dans la barre du bas), ou erreurs à corriger | voir [§8](#8-règles) ; souvent : définir `ANALYSEUR_LOGS_PROFILS` et relancer |
+| bouton « Enregistrer dans le fichier » grisé | profil en lecture seule (raison dans la barre du bas), ou erreurs à corriger | voir [§8](#8-règles) ; souvent : définir `SENTINELLE_PROFILS` et relancer |
 | bandeau « Python 3.x : l'outil est écrit… pour Python 3.12 » | la fenêtre utilise un autre Python | `python3 --version` ; lancer avec Python 3.12 |
-| bandeau « ANALYSEUR_LOGS_PROFILS n'est pas définie » | variable absente dans ce terminal | `export ANALYSEUR_LOGS_PROFILS=…` (dans `~/.bashrc`) puis relancer |
+| bandeau « SENTINELLE_PROFILS n'est pas définie » | variable absente dans ce terminal | `export SENTINELLE_PROFILS=…` (dans `~/.bashrc`) puis relancer |
 | une fenêtre ou séquence n'apparaît pas dans Recherche | Recherche ne prend que les règles d'entrée | onglet Anomalies |
 | des colonnes pleines de « ? » | champs d'une autre règle que celle choisie | choisir les colonnes, ou laisser le défaut (champs des règles cochées) |
 | « port 47615 déjà pris » | une autre interface tourne (autre utilisateur, autre terminal) | rien : un port libre est pris ; ou `--port N` |

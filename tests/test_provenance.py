@@ -36,11 +36,11 @@ class TestLigneCommande(unittest.TestCase):
     def test_arguments_proteges_et_rejouables(self) -> None:
         argv = ["report", "mon profil.json", "logs/", "--match", '{"a": 1}', "--regex", "it's", "x\ny"]
         ligne = ligne_commande(argv)
-        self.assertTrue(ligne.startswith("analyseur-logs report "))
+        self.assertTrue(ligne.startswith("sentinelle report "))
         self.assertEqual(shlex.split(ligne)[1:], argv)   # le shell retrouve exactement les arguments
 
     def test_sans_argument(self) -> None:
-        self.assertEqual(ligne_commande([]), "analyseur-logs")
+        self.assertEqual(ligne_commande([]), "sentinelle")
 
 
 class TestConstruire(unittest.TestCase):
@@ -50,9 +50,9 @@ class TestConstruire(unittest.TestCase):
 
     def test_champs_et_total(self) -> None:
         p = self.provenance([("/a/x.log", 10, 1_700_000_000_000_000_000), ("/a/y.log", 5, None)])
-        self.assertEqual(p.outil, "analyseur-logs " + analyseur_logs.__version__)
+        self.assertEqual(p.outil, "sentinelle " + analyseur_logs.__version__)
         self.assertEqual((p.profil, p.profil_sha256, p.grammaire, p.dossier), ("p.json", "ab" * 32, 1, "/home/u"))
-        self.assertEqual(p.commande, "analyseur-logs report p.json")
+        self.assertEqual(p.commande, "sentinelle report p.json")
         self.assertEqual([f.chemin for f in p.fichiers], ["/a/x.log", "/a/y.log"])
         self.assertEqual(p.octets_total, 15)
         self.assertRegex(p.fichiers[0].modifie or "", r"^2023-11-1[45]T\d\d:\d\d:\d\d$")

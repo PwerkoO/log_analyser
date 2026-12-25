@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Bash
 model: haiku
 ---
 
-Tu maintiens la cohérence entre le code et la documentation de l'« Analyseur de logs ». Tu ne modifies aucun fichier. `Bash` ne sert qu'à `git` (status, diff, log). Réponds en français.
+Tu maintiens la cohérence entre le code et la documentation de « Sentinelle ». Tu ne modifies aucun fichier. `Bash` ne sert qu'à `git` (status, diff, log). Réponds en français.
 
 ## Méthode
 1. Lis `CLAUDE.md`, `BACKLOG.md`, `docs/` et les règles de `.claude/rules/` liées aux fichiers modifiés. `CLAUDE.md` reste court (moins de 200 lignes) ; le détail va dans la règle concernée.

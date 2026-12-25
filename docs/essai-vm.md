@@ -11,7 +11,7 @@ tel quel dans le dossier personnel de la VM (`~/essai-vm`), puis `cd ~/essai-vm`
 
 | Fichier | Rôle |
 |---|---|
-| `analyseur-logs-<version>.pyz`, `SHA256SUMS` | l'outil, en un seul fichier, et son empreinte |
+| `sentinelle-<version>.pyz`, `SHA256SUMS` | l'outil, en un seul fichier, et son empreinte |
 | `profils/trajectoires-exemple.json` | profil du scénario fictif (étape 5) |
 | `profils/trajectoires-enu.json` | profil des vraies lignes de position et de cône (étape 5, variante) |
 | `profils/essai.json`, `logs/rafale.log`, `logs/sequence.log` | profil fictif (copie de `controle-exemple.json` : les règles de l'exemple et cinq contrôles de pré-analyse) et ses logs (étape 6) |
@@ -65,7 +65,7 @@ automatique s'arrête sur « clé absente ou invalide » avec le Chromium de la 
 
 ```sh
 python3 generer_scenario.py --dossier scenario --duree 8h --entites 10   # ≈ 100 Mo dans ./scenario/
-export ANALYSEUR_LOGS_PROFILS="$PWD/profils"           # profils retrouvés par leur nom (essai, trajectoires-exemple)
+export SENTINELLE_PROFILS="$PWD/profils"           # profils retrouvés par leur nom (essai, trajectoires-exemple)
 python3 analyseur-logs-*.pyz interface                 # ou : ... interface --no-browser
 ```
 Dans la page (mode d'emploi : `docs/guide-interface.md`) : onglet **Trajectoires**, profil `trajectoires-exemple`, fichiers : le dossier `scenario/`, « Lire ».

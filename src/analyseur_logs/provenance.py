@@ -25,7 +25,7 @@ class FichierLu:
 
 @dataclass(frozen=True)
 class Provenance:
-    outil: str                   # « analyseur-logs 0.9.0 »
+    outil: str                   # « sentinelle 0.9.0 »
     python: str                  # « 3.12.7 »
     genere_le: str               # ISO 8601 avec décalage
     dossier: str                 # dossier courant : la commande est relative à lui

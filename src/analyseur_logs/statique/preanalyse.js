@@ -1,4 +1,4 @@
-// Onglet Pré-analyse : ce que fait `analyseur-logs pre-analyse` (contrôles « interdit » et « attendu » du profil,
+// Onglet Pré-analyse : ce que fait `sentinelle pre-analyse` (contrôles « interdit » et « attendu » du profil,
 // un verdict OK / KO / INCERTAIN par contrôle), sur le formulaire commun. Aucune logique métier ici : le serveur
 // lit, vérifie et rend les textes de la CLI ; la page les affiche et relit au clic une entrée citée. Texte inséré
 // par textContent seulement. Suivi du travail par app.js (suivre, afficherTravail), qui appelle
