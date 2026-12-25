@@ -8,7 +8,7 @@ import csv
 import datetime
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, TextIO, Tuple
 
-from analyseur_logs.config import TYPES_NUMERIQUES, ClesRegles, ParamStats
+from analyseur_logs.config import TYPES_NUMERIQUES, ClesRegles, ParamStats, RegleEntree, RegleFenetre
 from analyseur_logs.detection import MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.ordre import Bilan, Progression, noms_fichiers_courts
@@ -40,6 +40,16 @@ def formater_duree(secondes: float) -> str:
         if abs(secondes) < limite:
             return "%s%s" % (_court(secondes / facteur), unite)
     return "%sh" % _court(secondes / 3600.0)
+
+
+def formater_duree_arrondie(secondes: float) -> str:
+    """Comme `formater_duree`, à une décimale au plus (`59min` plutôt que `58.983min`) : pour une phrase.
+    L'unité est choisie après l'arrondi : 3598,8 s donne `1h`, jamais `60min`."""
+    for limite, facteur, unite in ((1.0, 0.001, "ms"), (60.0, 1.0, "s"), (3600.0, 60.0, "min")):
+        valeur = round(secondes / facteur, 1)
+        if abs(valeur * facteur) < limite:
+            return "%s%s" % (_court(valeur), unite)
+    return "%sh" % _court(round(secondes / 3600.0, 1))
 
 
 def formater_octets(octets: float) -> str:
@@ -733,21 +743,65 @@ def position_texte(position: Tuple[int, Optional[int], Optional[int]], fichiers_
     return "%s (%s:%d)" % (date, nettoyer(fichiers_courts[fichier]), ligne)
 
 
-def resume_verdict(v: Verdict) -> str:
+def accord(n: int, singulier: str, pluriel: str) -> str:
+    """Singulier pour 0 et 1, comme en français (« 0 attendue », « 2 attendues »)."""
+    return singulier if n <= 1 else pluriel
+
+
+def _objet_controle(v: Verdict) -> Tuple[str, str, bool]:
+    """Ce que compte un contrôle : (singulier, pluriel, féminin) ; entrées, ou détections de la règle citée."""
+    regle = v.controle.regle
+    if regle is None or isinstance(regle, RegleEntree):
+        return "entrée", "entrées", True
+    if isinstance(regle, RegleFenetre):
+        return "rafale", "rafales", True
+    if regle.mode == "missing":
+        return "manque", "manques", False
+    if regle.mode == "followed_by":
+        return "suivi", "suivis", False
+    raise ValueError("mode de séquence inconnu : %r" % regle.mode)
+
+
+def raison_verdict(v: Verdict) -> str:
+    """Pourquoi un contrôle est OK, KO ou INCERTAIN, en une phrase : « 25 entrées trouvées, aucune n'est permise »,
+    « 40 entrées trouvées, mais 5 silences de plus de 5s (le plus long : 12s) ». Commune à la CLI, au CSV, au
+    rapport HTML et à la page ; la description du contrôle (le profil) dit de quoi il s'agit."""
     c = v.controle
-    if c.kind == "forbidden":
-        texte = "%d cas" % v.nombre + (" (max %d)" % c.seuil if v.nombre else "")
+    singulier, pluriel, feminin = _objet_controle(v)
+    e = "e" if feminin else ""
+    n = v.nombre
+    if n == 0:
+        texte = "aucun%s %s trouvé%s" % (e, singulier, e)
     else:
-        texte = "%d cas (min %d)" % (v.nombre, c.seuil)
+        texte = "%d %s trouvé%s" % (n, accord(n, singulier, pluriel), e + accord(n, "", "s"))
+    if c.kind == "forbidden":
+        if c.seuil == 0:
+            if n:
+                texte += ", aucun%s n'est permis%s" % (e, e)
+        else:
+            texte += ", %d au plus %s permis%s" % (c.seuil, accord(c.seuil, "est", "sont"),
+                                                  e + accord(c.seuil, "", "s") if feminin else "")
+    else:
+        texte += ", au moins %d attendu%s" % (c.seuil, e + accord(c.seuil, "", "s"))
     if v.trous:
-        texte += " ; %d silence(s) de plus de %s" % (v.trous, formater_duree(c.max_gap.total_seconds()) if c.max_gap else "?")
+        duree = formater_duree(c.max_gap.total_seconds()) if c.max_gap else "?"
+        texte += ", mais %d %s de plus de %s" % (v.trous, accord(v.trous, "silence", "silences"), duree)
+        if v.plus_longs:
+            texte += " (le plus long : %s)" % formater_duree_arrondie(max(d for d, _, _ in v.plus_longs) / 1e6)
     if v.incomplets:
-        texte += " ; %d incomplet(s) non compté(s)" % v.incomplets
+        texte += " ; %d %s non compté%s (délai encore ouvert à la fin des fichiers)" % (
+            v.incomplets, accord(v.incomplets, "incomplet", "incomplets"), accord(v.incomplets, "", "s"))
     if v.sans_date:
         texte += " ; dont %d sans date valide" % v.sans_date
     if v.statut == INCERTAIN:
-        texte += " ; incertain : %d groupe(s) ou attente(s) perdu(s) par la limite de mémoire (augmenter max_groups ou max_pending)" % v.pertes
+        texte += (" ; résultat incertain : %d %s par la limite de mémoire (augmenter max_groups ou max_pending)"
+                  % (v.pertes, accord(v.pertes, "groupe ou attente perdu", "groupes ou attentes perdus")))
     return texte
+
+
+def titre_controle(v: Verdict) -> str:
+    """Ce que vérifie le contrôle : sa description, ou son nom s'il n'en a pas."""
+    return v.controle.description or v.controle.name
 
 
 def lignes_details(v: Verdict, fichiers_courts: Sequence[str], cles: ClesRegles, avec_ms: bool,
@@ -792,8 +846,7 @@ def lignes_preanalyse(nom_profil: str, verdicts: Sequence[Verdict], fichiers_cou
     for v in verdicts:
         c = v.controle
         marque = _verdict_colore(v.statut, couleur) + " " * (marques - len("[%s]" % v.statut))
-        ligne = "%s %s  %-8s  %s" % (marque, nettoyer(c.name).ljust(largeur),
-                                     "interdit" if c.kind == "forbidden" else "attendu", resume_verdict(v))
+        ligne = "%s %s  %s" % (marque, nettoyer(c.name).ljust(largeur), raison_verdict(v))
         if c.description:
             ligne += "   " + attenuer("— " + nettoyer(c.description), couleur)
         lignes.append(ligne)
@@ -813,7 +866,8 @@ def lignes_preanalyse(nom_profil: str, verdicts: Sequence[Verdict], fichiers_cou
 def ecrire_csv_preanalyse(syn: SynthesePreanalyse, sortie: TextIO) -> int:
     """CSV de la pré-analyse, mêmes 5 colonnes que les autres (`section,champ,cle,valeur,erreur_max`) :
     `provenance` (si connue), `controle` (champ = nom ; clés `type`, `verdict`, `cas`, `seuil`, `silences`,
-    `incomplets`, `sans_date`, `pertes`), `cas` (cle = `date;fichier:ligne`, valeur = extrait de l'entrée),
+    `incomplets`, `sans_date`, `pertes`, `raison` : la phrase de `raison_verdict`),
+    `cas` (cle = `date;fichier:ligne`, valeur = extrait de l'entrée),
     `detection` (cle = `début;fin;clé;localisation`, valeur = genre), `silence` (cle = `de;à`, valeur = durée en
     secondes) et `resume` (cle = `ok`, `ko` ou `incertain`). Tout texte venu du log passe par `_texte_csv`."""
     ecrivain = csv.writer(sortie, lineterminator="\n")
@@ -826,7 +880,7 @@ def ecrire_csv_preanalyse(syn: SynthesePreanalyse, sortie: TextIO) -> int:
         nom = _texte_csv(c.name)
         for cle, valeur in (("type", c.kind), ("verdict", v.statut), ("cas", v.nombre), ("seuil", c.seuil),
                             ("silences", v.trous), ("incomplets", v.incomplets), ("sans_date", v.sans_date),
-                            ("pertes", v.pertes)):
+                            ("pertes", v.pertes), ("raison", raison_verdict(v))):
             lignes.append(["controle", nom, cle, valeur, ""])
         for t, fichier, ligne, extrait in v.cas:
             lignes.append(["cas", nom, _texte_csv("%s;%s:%d" % (formater_date(horodatage_de(t), syn.avec_ms),

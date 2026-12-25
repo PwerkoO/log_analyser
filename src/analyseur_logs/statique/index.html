@@ -246,11 +246,16 @@
         <span class="discret">choisissez un profil</span>
       </div>
       <span></span><p class="aide" data-champ="checks"></p>
-
-      <label for="pa-details">Cas listés</label>
-      <input id="pa-details" class="nombre-court" inputmode="numeric" placeholder="profil">
-      <span></span><p class="aide" data-champ="details"></p>
     </div>
+    <details id="pa-avance" class="avance">
+      <summary>Avancé</summary>
+      <div class="grille">
+        <label for="pa-details">Exemples par contrôle</label>
+        <input id="pa-details" class="nombre-court" inputmode="numeric" placeholder="profil"
+               title="cas montrés au plus pour chaque contrôle ; vide : la valeur max_details du profil">
+        <span></span><p class="aide" data-champ="details"></p>
+      </div>
+    </details>
     <div class="ligne actions">
       <button id="pa-lancer" class="principal" type="button">Vérifier les fichiers</button>
       <button id="pa-annuler" type="button" disabled>Annuler</button>
@@ -269,22 +274,7 @@
     </div>
     <p id="pa-exporter-retour" class="discret retour-export" role="status"></p>
     <p id="pa-periode" class="discret"></p>
-    <div class="tableau pa-tableau">
-      <table>
-        <thead><tr><th>verdict</th><th>contrôle</th><th>type</th><th>résultat</th></tr></thead>
-        <tbody id="pa-lignes"></tbody>
-      </table>
-    </div>
-    <div id="pa-detail" class="detail" hidden>
-      <div class="ligne">
-        <strong id="pa-detail-titre"></strong>
-        <span class="espace"></span>
-        <button id="pa-fermer-detail" type="button">Fermer</button>
-      </div>
-      <pre id="pa-detail-lignes" class="pa-lignes-detail"></pre>
-      <ul id="pa-positions" class="ano-entrees"></ul>
-      <pre id="pa-entree" hidden></pre>
-    </div>
+    <ul id="pa-lignes" class="pa-liste" aria-label="Contrôles : les KO et INCERTAIN d'abord ; cliquer pour voir les cas"></ul>
   </section>
   </div>
 

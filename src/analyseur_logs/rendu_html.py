@@ -14,7 +14,8 @@ from typing import List, Tuple
 
 from analyseur_logs.moteur import horodatage_de
 from analyseur_logs.report import (cle_texte, compte_texte, description_detection, entree_texte, fin_texte, format_case,
-                                   nettoyer, position_texte, resume_verdict, formater_date, formater_duree, formater_valeur, lignes_bilan_synthese)
+                                   nettoyer, position_texte, raison_verdict, titre_controle, formater_date,
+                                   formater_duree, formater_valeur, lignes_bilan_synthese)
 from analyseur_logs.preanalyse import OK, SynthesePreanalyse, Verdict, resume
 from analyseur_logs.provenance import Provenance
 from analyseur_logs.stats import PERCENTILES, Frequences, Resume, Serie
@@ -237,13 +238,14 @@ def _enveloppe(titre: str, generateur: str, corps: str) -> str:
 def _bloc_verdict(v: Verdict) -> str:
     c = v.controle
     statut = v.statut.lower()
-    return ("<tr><td class=\"%s\"><strong>%s</strong></td>%s%s%s%s</tr>"
-            % (statut, _t(v.statut), _cellule(c.name), _cellule("interdit" if c.kind == "forbidden" else "attendu"),
-               _cellule(resume_verdict(v)), _cellule(c.description, "doux")))
+    nom = ("<br><span class=\"doux mono\">%s</span>" % _t(c.name)) if c.description else ""
+    return ("<tr><td class=\"%s\"><strong>%s</strong></td><td><strong>%s</strong>%s</td>%s</tr>"
+            % (statut, _t(v.statut), _t(titre_controle(v)), nom, _cellule(raison_verdict(v))))
 
 
 def _details_verdict(syn: SynthesePreanalyse, v: Verdict) -> str:
-    parties = ["<h3>%s</h3>" % _t(v.controle.name)]
+    parties = ["<h3>[%s] %s</h3><p class=\"doux\">%s</p>"
+               % (_t(v.statut), _t(titre_controle(v)), _t(raison_verdict(v)))]
     if v.cas:
         lignes = ["<tr>%s%s%s</tr>" % (_cellule(formater_date(horodatage_de(t), syn.avec_ms)),
                                        _cellule("%s:%d" % (syn.fichiers_courts[fichier], ligne), "mono"),
@@ -281,8 +283,7 @@ def page_html_preanalyse(syn: SynthesePreanalyse) -> str:
                   if syn.provenance is not None else "")
     corps = ("<h1>%s</h1><p class=\"doux\">%s</p><h2>Verdict : %s</h2><section>%s</section>%s%s"
              % (_t(titre), _t(periode), _t(resume_texte),
-                _tableau([("verdict", False), ("contrôle", False), ("sorte", False), ("résultat", False),
-                          ("description", False)], lignes),
+                _tableau([("verdict", False), ("contrôle", False), ("raison", False)], lignes),
                 "<h2>Détail</h2><section>%s</section>" % details if details else "",
                 "<h2>Provenance</h2><section>%s</section>" % _bloc_provenance(syn.provenance)
                 if syn.provenance is not None else ""))

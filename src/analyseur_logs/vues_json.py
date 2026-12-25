@@ -14,9 +14,10 @@ from analyseur_logs.valeurs import UNITES_CHAMP
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
 from analyseur_logs.preanalyse import resume as resume_preanalyse
-from analyseur_logs.report import (cle_texte, description_detection, fin_texte, lignes_details, resume_verdict,
-                                   formater_date, formater_valeur, lignes_bilan, lignes_bilan_anomalies,
-                                   lignes_preanalyse)
+from analyseur_logs.report import (cle_texte, description_detection, fin_texte, formater_date, formater_duree_arrondie,
+                                   accord, formater_valeur, lignes_bilan, lignes_bilan_anomalies, lignes_preanalyse,
+                                   nettoyer,
+                                   position_texte, raison_verdict, titre_controle)
 from analyseur_logs.config import cles_des_regles, date_a_millisecondes
 from analyseur_logs.ordre import noms_fichiers_courts
 from analyseur_logs.moteur import horodatage_de
@@ -279,23 +280,40 @@ def vue_page_anomalies(r: Any, regle: Optional[str], debut: int, detections: Seq
 
 # ------------------------------------------------------------------ onglet Pré-analyse
 
-def _positions_verdict(v: Any, noms: Sequence[str], avec_ms: bool) -> List[Dict[str, Any]]:
-    """Entrées citées par un verdict, dans l'ordre du détail : cas, entrées des détections, bords des silences."""
-    vues = []  # type: List[Dict[str, Any]]
-
-    def ajouter(t: int, fichier: Optional[int], ligne: Optional[int], texte: str) -> None:
-        if fichier is not None and ligne is not None:
-            vues.append({"fichier": fichier, "nom": noms[fichier], "ligne": ligne,
-                         "date": formater_date(horodatage_de(t), avec_ms), "texte": texte})
-    for t, fichier, ligne, extrait in v.cas:
-        ajouter(t, fichier, ligne, extrait)
-    for d in v.detections:
-        for t, fichier, ligne in d.entrees:
-            ajouter(t, fichier, ligne, d.regle)
-    for _, de, a in v.plus_longs:
-        ajouter(de[0], de[1], de[2], "début du silence")
-        ajouter(a[0], a[1], a[2], "fin du silence")
-    return vues
+def _groupes_verdict(v: Any, noms: Sequence[str], cles: Any, avec_ms: bool) -> List[Dict[str, Any]]:
+    """Cas cités par un verdict, par groupe (entrées, détections, silences) : une ligne par cas, avec la position
+    (`fichier`, `ligne`) de l'entrée à relire au clic. Mêmes cas que le détail de `pre-analyse`."""
+    def ligne(t: int, fichier: Optional[int], numero: Optional[int], texte: str, lieu: str = "") -> Dict[str, Any]:
+        vue = {"date": formater_date(horodatage_de(t), avec_ms), "texte": texte,
+               "lieu": lieu or ("%s:%d" % (noms[fichier], numero) if fichier is not None and numero is not None else "")}
+        if fichier is not None and numero is not None:
+            vue.update(fichier=fichier, ligne=numero)
+        return vue
+    groupes = []  # type: List[Dict[str, Any]]
+    reste = "… et %d %s" % (v.reste, accord(v.reste, "autre", "autres")) if v.reste else ""
+    if v.cas:
+        groupes.append({"titre": "%d %s, %s" % (v.nombre, accord(v.nombre, "entrée", "entrées"),
+                                                "les %d plus anciennes" % len(v.cas) if v.reste else "toutes"),
+                        "lignes": [ligne(t, f, n, nettoyer(extrait)) for t, f, n, extrait in v.cas], "reste": reste})
+    elif v.detections:
+        lignes = []
+        for d in v.detections:
+            premiere = d.entrees[0] if d.entrees else None
+            texte = " ".join(x for x in (description_detection(d), cle_texte(d, cles, avec_ms)) if x)
+            lignes.append(ligne(d.debut, premiere[1] if premiere else None, premiere[2] if premiere else None, texte))
+        groupes.append({"titre": "%d %s, %s" % (v.nombre, accord(v.nombre, "détection", "détections"),
+                                                "les %d premières" % len(v.detections) if v.reste else "toutes"),
+                        "lignes": lignes, "reste": reste})
+    if v.plus_longs:
+        groupes.append({"titre": "%d %s, %s" % (v.trous, accord(v.trous, "silence", "silences"),
+                                                "les %d plus longs" % len(v.plus_longs)
+                                                if v.trous > len(v.plus_longs) else "tous"),
+                        "lignes": [ligne(de[0], de[1], de[2],
+                                         "silence de %s, jusqu'à %s" % (formater_duree_arrondie(duree / 1e6),
+                                                                        position_texte(a, noms, avec_ms, False)))
+                                   for duree, de, a in v.plus_longs],
+                        "reste": ""})
+    return groupes
 
 
 def vue_resultat_preanalyse(r: Any) -> Dict[str, Any]:
@@ -315,12 +333,10 @@ def vue_resultat_preanalyse(r: Any) -> Dict[str, Any]:
         "resume": {"ok": ok, "ko": ko, "incertain": incertain},
         "controles": [{
             "nom": v.controle.name,
-            "type": "interdit" if v.controle.kind == "forbidden" else "attendu",
             "statut": v.statut,
-            "resume": resume_verdict(v),
-            "description": v.controle.description or "",
-            "details": lignes_details(v, syn.fichiers_courts, syn.cles, syn.avec_ms, False),
-            "positions": _positions_verdict(v, syn.fichiers_courts, syn.avec_ms),
+            "titre": titre_controle(v),
+            "raison": raison_verdict(v),
+            "groupes": _groupes_verdict(v, syn.fichiers_courts, syn.cles, syn.avec_ms),
         } for v in syn.verdicts],
         "fichiers": list(r.fichiers),
     }

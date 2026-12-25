@@ -108,9 +108,9 @@ lignes non reconnues...) est écrit à part, sur la **sortie d'erreur**.
 ```
 
 ```
-[KO]  aucune-erreur           interdit  1 cas (max 0)   — Aucune entrée de niveau ERROR
-[KO]  aucune-exception        interdit  1 cas (max 0)   — Aucune exception, pile d'appels comprise
-[OK]  pas-de-rafale-erreurs   interdit  0 cas           — Pas de 5 erreurs en 1 minute
+[KO]  aucune-erreur          1 entrée trouvée, aucune n'est permise   — Aucune entrée de niveau ERROR
+[KO]  aucune-exception       1 entrée trouvée, aucune n'est permise   — Aucune exception, pile d'appels comprise
+[OK]  pas-de-rafale-erreurs  aucune rafale trouvée   — Pas de 5 erreurs en 1 minute
 ```
 
 ---
@@ -400,9 +400,9 @@ contrôle et, **seulement pour ceux qui ne sont pas OK**, le détail :
 == Pré-analyse : java-logback ==
 Période : 2026-11-02 10:00:00.123 → 2026-11-02 10:30:00.000 (2 fichier(s), 7 entrée(s))
 
-[KO]  aucune-erreur          interdit  2 cas (max 0)   — Aucune entrée de niveau ERROR
-[KO]  aucune-exception       interdit  2 cas (max 0)   — Aucune exception, pile d'appels comprise
-[OK]  pas-de-rafale-erreurs  interdit  0 cas   — Pas de 5 erreurs en 1 minute
+[KO]  aucune-erreur          2 entrées trouvées, aucune n'est permise   — Aucune entrée de niveau ERROR
+[KO]  aucune-exception       2 entrées trouvées, aucune n'est permise   — Aucune exception, pile d'appels comprise
+[OK]  pas-de-rafale-erreurs  aucune rafale trouvée   — Pas de 5 erreurs en 1 minute
 
 -- aucune-erreur : 2 cas, tous --
   2026-11-02 10:00:02.500  app.log:3  2026-11-02 10:00:02:500 ERROR Echec du traitement
@@ -446,7 +446,10 @@ externe, à ouvrir dans un navigateur ou à envoyer), avec `-o FICHIER` pour éc
 ./analyseur-logs pre-analyse profil.json app-*.log --format csv -o preanalyse.csv
 ```
 
-Les exports ajoutent la **provenance** : profil et son empreinte, commande complète, fichiers lus.
+Les exports ajoutent la **provenance** : profil et son empreinte, commande complète, fichiers lus. Dans le CSV,
+chaque contrôle a une ligne `controle` par clé : `type`, `verdict`, `cas`, `seuil`, `silences`, `incomplets`,
+`sans_date`, `pertes` et `raison` (la phrase affichée à l'écran, par exemple « 2 entrées trouvées, aucune n'est
+permise »).
 
 ### 4.7 `report` : tout dans un rapport
 

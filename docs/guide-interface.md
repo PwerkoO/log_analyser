@@ -128,12 +128,16 @@ règle affichée ou toutes.
 ![Onglet Pré-analyse : verdict 3 KO, 2 OK, détail du premier contrôle en défaut](captures/pre-analyse.png)
 
 Les contrôles « interdit » et « attendu » de la section `preanalyse` du profil, comme `pre-analyse`. Seuls les
-contrôles cochés sont vérifiés (le choix est gardé par profil) ; **Cas listés** remplace `max_details` du profil.
+contrôles cochés sont vérifiés (le choix est gardé par profil) ; **Avancé › Exemples par contrôle** remplace
+`max_details` du profil (nombre de cas montrés au plus par contrôle).
 
-**Vérifier les fichiers** donne la ligne « Verdict : … » puis un verdict par contrôle (**OK**, **KO** ou
-**INCERTAIN**, écrit en toutes lettres) avec son résultat. Le détail du premier contrôle en défaut s'ouvre d'office ;
-un clic sur une ligne ouvre celui d'un autre contrôle, un clic sur une entrée citée la relit dans le log. Une
-lecture annulée ne donne aucun verdict. **Rapport HTML…** et **Exporter en CSV…** écrivent les fichiers de
+**Vérifier les fichiers** donne la ligne « Verdict : … » puis une ligne par contrôle, les **KO** et **INCERTAIN**
+d'abord : le verdict (écrit en toutes lettres), ce que vérifie le contrôle (sa `description`, ou son nom), puis
+pourquoi, en une phrase (« 25 entrées trouvées, aucune n'est permise », « 40 entrées trouvées, au moins 1 attendue,
+mais 5 silences de plus de 5s (le plus long : 59min) »). Le premier contrôle en défaut se déplie d'office ; un clic
+sur une autre ligne déplie ou replie la sienne. Ses cas (entrées, détections ou silences) forment une seule liste :
+un clic sur un cas relit l'entrée dans le log, juste en dessous. Une lecture annulée ne donne aucun verdict.
+**Rapport HTML…** et **Exporter en CSV…** écrivent les fichiers de
 `pre-analyse --format html` et `--format csv` ([§9](#9-exports)).
 
 ## 7. Trajectoires

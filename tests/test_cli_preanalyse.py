@@ -123,7 +123,7 @@ class TestCommande(Base):
         profil = self.profil([attendu("activite", match={"field": "level", "equals": "INFO"}, max_gap="10min")])
         log = self.ecrire("a.log", "\n".join([ligne(0), ligne(5), ligne(40, niveau="ERROR")]) + "\n")
         _, out, _ = lancer(["pre-analyse", profil, log, "--processes", "1", "--quiet"])
-        self.assertIn("1 silence(s) de plus de 10min", out)
+        self.assertIn("2 entrées trouvées, au moins 1 attendue, mais 1 silence de plus de 10min (le plus long : 35min)", out)
         self.assertIn("(fin de période)", out)
 
     def test_couleurs_seulement_si_demandees(self) -> None:

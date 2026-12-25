@@ -7,7 +7,7 @@
 
 window.Preanalyse = (function () {
   var CLE_CONTROLES = "analyseur-logs.preanalyse.controles";   // contrôles décochés, par profil
-  var p = { profil: null, controles: [], resultat: null, choisi: null };
+  var p = { profil: null, controles: [], resultat: null };
 
   function decoches() {
     try { return JSON.parse(localStorage.getItem(CLE_CONTROLES) || "{}"); } catch (e) { return {}; }
@@ -87,68 +87,109 @@ window.Preanalyse = (function () {
 
   // ------------------------------------------------------------------ verdicts
 
+  var ORDRE_STATUT = { KO: 0, INCERTAIN: 1, OK: 2 };
+
+  // une ligne par contrôle (KO et INCERTAIN d'abord, ordre du profil ensuite) : verdict, ce que vérifie le
+  // contrôle, pourquoi ; un clic la déplie sur place pour montrer ses cas, et un clic sur un cas relit l'entrée
   function montrer(travail) {
     $("pa-exporter-retour").textContent = "";
     var res = travail.resultat;
     p.resultat = res;
-    p.choisi = null;
     $("pa-verdict").textContent = res.verdict;
     $("pa-periode").textContent = res.periode;
     $("pa-rapport").hidden = $("pa-exporter").hidden = !res.conclu;
-    var corps = $("pa-lignes");
-    vider(corps);
-    res.controles.forEach(function (c, i) {
-      var tr = element("tr");
-      var statut = element("td");
-      statut.appendChild(element("span", c.statut, "pa-statut pa-" + c.statut));
-      tr.appendChild(statut);
-      tr.appendChild(element("td", c.nom));
-      tr.appendChild(element("td", c.type));
-      var resultat = element("td", c.resume);
-      if (c.description) { resultat.appendChild(element("div", c.description, "pa-description")); }
-      tr.appendChild(resultat);
-      tr.title = c.details.length ? "cliquer pour le détail" : "";
-      tr.tabIndex = 0;   // utilisable au clavier : Entrée ou Espace ouvre le détail
-      tr.addEventListener("click", function () { montrerDetail(i, tr); });
-      tr.addEventListener("keydown", function (ev) {
-        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); montrerDetail(i, tr); }
-      });
-      corps.appendChild(tr);
+    var liste = $("pa-lignes");
+    vider(liste);
+    var tries = res.controles.map(function (c, i) { return { c: c, i: i }; }).sort(function (a, b) {
+      return (ORDRE_STATUT[a.c.statut] - ORDRE_STATUT[b.c.statut]) || (a.i - b.i);
     });
-    $("pa-detail").hidden = true;
+    var premier = null;
+    tries.forEach(function (x) {
+      var li = ligneControle(x.c);
+      liste.appendChild(li);
+      if (!premier && x.c.statut !== "OK" && x.c.groupes.length) { premier = li; }
+    });
     $("pa-resultats").hidden = false;
     if (etat.ongletLancement === "preanalyse" && typeof choisirOnglet === "function") { choisirOnglet("preanalyse"); }
-    var premier = res.controles.filter(function (c) { return c.statut !== "OK" && c.details.length; })[0];
-    if (premier) { montrerDetail(res.controles.indexOf(premier), corps.children[res.controles.indexOf(premier)]); }
+    if (premier) { deplier(premier, true); }
   }
 
-  function montrerDetail(i, tr) {
-    var c = p.resultat.controles[i];
-    p.choisi = i;
-    document.querySelectorAll("#pa-lignes tr.choisi").forEach(function (x) { x.classList.remove("choisi"); });
-    tr.classList.add("choisi");
-    $("pa-detail-titre").textContent = "[" + c.statut + "] " + c.nom + " · " + c.type;
-    $("pa-detail-lignes").textContent = c.details.length ? c.details.join("\n") : "rien à signaler pour ce contrôle";
-    var liste = $("pa-positions");
-    vider(liste);
-    c.positions.forEach(function (pos) {
-      var li = element("li");
-      var b = element("button", pos.date + "  " + pos.nom + ":" + pos.ligne);
-      b.type = "button";
-      b.title = (pos.texte ? pos.texte + " — " : "") + "afficher l'entrée complète, relue dans le log";
-      b.addEventListener("click", function () { montrerEntree(pos); });
-      li.appendChild(b);
-      liste.appendChild(li);
+  function ligneControle(c) {
+    var li = element("li", null, "pa-controle pa-bord-" + c.statut);
+    var tete = element("button", null, "pa-tete");
+    tete.type = "button";
+    tete.appendChild(element("span", c.statut, "pa-statut pa-" + c.statut));
+    var texte = element("span", null, "pa-texte");
+    var titre = element("span", c.titre, "pa-titre");
+    texte.appendChild(titre);
+    if (c.titre !== c.nom) { texte.appendChild(element("span", c.nom, "pa-nom")); }
+    texte.appendChild(element("span", c.raison, "pa-raison"));
+    tete.appendChild(texte);
+    var corps = element("div", null, "pa-corps");
+    corps.hidden = true;
+    if (c.groupes.length) {
+      tete.appendChild(element("span", "▸", "pa-fleche"));
+      tete.setAttribute("aria-expanded", "false");
+      tete.title = "afficher les cas";
+      tete.addEventListener("click", function () { deplier(li, corps.hidden); });
+      remplirCorps(corps, c);
+    } else {
+      tete.classList.add("pa-sans-cas");
+      tete.disabled = true;
+    }
+    li.appendChild(tete);
+    li.appendChild(corps);
+    return li;
+  }
+
+  function deplier(li, ouvrir) {
+    var tete = li.querySelector(".pa-tete"), corps = li.querySelector(".pa-corps");
+    corps.hidden = !ouvrir;
+    tete.setAttribute("aria-expanded", ouvrir ? "true" : "false");
+    tete.title = ouvrir ? "replier" : "afficher les cas";
+    li.classList.toggle("ouvert", ouvrir);
+  }
+
+  function remplirCorps(corps, c) {
+    var entree = element("pre", null, "pa-entree");
+    entree.hidden = true;
+    c.groupes.forEach(function (g) {
+      corps.appendChild(element("p", g.titre, "discret pa-groupe"));
+      var table = element("table", null, "pa-cas");
+      var tbody = element("tbody");
+      g.lignes.forEach(function (cas) {
+        var tr = element("tr");
+        tr.appendChild(element("td", cas.date, "mono"));
+        tr.appendChild(element("td", cas.lieu, "mono"));
+        tr.appendChild(element("td", cas.texte, "mono pa-cas-texte"));
+        if (cas.fichier !== undefined) {
+          tr.tabIndex = 0;   // utilisable au clavier : Entrée ou Espace relit l'entrée
+          tr.title = "afficher l'entrée complète, relue dans le log";
+          var ouvrir = function () {
+            corps.querySelectorAll("tr.choisi").forEach(function (x) { x.classList.remove("choisi"); });
+            tr.classList.add("choisi");
+            montrerEntree(cas, entree);
+          };
+          tr.addEventListener("click", ouvrir);
+          tr.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ouvrir(); }
+          });
+        }
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      var cadre = element("div", null, "tableau pa-tableau-cas");
+      cadre.appendChild(table);
+      corps.appendChild(cadre);
+      if (g.reste) { corps.appendChild(element("p", g.reste, "discret")); }
     });
-    $("pa-entree").hidden = true;
-    $("pa-detail").hidden = false;
+    corps.appendChild(entree);
   }
 
-  function montrerEntree(pos) {
-    var pre = $("pa-entree");
+  function montrerEntree(cas, pre) {
     pre.hidden = false;
     pre.textContent = "lecture…";
-    api("/api/preanalyse/entree?fichier=" + pos.fichier + "&ligne=" + pos.ligne).then(function (d) {
+    api("/api/preanalyse/entree?fichier=" + cas.fichier + "&ligne=" + cas.ligne).then(function (d) {
       pre.textContent = d.fichier + ":" + d.ligne + "\n\n" + d.lignes.join("\n") +
         (d.tronquee ? "\n[… entrée tronquée à " + d.max_lignes + " lignes]" : "");
     }).catch(function (e) { pre.textContent = e.message; });
@@ -162,7 +203,6 @@ window.Preanalyse = (function () {
     });
     $("pa-controles").addEventListener("change", retenirDecoches);
     $("pa-details").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { lancer(); } });
-    $("pa-fermer-detail").addEventListener("click", function () { $("pa-detail").hidden = true; });
     $("pa-exporter").addEventListener("click", function () {
       ouvrirExport({ quoi: "preanalyse-csv", extension: "csv", prefixe: "pre-analyse", retour: "pa-exporter-retour",
                      titre: "Exporter les verdicts en CSV" });

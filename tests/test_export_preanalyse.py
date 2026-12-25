@@ -36,6 +36,7 @@ class TestExports(Base):
         self.assertEqual(controles[("erreurs", "verdict")], "KO")
         self.assertEqual(controles[("erreurs", "cas")], "3")
         self.assertEqual(controles[("erreurs", "type")], "forbidden")
+        self.assertEqual(controles[("erreurs", "raison")], "3 entrées trouvées, aucune n'est permise")
         self.assertEqual(controles[("activite", "silences")], "1")
         self.assertEqual([x[3] for x in lignes if x[0] == "silence"], ["2400.0"])   # seul INFO à 10:00 -> fin de période 10:40
         resume = {x[2]: x[3] for x in lignes if x[0] == "resume"}
@@ -73,6 +74,10 @@ class TestExports(Base):
         self.assertIn("Content-Security-Policy", out)
         self.assertIn("default-src &#x27;none&#x27;", out)
         self.assertNotRegex(out, r"\b(href|src|on\w+)=")
+        # le titre est la description (échappée), le nom suit en petit ; la raison remplace « résultat »
+        self.assertIn("<strong>&lt;b&gt;pas d&#x27;erreur&lt;/b&gt;</strong><br><span class=\"doux mono\">erreurs</span>", out)
+        self.assertIn("1 entrée trouvée, aucune n&#x27;est permise", out)
+        self.assertIn("<strong>rien</strong></td>", out)   # sans description : le nom seul
         self.assertIn('<td class="ko"><strong>KO</strong></td>', out)
         self.assertIn('<td class="ok"><strong>OK</strong></td>', out)
         self.assertIn("Provenance", out)

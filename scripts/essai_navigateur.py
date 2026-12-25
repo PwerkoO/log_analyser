@@ -191,6 +191,17 @@ def scenario_preanalyse(ctx: Contexte) -> None:
     ctx.js("$('pa-lancer').click(); 1")
     verdict = ctx.attendre("$('pa-verdict').textContent", DELAI_ANALYSE)
     ctx.verifier(verdict == "Verdict : 3 KO, 2 OK sur 5 contrôle(s)", "verdict de controle-exemple", verdict)
+    ordre = ctx.js("Array.prototype.map.call(document.querySelectorAll('#pa-lignes .pa-statut'),"
+                   " function (x) { return x.textContent; }).join(',')")
+    ctx.verifier(ordre == "KO,KO,KO,OK,OK", "KO listés d'abord", ordre)
+    ouvert = ctx.js("var li = document.querySelector('#pa-lignes li.ouvert');"
+                    " li ? li.querySelector('.pa-titre').textContent + ' | ' + li.querySelector('.pa-raison').textContent : ''")
+    ctx.verifier(str(ouvert).startswith("aucune ligne ERROR | ") and "aucune n'est permise" in str(ouvert),
+                 "premier KO déplié avec sa raison", ouvert)
+    ctx.js("document.querySelector('#pa-lignes li.ouvert .pa-cas tr[tabindex]').click(); 1")
+    entree = ctx.attendre("var p = document.querySelector('#pa-lignes li.ouvert .pa-entree');"
+                          " p && !p.hidden && p.textContent.indexOf('ERROR') >= 0 && p.textContent")
+    ctx.verifier("rafale.log:" in str(entree) or "sequence.log:" in str(entree), "entrée relue au clic", str(entree)[:80])
     ctx.capture("preanalyse-verdicts")
     ctx.js("$('pa-rapport').click(); 1")
     ctx.attendre("$('export').open")

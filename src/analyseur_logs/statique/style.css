@@ -373,12 +373,32 @@ textarea.code { width: 100%; font: 13px/1.45 var(--mono); }
 .ano-entrees button { font-family: var(--mono); font-size: 13px; padding: 2px 8px; }
 
 /* ---------- Onglet Pré-analyse ---------- */
-.pa-tableau td { cursor: pointer; white-space: normal !important; }
-.pa-statut { display: inline-block; min-width: 92px; text-align: center; padding: 0 7px; border-radius: 10px;
+.pa-statut { display: inline-block; min-width: var(--pa-pastille, 92px); text-align: center; padding: 0 7px; border-radius: 10px;
              font: 600 12px/1.6 system-ui, sans-serif; border: 1px solid var(--bord); }
 .pa-OK { color: #15803d; border-color: #15803d; }
 .pa-KO { color: var(--danger); border-color: var(--danger); }
 .pa-INCERTAIN { color: #b45309; border-color: #d97706; }
 @media (prefers-color-scheme: dark) { .pa-OK { color: #4ade80; border-color: #4ade80; } .pa-INCERTAIN { color: #f59e0b; } }
-.pa-description { color: var(--discret); }
-.pa-lignes-detail { max-height: 40vh; }
+.pa-liste { --pa-pastille: 92px; list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid var(--bord); border-radius: 6px; }
+.pa-controle { border-bottom: 1px solid var(--bord); border-left: 4px solid transparent; }
+.pa-controle:last-child { border-bottom: none; }
+.pa-bord-KO { border-left-color: var(--danger); }
+.pa-bord-INCERTAIN { border-left-color: #d97706; }
+.pa-tete { display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left; border: none;
+           border-radius: 0; background: none; padding: 8px 12px; font: inherit; color: inherit; }
+.pa-tete:hover:not(:disabled) { background: var(--choisi); }
+.pa-tete.pa-sans-cas { cursor: default; opacity: 1; }
+.pa-tete .pa-statut { margin-top: 2px; flex: none; }
+.pa-texte { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.pa-titre { font-weight: 600; }
+.pa-nom { font-family: var(--mono); font-size: 12px; color: var(--discret); }
+.pa-raison { flex-basis: 100%; }
+.pa-fleche { flex: none; color: var(--discret); transition: transform .15s; }
+.pa-controle.ouvert .pa-fleche { transform: rotate(90deg); }
+.pa-corps { padding: 0 12px 10px calc(var(--pa-pastille, 92px) + 28px); }   /* aligné sous le titre */
+.pa-groupe { margin: 4px 0; }
+.pa-tableau-cas { max-height: 40vh; }
+.pa-cas tr[tabindex] { cursor: pointer; }
+.pa-cas td { width: 1%; }
+.pa-cas td.pa-cas-texte { width: auto; white-space: normal; }
+.pa-entree { max-height: 40vh; margin-top: 8px; }

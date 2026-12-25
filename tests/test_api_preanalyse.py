@@ -94,16 +94,26 @@ class TestRoutes(Base):
         self.assertEqual(res["resume"]["ok"] + res["resume"]["ko"] + res["resume"]["incertain"], len(CONTROLES))
         self.assertTrue(res["periode"].startswith("Période : "))
 
-    def test_details_et_positions(self) -> None:
+    def test_titre_raison_et_cas(self) -> None:
         res = self.lancer()["resultat"]
         erreurs = [c for c in res["controles"] if c["nom"] == "aucune-erreur"][0]
-        self.assertEqual(erreurs["type"], "interdit")
-        self.assertEqual(erreurs["description"], "aucune ligne ERROR")
-        self.assertTrue(erreurs["details"][0].startswith("-- aucune-erreur : "))
-        self.assertEqual(len([p for p in erreurs["positions"]]), 3)   # max_details du profil
+        self.assertEqual(erreurs["titre"], "aucune ligne ERROR")
+        self.assertTrue(erreurs["raison"].endswith(" entrées trouvées, aucune n'est permise"), erreurs["raison"])
+        self.assertNotIn("type", erreurs)
+        groupe = erreurs["groupes"][0]
+        self.assertRegex(groupe["titre"], r"^\d+ entrées, les 3 plus anciennes$")
+        self.assertEqual(len(groupe["lignes"]), 3)   # max_details du profil
+        self.assertTrue(groupe["reste"].startswith("… et "))
+        lente = [c for c in res["controles"] if c["nom"] == "pas-d-erreur-lente"][0]
+        self.assertEqual(lente["titre"], "pas-d-erreur-lente")   # sans description : le nom
         rafales = [c for c in res["controles"] if c["nom"] == "pas-de-rafale"][0]
-        self.assertTrue(all(p["nom"] == "rafale.log" for p in rafales["positions"]))
-        position = erreurs["positions"][0]
+        self.assertTrue(rafales["raison"].startswith("3 rafales trouvées"), rafales["raison"])
+        self.assertTrue(all(l["lieu"].startswith("rafale.log:") for l in rafales["groupes"][0]["lignes"]))
+        activite = [c for c in res["controles"] if c["nom"] == "activite"][0]
+        silences = activite["groupes"][-1]
+        self.assertTrue(silences["titre"].startswith("5 silences, "), silences["titre"])
+        self.assertTrue(all(l["texte"].startswith("silence de ") for l in silences["lignes"]))
+        position = groupe["lignes"][0]
         reponse = self.appeler("GET", "/api/preanalyse/entree", fichier=position["fichier"], ligne=position["ligne"])
         self.assertEqual(reponse.code, 200, reponse.donnees)
         self.assertIn("ERROR", "\n".join(reponse.donnees["lignes"]))
@@ -113,7 +123,7 @@ class TestRoutes(Base):
     def test_controles_choisis_et_details(self) -> None:
         res = self.lancer(checks=["aucune-erreur"], details=1)["resultat"]
         self.assertEqual([c["nom"] for c in res["controles"]], ["aucune-erreur"])
-        self.assertEqual(len(res["controles"][0]["positions"]), 1)
+        self.assertEqual(len(res["controles"][0]["groupes"][0]["lignes"]), 1)
         travail = self.lancer(checks=["inconnu"])
         self.assertEqual(travail["statut"], "erreur")
         self.assertIn("checks[0]", " ".join(travail["messages"]))
