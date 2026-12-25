@@ -354,7 +354,7 @@ class TestServeur(unittest.TestCase):
         cookie = self.ouvrir()
         reponse, corps = self.requete("GET", "/", {"Cookie": cookie})
         self.assertEqual(reponse.status, 200)
-        self.assertIn(b"<h1>Sentinelle</h1>", corps)
+        self.assertIn(b"<title>Sentinelle</title>", corps)
         self.assertIn("default-src 'none'", reponse.getheader("Content-Security-Policy"))
         self.assertEqual(reponse.getheader("X-Content-Type-Options"), "nosniff")
         reponse, corps = self.requete("GET", "/statique/app.js", {"Cookie": cookie})

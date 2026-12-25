@@ -525,6 +525,7 @@ function choisirOnglet(nom) {
     var actif = b.dataset.onglet === nom;
     b.classList.toggle("actif", actif);
     b.setAttribute("aria-selected", String(actif));
+    if (actif) { $("titre-onglet").textContent = b.textContent.trim(); }   // titre de la barre du haut
   });
   ONGLETS.forEach(function (n) { $("onglet-" + n).hidden = n !== nom; });
   document.body.classList.toggle("mode-traj", nom === "trajectoires");   // pleine hauteur, sans défilement

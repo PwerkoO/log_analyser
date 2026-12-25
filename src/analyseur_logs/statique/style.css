@@ -1,62 +1,84 @@
 :root {
-  --fond: #f6f7f9;
-  --carte: #ffffff;
-  --texte: #1d2330;
-  --discret: #5b6475;
-  --bord: #d9dde4;
-  --accent: #2f6fde;
-  --accent-texte: #ffffff;
-  --survol: #eef3fc;
-  --choisi: #dde8fb;
-  --danger: #c0392b;
+  /* « Salle de contrôle » : un seul thème, sombre, accordé à la vue 3D (cyan, vert, ambre sur presque noir). */
+  --fond: #05080c;
+  --carte: #0a1017;
+  --champ: #070c12;
+  --texte: #dbe4ee;
+  --discret: #8a9aac;
+  --bord: #1a2633;
+  --accent: #3ad6f5;
+  --accent-texte: #03141a;
+  --survol: #0e1822;
+  --choisi: #0f2a36;
+  --danger: #ff6b78;
+  --ok: #4ade80;
+  --alerte: #f5b54a;
   --mono: "DejaVu Sans Mono", "Liberation Mono", Consolas, monospace;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --fond: #14171d;
-    --carte: #1c2029;
-    --texte: #e4e7ec;
-    --discret: #98a1b3;
-    --bord: #2d3340;
-    --accent: #6a9bf4;
-    --accent-texte: #0d1117;
-    --survol: #232a37;
-    --choisi: #283652;
-    --danger: #e57366;
-  }
+  --menu: 220px;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
   margin: 0;
-  font: 14px/1.45 system-ui, "Segoe UI", "DejaVu Sans", sans-serif;
-  background: var(--fond);
+  font: 14px/1.45 "DejaVu Sans", system-ui, "Segoe UI", sans-serif;
+  background-color: var(--fond);
+  background-image: linear-gradient(rgba(58, 214, 245, .04) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(58, 214, 245, .04) 1px, transparent 1px);
+  background-size: 32px 32px;
   color: var(--texte);
-}
-.barre {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 20px;
-  background: var(--carte);
-  border-bottom: 1px solid var(--bord);
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  min-height: 100vh;
 }
-.barre h1 { font-size: 16px; margin: 0; }
+.icone { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8;
+         stroke-linecap: round; stroke-linejoin: round; }
+.menu {
+  width: var(--menu); flex: none; position: sticky; top: 0; height: 100vh; z-index: 3;
+  display: flex; flex-direction: column; gap: 4px; padding: 18px 10px 12px;
+  background: rgba(5, 8, 12, .92); border-right: 1px solid var(--bord);
+}
+.marque { display: flex; align-items: center; gap: 10px; padding: 0 10px 20px; font-weight: 700; font-size: 17px; letter-spacing: .02em; }
+.marque .icone { width: 24px; height: 24px; color: var(--accent); }
+.menu .onglets { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.menu .onglet {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 42px; padding: 0 14px; text-align: left;
+  border: 0; border-radius: 4px; background: transparent; color: var(--discret); font-weight: 500;
+}
+.menu .onglet:hover:not(:disabled) { color: var(--texte); background: var(--survol); }
+.menu .onglet.actif { color: var(--texte); font-weight: 600; background: rgba(58, 214, 245, .10); box-shadow: inset 2px 0 0 var(--accent); }
+.menu .onglet.actif .icone { color: var(--accent); }
+.menu-pied { display: flex; flex-direction: column; gap: 8px; padding: 10px; font: 11px/1.5 var(--mono); }
+.menu-pied button { align-self: flex-start; }
+.contenu { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.barre {
+  display: flex; align-items: center; gap: 12px; padding: 14px 28px; position: sticky; top: 0; z-index: 2;
+  background: rgba(5, 8, 12, .88); border-bottom: 1px solid var(--bord);
+}
+.barre h1 { margin: 0; font: 600 13px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+/* témoin : vide = connecté (« prêt », point vert) ; sinon le message du serveur */
+.etat-connexion { display: inline-flex; align-items: center; gap: 8px; font: 12px/1.4 var(--mono); color: var(--alerte); }
+.etat-connexion::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; }
+.etat-connexion:empty { color: var(--ok); }
+.etat-connexion:empty::after { content: "prêt"; color: var(--discret); }
+@media (max-width: 900px) {   /* menu réduit aux icônes */
+  :root { --menu: 64px; }
+  .marque span, .menu .onglet span, .menu-pied #version { display: none; }
+  .marque { justify-content: center; padding: 0 0 20px; }
+  .menu .onglet { justify-content: center; padding: 0; }
+  .menu-pied { padding: 6px 0; align-items: center; }
+  .menu-pied button { align-self: center; padding: 5px 6px; font-size: 11px; }
+}
 .espace { flex: 1; }
 .discret { color: var(--discret); }
-main { max-width: 1280px; margin: 16px auto; padding: 0 16px; }
+main { width: 100%; max-width: 1320px; margin: 0 auto; padding: 20px 28px 40px; }
 .carte {
   background: var(--carte);
   border: 1px solid var(--bord);
-  border-radius: 8px;
-  padding: 12px 16px;
-  margin-bottom: 12px;
+  border-radius: 6px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
 }
-.carte h2 { margin: 0 0 8px; font-size: 15px; }
+.carte h2 { margin: 0 0 12px; font: 600 12px/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--discret); }
 .ligne { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
 .ligne.haut { align-items: flex-start; }
 .ligne.serree { margin: 0; flex-wrap: nowrap; }
@@ -90,7 +112,7 @@ main { max-width: 1280px; margin: 16px auto; padding: 0 16px; }
 input, textarea, select, button, .bouton {
   font: inherit;
   color: var(--texte);
-  background: var(--carte);
+  background: var(--champ);
   border: 1px solid var(--bord);
   border-radius: 6px;
   padding: 5px 8px;
@@ -106,7 +128,8 @@ button, .bouton { cursor: pointer; padding: 5px 12px; text-decoration: none; dis
 button:hover:not(:disabled), .bouton:hover { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
 button.lien { padding: 0; border: none; background: none; color: var(--accent); text-decoration: underline; font: inherit; }
-button.principal { background: var(--accent); color: var(--accent-texte); border-color: var(--accent); }
+button.principal { background: var(--accent); color: var(--accent-texte); border-color: var(--accent); font-weight: 600; }
+button.principal:hover:not(:disabled) { box-shadow: 0 0 14px rgba(58, 214, 245, .35); }
 #quitter:hover { border-color: var(--danger); color: var(--danger); }
 .case { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .aide { margin: 0 0 0 78px; min-height: 0; color: var(--danger); font-size: 13px; }
@@ -119,9 +142,6 @@ progress { width: 200px; height: 10px; }
 .messages p { margin: 4px 0; white-space: pre-wrap; }
 .messages .avertissement { color: var(--discret); }
 
-.onglets { display: flex; gap: 4px; margin: 4px 0 -1px; }
-.onglet { border-radius: 6px 6px 0 0; border-bottom-color: transparent; }
-.onglet.actif { background: var(--carte); font-weight: 600; }
 
 .explorateur { border: 1px solid var(--bord); border-radius: 6px; padding: 8px; margin: 6px 0 6px 78px; }
 .liste-dossier { max-height: 320px; overflow: auto; border: 1px solid var(--bord); border-radius: 4px; }
@@ -145,7 +165,7 @@ progress { width: 200px; height: 10px; }
 
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--bord); white-space: nowrap; }
-th { position: sticky; top: 0; background: var(--carte); font-weight: 600; }
+th { position: sticky; top: 0; background: var(--carte); font: 600 11px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--discret); }
 td.nombre, th.nombre { text-align: right; }
 tbody tr:hover { background: var(--survol); }
 tr.choisi { background: var(--choisi) !important; }
@@ -162,14 +182,14 @@ tr.choisi { background: var(--choisi) !important; }
   padding: 8px;
   border: 1px solid var(--bord);
   border-radius: 4px;
-  background: var(--fond);
+  background: var(--champ);
 }
 
 /* ------------------------------------------------------------------ vue 3D des trajectoires
    Un écran de suivi sombre (comme un radar) dans les deux thèmes : la scène garde ses propres couleurs. */
 .vue3d {
-  --v3-fond: #0b0f14; --v3-panneau: #121821; --v3-champ: #0d131b; --v3-bord: #243041;
-  --v3-texte: #d8dfe9; --v3-doux: #8592a6; --v3-accent: #4c9aff; --v3-cone: #ffb547;
+  --v3-fond: #05080c; --v3-panneau: #0a1017; --v3-champ: #070c12; --v3-bord: #1a2633;
+  --v3-texte: #dbe4ee; --v3-doux: #8a9aac; --v3-accent: #3ad6f5; --v3-cone: #f5b54a;
   display: flex; height: 78vh; min-height: 460px; margin-bottom: 12px;
   border: 1px solid var(--bord); border-radius: 8px; overflow: hidden;
   background: var(--v3-fond); color: var(--v3-texte); color-scheme: dark;
@@ -277,7 +297,8 @@ tr.choisi { background: var(--choisi) !important; }
 .v3-modes button.actif { background: var(--v3-accent); color: #07111f; }
 .v3-mesures { top: 10px; right: 10px; padding: 5px 10px; font: 12px/1.5 var(--mono); white-space: pre; pointer-events: none; }
 .v3-echelle { bottom: 38px; left: 10px; padding: 3px 8px; font-size: 12px; pointer-events: none; }
-.v3-aide { bottom: 10px; left: 10px; padding: 3px 8px; font-size: 12px; color: var(--v3-doux); pointer-events: none; }
+.v3-aide { bottom: 10px; left: 10px; max-width: calc(100% - 150px); padding: 3px 8px; font-size: 12px; color: var(--v3-doux);
+           pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* laisse la place à « Plein écran » */
 .v3-info { padding: 8px 10px; pointer-events: none; font: 12px/1.5 var(--mono); white-space: pre; box-shadow: 0 4px 16px rgba(0, 0, 0, .45); }
 @media (max-width: 760px) {
   .vue3d { flex-direction: column; height: auto; }
@@ -289,14 +310,12 @@ tr.choisi { background: var(--choisi) !important; }
 /* ------------------------------------------------------------------ mise en page « application »
    Onglets dans l'en-tête ; formulaire commun réduit à une ligne après un lancement (#jeu-resume) ;
    l'onglet Trajectoires occupe toute la hauteur restante, sans défilement de la page. */
-.barre .onglets { display: flex; gap: 4px; margin: 0 0 0 12px; }
-.barre .onglet { border-radius: 6px; padding: 4px 14px; }
-.barre .onglet.actif { background: var(--accent); border-color: var(--accent); color: var(--accent-texte); font-weight: 600; }
 .resume { display: flex; align-items: center; gap: 8px; padding: 8px 16px; flex-wrap: wrap; }
 .resume-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resume-texte strong { font-weight: 600; }
-body.mode-traj { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-body.mode-traj > main {
+body.mode-traj { height: 100vh; overflow: hidden; }
+body.mode-traj .contenu { height: 100vh; }
+body.mode-traj main {
   flex: 1; min-height: 0; max-width: none; width: 100%; margin: 0; padding: 8px 12px;
   display: flex; flex-direction: column; overflow: auto;
 }
@@ -364,26 +383,25 @@ textarea.code { width: 100%; font: 13px/1.45 var(--mono); }
 .ano-filtres button.choisi { border-color: var(--accent); background: var(--choisi); }
 .ano-genre { display: inline-block; padding: 0 7px; border-radius: 10px; font: 12px/1.6 system-ui, sans-serif;
              border: 1px solid var(--bord); }
-.ano-rafale { border-color: #d97706; color: #b45309; }
+.ano-rafale { border-color: var(--alerte); color: var(--alerte); }
 .ano-suivi { border-color: var(--discret); color: var(--discret); }
 .ano-manque { border-color: var(--danger); color: var(--danger); }
 .ano-incomplet { border-style: dashed; color: var(--discret); }
-@media (prefers-color-scheme: dark) { .ano-rafale { color: #f59e0b; } }
 .ano-entrees { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .ano-entrees button { font-family: var(--mono); font-size: 13px; padding: 2px 8px; }
 
 /* ---------- Onglet Pré-analyse ---------- */
 .pa-statut { display: inline-block; min-width: var(--pa-pastille, 92px); text-align: center; padding: 0 7px; border-radius: 10px;
              font: 600 12px/1.6 system-ui, sans-serif; border: 1px solid var(--bord); }
-.pa-OK { color: #15803d; border-color: #15803d; }
-.pa-KO { color: var(--danger); border-color: var(--danger); }
-.pa-INCERTAIN { color: #b45309; border-color: #d97706; }
-@media (prefers-color-scheme: dark) { .pa-OK { color: #4ade80; border-color: #4ade80; } .pa-INCERTAIN { color: #f59e0b; } }
-.pa-liste { --pa-pastille: 92px; list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid var(--bord); border-radius: 6px; }
+.pa-statut { border-radius: 999px; font-family: var(--mono); letter-spacing: .06em; }
+.pa-OK { color: var(--ok); border-color: rgba(74, 222, 128, .55); background: rgba(74, 222, 128, .10); }
+.pa-KO { color: var(--danger); border-color: rgba(255, 107, 120, .55); background: rgba(255, 107, 120, .10); }
+.pa-INCERTAIN { color: var(--alerte); border-color: rgba(245, 181, 74, .55); background: rgba(245, 181, 74, .10); }
+.pa-liste { --pa-pastille: 92px; list-style: none; padding: 0; margin: 8px 0 0; border: 1px solid var(--bord); border-radius: 6px; overflow: hidden; }
 .pa-controle { border-bottom: 1px solid var(--bord); border-left: 4px solid transparent; }
 .pa-controle:last-child { border-bottom: none; }
 .pa-bord-KO { border-left-color: var(--danger); }
-.pa-bord-INCERTAIN { border-left-color: #d97706; }
+.pa-bord-INCERTAIN { border-left-color: var(--alerte); }
 .pa-tete { display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left; border: none;
            border-radius: 0; background: none; padding: 8px 12px; font: inherit; color: inherit; }
 .pa-tete:hover:not(:disabled) { background: var(--choisi); }

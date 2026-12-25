@@ -12,19 +12,30 @@
 <script src="/statique/preanalyse.js" defer></script>
 </head>
 <body>
-<header class="barre">
-  <h1>Sentinelle</h1>
-  <nav class="onglets" role="tablist" id="onglets">
-    <button class="onglet actif" type="button" role="tab" aria-selected="true" data-onglet="recherche">Recherche</button>
-    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="anomalies">Anomalies</button>
-    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="preanalyse">Pré-analyse</button>
-    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="trajectoires">Trajectoires</button>
-    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="regles">Règles</button>
-  </nav>
+<nav class="menu" aria-label="Écrans">
+  <div class="marque">
+    <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.6-8 10-4.5-1.4-8-5-8-10V6z"/><circle cx="12" cy="11" r="3"/></svg>
+    <span>Sentinelle</span>
+  </div>
+  <div class="onglets" role="tablist" aria-orientation="vertical" id="onglets">
+    <button class="onglet actif" type="button" role="tab" aria-selected="true" data-onglet="recherche" title="Recherche"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span>Recherche</span></button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="anomalies" title="Anomalies"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 5-8 4 5"/></svg><span>Anomalies</span></button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="preanalyse" title="Pré-analyse"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 3l8 4v5c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V7z"/></svg><span>Pré-analyse</span></button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="trajectoires" title="Trajectoires"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 12l6-4"/><circle cx="12" cy="12" r="1.5"/></svg><span>Trajectoires</span></button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="regles" title="Règles"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span>Règles</span></button>
+  </div>
   <span class="espace"></span>
-  <span id="version" class="discret"></span>
-  <span id="connexion" class="discret">connexion…</span>
-  <button id="quitter" type="button">Quitter</button>
+  <div class="menu-pied">
+    <span id="version" class="discret"></span>
+    <button id="quitter" type="button">Quitter</button>
+  </div>
+</nav>
+
+<div class="contenu">
+<header class="barre">
+  <h1 id="titre-onglet">Recherche</h1>
+  <span class="espace"></span>
+  <span id="connexion" class="etat-connexion" role="status">connexion…</span>
 </header>
 
 <main>
@@ -446,6 +457,7 @@
   </section>
   </div>
 </main>
+</div>
 
 <dialog id="export" aria-labelledby="export-titre">
   <h2 id="export-titre">Exporter</h2>
