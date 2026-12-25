@@ -4,7 +4,8 @@ import os
 import unittest
 
 from analyseur_logs.config import OPERATEURS_FEUILLE
-from analyseur_logs.en_clair import (LIBELLES_OPERATEURS, feuille_en_clair, noeud_en_clair, regle_en_clair)
+from analyseur_logs.en_clair import (LIBELLES_OPERATEURS, feuille_en_clair, noeud_en_clair, noeud_en_ligne,
+                                     regle_en_clair, resume_en_clair)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -102,3 +103,51 @@ class TestRegles(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestResume(unittest.TestCase):
+    """Résumé compact des cartes : une ligne par idée, champs extraits en pastilles."""
+
+    def setUp(self) -> None:
+        with open(os.path.join(RACINE, "profiles", "exemple.json"), encoding="utf-8") as f:
+            self.regles = {r["name"]: r for r in json.load(f)["rules"]}
+
+    def test_matcher_en_une_ligne(self) -> None:
+        a, b, c = ({"field": "a", "equals": "1"}, {"field": "b", "equals": "2"}, {"contains": "x"})
+        self.assertEqual(noeud_en_ligne(a), "« a » vaut « 1 »")
+        self.assertEqual(noeud_en_ligne({"all": [a, {"any": [b, c]}]}),
+                         "« a » vaut « 1 » et (« b » vaut « 2 » ou le texte contient « x »)")
+        self.assertEqual(noeud_en_ligne({"not": {"any": [a, b]}}), "pas (« a » vaut « 1 » ou « b » vaut « 2 »)")
+        self.assertEqual(noeud_en_ligne({"all": [a]}), "« a » vaut « 1 »")   # groupe d'un seul : sans parenthèses
+        self.assertEqual(noeud_en_ligne({"all": []}), "toujours")
+        self.assertEqual(noeud_en_ligne({"any": []}), "jamais")
+        self.assertEqual(noeud_en_ligne(None), "null")
+        self.assertEqual(noeud_en_ligne({"all": "x"}), '{"all": "x"}')
+
+    def test_regle_d_extraction_en_pastilles(self) -> None:
+        resume = resume_en_clair(self.regles["extraire-mesures"])
+        self.assertEqual([l["libelle"] for l in resume["lignes"]], ["retient"])
+        noms = {p["nom"]: p for p in resume["pastilles"]}
+        self.assertEqual(noms["duree"]["type"], "durée")
+        self.assertEqual(noms["cpu"]["type"], "décimal")
+        self.assertIn("duree=(?P<v>\\S+?)ms", noms["duree"]["detail"])   # regex au survol
+
+    def test_fenetre_et_sequence(self) -> None:
+        resume = resume_en_clair(self.regles["rafale-erreurs"])
+        self.assertEqual(resume["lignes"], [{"libelle": "seuil", "texte": "au moins 5 entrées en 1min par host"},
+                                            {"libelle": "compte", "texte": "« level » vaut « ERROR »"}])
+        self.assertEqual(resume["pastilles"], [])
+        lignes = resume_en_clair(self.regles["requete-sans-reponse"])["lignes"]
+        self.assertEqual([l["libelle"] for l in lignes], ["A", "sans B", "délai"])
+        self.assertEqual(lignes[2]["texte"], "30s, même req_id")
+        lignes = resume_en_clair(self.regles["requete-repondue"])["lignes"]
+        self.assertEqual(lignes[1]["libelle"], "puis B")
+
+    def test_regles_abimees(self) -> None:
+        self.assertEqual(resume_en_clair([1]), {"lignes": [{"libelle": "règle", "texte": "[1]"}], "pastilles": []})
+        self.assertEqual(resume_en_clair({"kind": "bizarre"})["lignes"], [{"libelle": "type", "texte": 'inconnu "bizarre"'}])
+        self.assertEqual(resume_en_clair({"name": "x", "match": 3, "action": "tuer"})["lignes"],
+                         [{"libelle": "retient", "texte": "3"}, {"libelle": "action", "texte": '"tuer"'}])
+        resume = resume_en_clair({"action": "extract", "fields": {"a": 3, "b": {"regex": "(?P<v>x)"}}})
+        self.assertEqual([(p["nom"], p["type"]) for p in resume["pastilles"]], [("a", "?"), ("b", "texte")])
+        self.assertEqual(resume_en_clair({"kind": "window"})["lignes"][0]["texte"], "au moins ? entrées en ?")

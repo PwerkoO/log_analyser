@@ -353,8 +353,18 @@ body .vue3d.plein-cadre, body.mode-traj .vue3d.plein-cadre { position: fixed; in
 .rg-tete button { padding: 2px 8px; }
 .rg-kind { white-space: nowrap; flex: none; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--discret);
            border: 1px solid var(--bord); border-radius: 10px; padding: 1px 7px; }
-.rg-recit { margin: 4px 0 2px; padding-left: 18px; font-size: 13px; }
-.rg-recit ul { padding-left: 18px; }
+/* Résumé d'une carte : « libellé  texte » sur une ligne, puis les champs extraits en pastilles « nom · type ». */
+.rg-resume { margin: 6px 0 2px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.rg-ligne { margin: 0; display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.rg-libelle { flex: none; width: 64px; font: 11px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--discret); }
+.rg-texte-ligne { min-width: 0; overflow-wrap: anywhere; }
+.rg-pastilles { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rg-pastilles .rg-libelle { margin-right: 2px; }
+button.rg-pastille { display: inline-flex; align-items: baseline; gap: 0; padding: 0; border: 1px solid var(--bord);
+                     border-radius: 4px; background: var(--champ); font: 12px/1.6 var(--mono); overflow: hidden; }
+button.rg-pastille:hover, button.rg-pastille:focus-visible { border-color: var(--accent); }
+.rg-p-nom { padding: 0 7px; color: var(--texte); }
+.rg-p-type { padding: 0 7px; color: var(--accent); border-left: 1px solid var(--bord); background: rgba(58, 214, 245, .06); }
 .rg-regle .erreur { margin: 2px 0; font-size: 13px; }
 #rg-editeur h3, #rg-editeur h4 { margin: 6px 0; }
 #rg-editeur h4 { font-size: 13px; color: var(--discret); text-transform: uppercase; letter-spacing: .05em; }

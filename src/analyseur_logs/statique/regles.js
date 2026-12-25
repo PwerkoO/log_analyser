@@ -9,7 +9,7 @@ window.Regles = (function () {
   var r = {
     vue: null,          // dernière réponse de GET /api/regles (ou de l'enregistrement)
     regles: [],         // règles courantes, en JSON de la grammaire
-    enClair: [],        // leur récit en français (calculé par le serveur)
+    resumes: [],        // leur résumé en français : lignes « libellé : texte » et pastilles (calculé par le serveur)
     erreurs: [],        // erreurs de validation du profil courant [{champ, message}]
     texte: "",          // texte complet correspondant (recomposé par le serveur)
     modifie: false,
@@ -57,7 +57,7 @@ window.Regles = (function () {
   function charger(vue) {
     r.vue = vue;
     r.regles = vue.regles.map(function (x) { return x.json; });
-    r.enClair = vue.regles.map(function (x) { return x.en_clair; });
+    r.resumes = vue.regles.map(function (x) { return x.resume; });
     r.erreurs = vue.erreurs;
     r.texte = vue.texte;
     r.modifie = false;
@@ -124,14 +124,32 @@ window.Regles = (function () {
     if (!r.erreurs.length && r.modifie) { zone.appendChild(element("p", "✓ profil valide (pas encore enregistré)", "ok rg-general")); }
   }
 
-  function recit(p) {
-    var li = element("li", p.texte);
-    if (p.enfants.length) {
-      var ul = element("ul");
-      p.enfants.forEach(function (e) { ul.appendChild(recit(e)); });
-      li.appendChild(ul);
+  // Résumé d'une carte : « retient : … » (ou seuil, A, B…), puis les champs extraits en pastilles « nom · type ».
+  // Le détail d'un champ (source, regex) est au survol ; un clic ouvre l'éditeur sur ce champ.
+  function resume(i) {
+    var bloc = element("div", null, "rg-resume");
+    var res = r.resumes[i] || { lignes: [], pastilles: [] };
+    res.lignes.forEach(function (l) {
+      var p = element("p", null, "rg-ligne");
+      p.appendChild(element("span", l.libelle, "rg-libelle"));
+      p.appendChild(element("span", l.texte, "rg-texte-ligne"));
+      bloc.appendChild(p);
+    });
+    if (res.pastilles.length) {
+      var zone = element("div", null, "rg-pastilles");
+      zone.appendChild(element("span", "extrait", "rg-libelle"));
+      res.pastilles.forEach(function (c, k) {
+        var b = element("button", null, "rg-pastille");
+        b.type = "button";
+        b.appendChild(element("span", c.nom, "rg-p-nom"));
+        b.appendChild(element("span", c.type, "rg-p-type"));
+        b.title = c.detail + " — cliquer pour le modifier";
+        b.addEventListener("click", function (ev) { ev.stopPropagation(); ouvrirEditeur(i, k); });
+        zone.appendChild(b);
+      });
+      bloc.appendChild(zone);
     }
-    return li;
+    return bloc;
   }
 
   function bouton(texte, titre, action) {
@@ -163,10 +181,7 @@ window.Regles = (function () {
       tete.appendChild(bas);
       tete.appendChild(bouton("Supprimer", "retirer cette règle du profil", function () { supprimer(i); }));
       carte.appendChild(tete);
-      var ul = element("ul", null, "rg-recit");
-      var p = r.enClair[i];
-      if (p) { p.enfants.forEach(function (e) { ul.appendChild(recit(e)); }); }
-      carte.appendChild(ul);
+      carte.appendChild(resume(i));
       erreurs.forEach(function (e) { carte.appendChild(element("p", e.champ + " : " + e.message, "erreur")); });
       carte.title = "cliquer pour ouvrir la règle dans l'éditeur";
       carte.addEventListener("click", function () { ouvrirEditeur(i); });
@@ -192,7 +207,7 @@ window.Regles = (function () {
         r.texte = d.texte;
         if (d.lisible) {
           r.regles = d.regles.map(function (x) { return x.json; });
-          r.enClair = d.regles.map(function (x) { return x.en_clair; });
+          r.resumes = d.regles.map(function (x) { return x.resume; });
         }
         if (apres) { apres(d); }
         afficher();
@@ -232,7 +247,8 @@ window.Regles = (function () {
 
   // ------------------------------------------------------------------ éditeur d'une règle
 
-  function ouvrirEditeur(i) {
+  // champ : rang d'un champ extrait à mettre sous le curseur (clic sur sa pastille), sinon rien.
+  function ouvrirEditeur(i, champ) {
     r.choisi = i;
     var regle = r.regles[i], kind = kindDe(regle);
     $("rg-editeur").hidden = false;
@@ -260,6 +276,11 @@ window.Regles = (function () {
     afficherListe();
     majColonnes();
     $("rg-editeur").scrollIntoView({ block: "nearest" });
+    var ligne = typeof champ === "number" && formulaire ? $("rg-extraits").children[champ] : null;
+    if (ligne) {
+      ligne.scrollIntoView({ block: "nearest" });
+      ligne.querySelector(".rg-x-regex").focus();
+    }
   }
 
   function fermerEditeur() {

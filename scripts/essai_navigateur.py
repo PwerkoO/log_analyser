@@ -228,6 +228,12 @@ def scenario_regles(ctx: Contexte) -> None:
     ctx.verifier("✓ enregistré dans" in str(message), "enregistré", str(message)[:100])
     ctx.verifier(empreintes(ctx.profils).get("controle-exemple.json") != avant, "la copie du profil a changé")
     ctx.verifier(glob.glob(copie + ".*.bak"), "copie .bak datée de l'ancienne version")
+    pastilles = ctx.js("document.querySelectorAll('#rg-liste .rg-pastille').length")
+    ctx.verifier(bool(pastilles), "champs extraits en pastilles", pastilles)
+    if pastilles:
+        ctx.js("document.querySelector('#rg-liste .rg-pastille').click(); 1")
+        ctx.attendre("document.activeElement && document.activeElement.classList.contains('rg-x-regex')")
+        ctx.verifier(True, "clic sur une pastille : éditeur ouvert sur sa regex")
     ailleurs = os.path.join(ctx.tmp, "ailleurs", "hors-dossier.json")
     os.makedirs(os.path.dirname(ailleurs), exist_ok=True)
     shutil.copy(os.path.join(RACINE, "profiles", "exemple.json"), ailleurs)

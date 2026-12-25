@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from analyseur_logs.config import (OPERATEURS_FEUILLE, OPERATEURS_TEXTE, TYPES, TYPES_PAR_OPERATEUR, Profil, RegleEntree, RegleFenetre,
                                    RegleSequence)
-from analyseur_logs.en_clair import LIBELLES_OPERATEURS, NOMS_TYPES, regle_en_clair
+from analyseur_logs.en_clair import LIBELLES_OPERATEURS, NOMS_TYPES, regle_en_clair, resume_en_clair
 from analyseur_logs.valeurs import UNITES_CHAMP
 from analyseur_logs.recherche import CHAMP_PAR_DEFAUT, Trouvaille
 from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
@@ -195,7 +195,7 @@ def vue_regle(index: int, regle: Any) -> Dict[str, Any]:
     nom = regle.get("name") if isinstance(regle, dict) else None
     kind = regle.get("kind", "entry") if isinstance(regle, dict) else None
     return {"index": index, "nom": nom if isinstance(nom, str) else "", "kind": kind if isinstance(kind, str) else "?",
-            "en_clair": regle_en_clair(regle), "json": regle}
+            "en_clair": regle_en_clair(regle), "resume": resume_en_clair(regle), "json": regle}
 
 
 def regles_du_texte(texte: str) -> Optional[List[Any]]:
