@@ -387,7 +387,7 @@ function majResume() {
   zone.appendChild(element("strong", "Profil "));
   zone.appendChild(document.createTextNode(($("profil").value.trim() || "—") + " · "));
   zone.appendChild(element("strong", "Fichiers "));
-  zone.appendChild(document.createTextNode((fichiers.length === 1 ? fichiers[0] : fichiers.length + " ligne(s)") + " · "));
+  zone.appendChild(document.createTextNode((fichiers.length === 1 ? fichiers[0] : fichiers.length ? fichiers.length + " fichiers ou dossiers" : "—") + " · "));
   zone.appendChild(element("strong", "Période "));
   zone.appendChild(document.createTextNode(depuis || jusqua ? (depuis || "début") + " → " + (jusqua || "fin") : "tout"));
   zone.title = fichiers.join("\n");
