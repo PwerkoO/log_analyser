@@ -738,7 +738,7 @@ def _trajectoires(args: argparse.Namespace) -> int:
     trajectoires.parametres(profil)  # profil sans section : erreur avant toute lecture
     depuis, jusqua = bornes_periode(args.depuis, args.jusqua, NOMS_CLI, SOURCE_TRAJECTOIRES)
     fichiers = _fichiers(args)
-    _refuser_sortie_sur_log(fichiers, args.output, SOURCE_TRAJECTOIRES)
+    _refuser_sortie_sur_entree(fichiers, args.profil, args.output, SOURCE_TRAJECTOIRES)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     _sortie_tolerante()
     scene, bilan = trajectoires.analyser(
@@ -1053,7 +1053,7 @@ def _report(args: argparse.Namespace) -> int:
     filtre = filtre_anomalies(profil, regles, depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     fichiers = _fichiers(args)
-    _refuser_sortie_sur_log(fichiers, args.output, SOURCE_REPORT)
+    _refuser_sortie_sur_entree(fichiers, args.profil, args.output, SOURCE_REPORT)
     _sortie_tolerante()
     try:
         analyse = Analyse(
@@ -1377,7 +1377,7 @@ def _preanalyse(args: argparse.Namespace) -> int:
     demande = DemandePreanalyse(retenus, depuis, jusqua, args.details)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     fichiers = _fichiers(args)
-    _refuser_sortie_sur_log(fichiers, args.output, SOURCE_PREANALYSE)
+    _refuser_sortie_sur_entree(fichiers, args.profil, args.output, SOURCE_PREANALYSE)
     _sortie_tolerante()
     with Analyse(
         fichiers,
@@ -1524,10 +1524,12 @@ def _log_confondu(args: argparse.Namespace) -> Optional[str]:
     return None
 
 
-def _refuser_sortie_sur_log(fichiers: List[str], sortie: Optional[str], source: str) -> None:
-    """`-o` ne doit jamais écraser un des logs lus : `ErreurConfig` sur `--output` sinon."""
+def _refuser_sortie_sur_entree(fichiers: List[str], profil: str, sortie: Optional[str], source: str) -> None:
+    """`-o` ne doit jamais écraser le profil ni un des logs lus : `ErreurConfig` sur `--output` sinon."""
     if sortie is None:
         return
+    if _meme_fichier(profil, sortie):
+        raise _erreur_option("--output", "désigne le profil %s : choisissez un autre fichier" % profil, source)
     for chemin in fichiers:
         if _meme_fichier(chemin, sortie):
             raise _erreur_option(
