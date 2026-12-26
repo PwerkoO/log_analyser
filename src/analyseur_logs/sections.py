@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Dict, Iterator, List, Optional, Sequence, Union
 
 from analyseur_logs.anomalies import Detecteur
+from analyseur_logs.config import Regle
 from analyseur_logs.detection import INCOMPLET, Detection
 from analyseur_logs.execution import CalculExecution
 from analyseur_logs.moteur import REGLE, Evenement
@@ -170,15 +171,15 @@ def _section_entree(
 def _section_multi(
     analyse: Analyse,
     calcul: CalculExecution,
-    regle: object,
+    regle: Regle,
     source: Iterator[Evenement],
     jusqua: Optional[int],
     limite: Optional[int],
     garder: int,
     sans_incomplets: bool,
 ) -> Section:
-    nom = getattr(regle, "name")
-    section = Section(nom, getattr(regle, "kind"))
+    nom = regle.name
+    section = Section(nom, regle.kind)
     detecteur = Detecteur(calcul.profil, [nom], garder)
 
     def elements() -> Iterator[Element]:
@@ -202,7 +203,7 @@ def _section_multi(
         yield from passer(detecteur.fin_de_flux(analyse, jusqua, False))
         section.total = detecteur.detections.get(nom, 0)
         section.incomplets = detecteur.incomplets.get(nom, 0)
-        section.pertes = detecteur.pertes(getattr(regle, "index"))
+        section.pertes = detecteur.pertes(regle.index)
         if limite is not None and section.total > limite:
             section.limite_atteinte = True
 

@@ -17,3 +17,16 @@ ignore = [
     "B904",   # `raise ... from` : ces erreurs deviennent un message français, la cause y est déjà
     "B905",   # `zip(strict=)` : à mettre au cas par cas, il changerait le comportement
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E731"]   # petites fonctions `f = lambda ...` locales à un test
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/analyseur_logs", "scripts"]
+mypy_path = "src:scripts"
+explicit_package_bases = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+warn_unused_ignores = true
+warn_redundant_casts = true

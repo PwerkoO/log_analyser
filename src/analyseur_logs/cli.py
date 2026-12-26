@@ -368,7 +368,7 @@ def _ordonner_groupes(parseur: ParseurFr) -> None:
     parseur.trier_groupes(rang)
 
 
-def _sous_commande(sous: Any, nom: str, parents: List[argparse.ArgumentParser]) -> argparse.ArgumentParser:
+def _sous_commande(sous: Any, nom: str, parents: List[argparse.ArgumentParser]) -> ParseurFr:
     description, epilogue = DESCRIPTIONS[nom]
     return sous.add_parser(nom, parents=parents, help=AIDE_COMMANDES[nom], description=description, epilog=epilogue)
 
@@ -1171,7 +1171,7 @@ def _anomalies(args: argparse.Namespace) -> int:
         noms = noms_fichiers_courts(a.fichiers)
         avec_ms = date_a_millisecondes(a.profil)
         arrete = [False]
-        flux = detecteur.flux(a, jusqua, args.sans_incomplets)
+        flux = detecteur.flux(a, jusqua, args.sans_incomplets)  # type: Iterator[Detection]
         if not args.count and not args.yes:
             flux = _surveiller(flux, arrete)
         if args.count:
@@ -1309,7 +1309,8 @@ def _afficher_run(
             print(ligne_entete_section(section))
         rendus = 0
         incomplets_separes = False
-        for element in section.elements:
+        elements = section.elements  # type: Iterator[Any]  # Trouvaille ou Detection, selon section.genre
+        for element in elements:
             if (
                 section.genre != "entry"
                 and interactif
@@ -1514,7 +1515,7 @@ def _log_confondu(args: argparse.Namespace) -> Optional[str]:
         )
     except ErreurLecture:
         analyses = list(getattr(args, "fichiers", []) or [])  # l'erreur sera dite par la commande elle-même
-    candidats = [("un log à analyser", c) for c in analyses]
+    candidats = [("un log à analyser", c) for c in analyses]  # type: List[Tuple[str, Optional[str]]]
     candidats.append(("le fichier de sortie du rapport (-o)", getattr(args, "output", None)))
     candidats.append(("le profil", getattr(args, "profil", None)))
     for nature, chemin in candidats:

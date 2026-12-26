@@ -24,7 +24,7 @@ import glob
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Iterator, List, Optional, Sequence, Tuple
+from typing import Callable, Generator, Iterator, List, Optional, Sequence, Tuple
 
 from analyseur_logs import moteur
 from analyseur_logs.config import Profil, charger_profil_texte
@@ -132,7 +132,8 @@ def elargir_dossiers(
         erreurs = []  # type: List[str]
 
         def signaler(e: OSError) -> None:
-            erreurs.append("%s (%s)" % (e.filename or chemin, e.strerror or e))
+            # appelée seulement par le os.walk qui suit, dans le même tour de boucle
+            erreurs.append("%s (%s)" % (e.filename or chemin, e.strerror or e))  # noqa: B023
 
         for dossier, sous_dossiers, fichiers in os.walk(chemin, onerror=signaler):
             sous_dossiers[:] = sorted(d for d in sous_dossiers if not d.startswith(".")) if recursif else []
@@ -357,7 +358,7 @@ def processus_effectifs(demandes: int, nb_fichiers: int) -> int:
     if demandes >= 1:
         return min(demandes, max(nb_fichiers, 1))
     try:
-        processeurs = len(os.sched_getaffinity(0))  # type: ignore[attr-defined]
+        processeurs = len(os.sched_getaffinity(0))
     except AttributeError:
         processeurs = os.cpu_count() or 1
     return max(1, min(nb_fichiers, processeurs, PROCESSUS_MAX))
@@ -683,7 +684,7 @@ class Analyse:
         for evenement in self.evenements():
             yield decoder(evenement)
 
-    def evenements(self) -> Iterator[Evenement]:
+    def evenements(self) -> Generator[Evenement, None, None]:
         """Flux des événements triés par `(t, fichier, lineno, regle)` (paresseux).
 
         À consommer une seule fois (une fusion par passes supprime les suites lues). Annulable

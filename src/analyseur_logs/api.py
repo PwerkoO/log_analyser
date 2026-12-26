@@ -71,6 +71,7 @@ from analyseur_logs.demandes import (
 )
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ErreurLecture
+from analyseur_logs.pagination import Cahier
 from analyseur_logs.profils import avertissement_ancienne_variable, lister_profils, raison_sans_profil, resoudre_profil
 from analyseur_logs.rendu_html import page_html_preanalyse
 from analyseur_logs.report import (
@@ -468,9 +469,10 @@ class Api:
 
     def anomalies_export(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         resultat, regle = self._anomalies(parametres)
-        if resultat.cahier(regle) is None:
+        cahier = resultat.cahier(regle)
+        if cahier is None:
             return _message(409, "analyse sans liste de détections (comptage seulement)")
-        flux = _flux_csv_detections(resultat, regle)
+        flux = _flux_csv_detections(resultat, regle, cahier)
         premier = next(flux)
         return Reponse(
             200,
@@ -550,14 +552,15 @@ class Api:
             resultat = self._resultat()
             if resultat.cahier is None:
                 raise ErreurParametre(409, "recherche sans liste de résultats (comptage seulement)")
-            return "recherche", "csv", _flux_csv(resultat)
+            return "recherche", "csv", _flux_csv(resultat, resultat.cahier)
         if quoi == "anomalies":
             if regle is not None and not isinstance(regle, str):
                 raise ErreurParametre(400, "« regle » : nom de règle (texte) attendu")
             ano, nom = self._anomalies({"regle": [regle or ""]})
-            if ano.cahier(nom) is None:
+            cahier = ano.cahier(nom)
+            if cahier is None:
                 raise ErreurParametre(409, "analyse sans liste de détections (comptage seulement)")
-            return ("anomalies-" + nom if nom else "anomalies"), "csv", _flux_csv_detections(ano, nom)
+            return ("anomalies-" + nom if nom else "anomalies"), "csv", _flux_csv_detections(ano, nom, cahier)
         if quoi == "preanalyse-csv":
             return "pre-analyse", "csv", iter([_octets_csv_preanalyse(self._preanalyse().synthese)])
         if quoi == "preanalyse-html":
@@ -764,7 +767,7 @@ class Api:
         resultat = self._resultat()
         if resultat.cahier is None:
             return _message(409, "recherche sans liste de résultats (comptage seulement)")
-        flux = _flux_csv(resultat)
+        flux = _flux_csv(resultat, resultat.cahier)
         premier = next(flux)  # ouvre la lecture tout de suite : un résultat déjà remplacé donne un 409
         return Reponse(
             200,
@@ -818,7 +821,7 @@ def _octets_csv_preanalyse(synthese: Any) -> bytes:
 
 
 def _par_lots(
-    lecture: Any, page: Callable[[int, int], List[Any]], ecrire: Callable[[List[Any], io.StringIO, bool], None]
+    lecture: Any, page: Callable[[int, int], List[Any]], ecrire: Callable[[List[Any], io.StringIO, bool], int]
 ) -> Iterator[bytes]:
     """CSV par morceaux de `LOT_EXPORT` lignes, sans jamais tout garder en mémoire ; BOM pour les tableurs.
 
@@ -841,13 +844,12 @@ def _par_lots(
             debut += len(elements)
 
 
-def _flux_csv_detections(resultat: ResultatAnomalies, regle: Optional[str]) -> Iterator[bytes]:
+def _flux_csv_detections(resultat: ResultatAnomalies, regle: Optional[str], cahier: Cahier) -> Iterator[bytes]:
     """Détections en CSV par lots (`_par_lots`) ; avec « toutes les entrées », colonne `entrees` comme
     `anomalies --details --format csv`."""
     noms = noms_fichiers_courts(resultat.fichiers)
     avec_ms = date_a_millisecondes(resultat.profil)
     cles = cles_des_regles(resultat.profil)
-    cahier = resultat.cahier(regle)
     details = resultat.formulaire.details
     return _par_lots(
         resultat.lecture(),
@@ -856,12 +858,11 @@ def _flux_csv_detections(resultat: ResultatAnomalies, regle: Optional[str]) -> I
     )
 
 
-def _flux_csv(resultat: ResultatRecherche) -> Iterator[bytes]:
+def _flux_csv(resultat: ResultatRecherche, cahier: Cahier) -> Iterator[bytes]:
     """Résultats de la recherche en CSV par lots (`_par_lots`)."""
     noms = noms_fichiers_courts(resultat.fichiers)
     avec_ms = date_a_millisecondes(resultat.profil)
     decoder = resultat.decodeur()
-    cahier = resultat.cahier
     return _par_lots(
         resultat.lecture(),
         lambda debut, n: [decoder(e) for e in cahier.page(debut, n)],

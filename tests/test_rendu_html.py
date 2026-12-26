@@ -22,7 +22,7 @@ MESSAGES = [
     "</style><b>gras</b>",
     "a&b &amp; &lt;",
     "=cmd|' /C calc'!A0",
-    "rtl‮txt.exe",
+    "rtl\u202etxt.exe",
     "\x1b[31mrouge\x1b[0m",
     "nul\x00octet",
     "javascript:alert(1)",
@@ -54,7 +54,7 @@ def log_hostile(dossier: str) -> Tuple[str, str]:
     """(profil, log) : hôte et messages hostiles, une rafale (même hôte) pour la section anomalies."""
     profil = {
         "version": 1,
-        "name": "<b>profil</b>‮",
+        "name": "<b>profil</b>\u202e",
         "start_line": r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<host>\S+) (?P<message>.*)$",
         "fields": {"date": {"type": "date"}},
         "date_format": "%Y-%m-%d %H:%M:%S",
@@ -209,7 +209,7 @@ class TestPageHostile(unittest.TestCase):
         self.assertNotIn("unsafe-eval", csp[0])
 
     def test_caracteres_de_controle_et_bidirectionnels_remplaces(self) -> None:
-        self.assertNotIn("‮", self.page)
+        self.assertNotIn("\u202e", self.page)
         self.assertNotIn("\x1b", self.page)
         self.assertNotIn("\x00", self.page)
         self.assertIn("rtl txt.exe", "".join(self.lecture.textes))

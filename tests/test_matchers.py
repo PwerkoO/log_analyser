@@ -439,7 +439,6 @@ class TestCheminsRapidesTexte(unittest.TestCase):
                     self.assertIs(self.feuille(champ, op, lit)(e), attendu)
 
     def test_multi_lignes_line_voit_la_premiere(self) -> None:
-        e = entree(lignes=["abcd", "efgh"])
         cas = [
             ("regex", "d$", True),
             ("regex", "efgh", False),

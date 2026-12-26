@@ -25,8 +25,9 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
+from functools import partial
 from operator import itemgetter
-from typing import Any, BinaryIO, Callable, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, BinaryIO, Callable, Generator, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from analyseur_logs.moteur import Evenement
 
@@ -268,7 +269,7 @@ class DossierSession:
                 premiere.append(info[1] if isinstance(info, tuple) else info)
 
         if sys.version_info >= (3, 12):
-            shutil.rmtree(chemin, onexc=garder)  # type: ignore[call-arg]
+            shutil.rmtree(chemin, onexc=garder)
         else:
             shutil.rmtree(chemin, onerror=garder)
         if not os.path.lexists(chemin):
@@ -296,8 +297,8 @@ class EcrivainSuite:
         if not evenements:
             return
         if self._premier is None:
-            self._premier = evenements[0][:4]  # type: ignore[assignment]
-        self._dernier = evenements[-1][:4]  # type: ignore[assignment]
+            self._premier = evenements[0][:4]
+        self._dernier = evenements[-1][:4]
         try:
             for debut in range(0, len(evenements), BLOC):
                 marshal.dump(evenements[debut : debut + BLOC], self._f, 4)  # type: ignore[arg-type]
@@ -455,7 +456,7 @@ class TrieurFichier:
         if self._principale is None:
             self._principale = EcrivainSuite(self._session.nouveau(self._prefixe))
         self._principale.ecrire(bas)
-        self._dernier = bas[-1][:4]  # type: ignore[assignment]
+        self._dernier = bas[-1][:4]
 
     def _vider_retard(self) -> None:
         if not self._retard:
@@ -502,10 +503,10 @@ class _Source:
 
 
 def _sources(suites: Sequence[Suite], memoire: Sequence[List[Evenement]]) -> List[_Source]:
-    sources = [_Source(s.premier, s.dernier, (lambda s=s: lire_suite(s)), s) for s in suites if s.n]
+    sources = [_Source(s.premier, s.dernier, partial(lire_suite, s), s) for s in suites if s.n]
     for liste in memoire:
         if liste:
-            sources.append(_Source(liste[0][:4], liste[-1][:4], (lambda liste=liste: iter(liste))))  # type: ignore[misc]
+            sources.append(_Source(liste[0][:4], liste[-1][:4], partial(iter, liste)))
     return sources
 
 
@@ -526,7 +527,7 @@ def _ecrire_flux(flux: Iterable[Evenement], ecrivain: EcrivainSuite) -> Suite:
 
 def fusionner(
     suites: Sequence[Suite], memoire: Sequence[List[Evenement]], session: DossierSession, fusion_max: int = 64
-) -> Iterator[Evenement]:
+) -> Generator[Evenement, None, None]:
     """Flux unique trié des suites et des listes triées en mémoire.
 
     Sources aux intervalles disjoints (rotation de logs ordinaire) : simple concaténation, sans
@@ -551,7 +552,7 @@ def fusionner(
                         os.remove(s.suite.chemin)
                     except OSError:
                         pass
-            sources.append(_Source(nouvelle.premier, nouvelle.dernier, (lambda n=nouvelle: lire_suite(n)), nouvelle))
+            sources.append(_Source(nouvelle.premier, nouvelle.dernier, partial(lire_suite, nouvelle), nouvelle))
         if not sources:
             return
         if len(sources) == 1:

@@ -11,13 +11,14 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Iterator
 
 RACINE = Path(__file__).resolve().parent.parent
 DOSSIERS = ["src", "tests", "scripts"]
 CIBLE = (3, 12)
 
 
-def fichiers_python():
+def fichiers_python() -> Iterator[Path]:
     for d in DOSSIERS:
         yield from sorted((RACINE / d).rglob("*.py"))
 

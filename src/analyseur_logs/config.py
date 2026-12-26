@@ -1271,6 +1271,7 @@ class _Validateur:
                         _cle(chemin, cle),
                         "clé inconnue pour une règle « %s »%s" % (kind, suggestion_proche(cle, admises)),
                     )
+        regle = None  # type: Optional[Regle]
         if kind == "entry":
             regle = self.regle_entree(i, r, name if isinstance(name, str) else "")
         elif kind == "window":
@@ -1672,10 +1673,10 @@ class _Validateur:
                 self.err(_cle(chemin, cle), "clé inconnue" + suggestion_proche(cle, CLES_CONES))
         regle = self.regle_d_entree(v, chemin, par_nom)
         type_ = self.champ_lu(v, "type", chemin, ("str", "int"), obligatoire=False)
-        angles = [
-            self.champ_lu(v, cle, chemin, ("int", "float"))
-            for cle in ("azimuth_start", "azimuth_end", "elevation_start", "elevation_end")
-        ]
+        azimut_debut = self.champ_lu(v, "azimuth_start", chemin, ("int", "float"))
+        azimut_fin = self.champ_lu(v, "azimuth_end", chemin, ("int", "float"))
+        elevation_debut = self.champ_lu(v, "elevation_start", chemin, ("int", "float"))
+        elevation_fin = self.champ_lu(v, "elevation_end", chemin, ("int", "float"))
         portee = v.get("range", _MANQUANT)
         if portee is _MANQUANT:
             self.err(_cle(chemin, "range"), "obligatoire (portée des cônes, dans l'unité des positions)")
@@ -1693,17 +1694,19 @@ class _Validateur:
             if "id" not in v:
                 self.err(_cle(chemin, "results"), "exige « id » (champ qui porte l'id de chaque cône)")
             resultats = self.resultats_cones(v["results"], _cle(chemin, "results"), par_nom)
-        if len(self.erreurs) != avant or regle is None or None in angles or affichage is None:
+        if len(self.erreurs) != avant or regle is None or affichage is None:
+            return None
+        if azimut_debut is None or azimut_fin is None or elevation_debut is None or elevation_fin is None:
             return None
         return ParamCones(
             regle,
             type_,
-            angles[0],
-            angles[1],
-            angles[2],
-            angles[3],
+            azimut_debut,
+            azimut_fin,
+            elevation_debut,
+            elevation_fin,
             float(portee),
-            affichage,  # type: ignore
+            affichage,
             types,
             id_,
             resultats,
@@ -1871,7 +1874,7 @@ class _Validateur:
     def feuille(self, d: Dict[str, Any], operateur: str, chemin: str) -> Optional[Feuille]:
         avant = len(self.erreurs)
         cop = _cle(chemin, operateur)
-        nom_champ = "_raw"
+        nom_champ = "_raw"  # type: Optional[str]
         champ = None  # type: Optional[ChampConnu]
         if "field" in d:
             nom_champ = d["field"]
@@ -1932,7 +1935,7 @@ class _Validateur:
                     _cle(chemin, "ignore_case"),
                     "« ignore_case » s'applique aux opérateurs de texte sur un champ de type str",
                 )
-        if len(self.erreurs) > avant:
+        if len(self.erreurs) > avant or nom_champ is None:
             return None
         return Feuille(operateur, nom_champ, type_, valeur, regex, ignore_case, chemin)
 

@@ -14,7 +14,7 @@ if sys.version_info < PYTHON_MINIMUM:
 PYTHON_CIBLE = (3, 12)  # écrit et vérifié pour cette version : une autre est acceptée mais signalée
 
 
-def avertissement_python(version: Sequence[int]) -> Optional[str]:
+def avertissement_python(version: Sequence[int | str]) -> Optional[str]:
     """Message si `version` (comme `sys.version_info`) n'est pas la cible ; None pour un 3.12.x."""
     if tuple(version[:2]) == PYTHON_CIBLE:
         return None

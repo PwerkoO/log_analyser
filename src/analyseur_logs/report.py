@@ -216,7 +216,7 @@ def _cellule(type_: str, valeur: Any, avec_ms: bool) -> Any:
 
 
 def ecrire_csv(
-    trouvailles: Sequence[Trouvaille],
+    trouvailles: Iterable[Trouvaille],
     sortie: TextIO,
     fichiers_courts: Sequence[str],
     champs: Sequence[str],

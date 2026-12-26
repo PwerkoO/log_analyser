@@ -402,7 +402,7 @@ def _groupes_verdict(v: Any, noms: Sequence[str], cles: Any, avec_ms: bool) -> L
             "date": formater_date(horodatage_de(t), avec_ms),
             "texte": texte,
             "lieu": lieu or ("%s:%d" % (noms[fichier], numero) if fichier is not None and numero is not None else ""),
-        }
+        }  # type: Dict[str, Any]
         if fichier is not None and numero is not None:
             vue.update(fichier=fichier, ligne=numero)
         return vue

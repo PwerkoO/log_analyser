@@ -69,7 +69,9 @@ def ligne_cone(
             round(az1, 2),
             round(az2, 2),
         )
-    if format_ == "enu":  # forme proposée (2026-12-22) : « Cone played {type=…, elStart=…, …, id=…} »
+    if (
+        format_ == "enu" and ident is not None
+    ):  # forme proposée (2026-12-22) : « Cone played {type=…, elStart=…, …, id=…} »
         return "%s INFO  Cone played {type=%s, elStart=%r, elStop=%r, azStart=%r, azStop=%r, id=%d}" % (
             horodatage(t, ":"),
             TYPES_ENU[type_],

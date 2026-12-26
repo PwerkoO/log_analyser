@@ -11,7 +11,7 @@ Fin de flux : un A en attente dont l'échéance est antérieure à la dernière 
 analyse annulée ne doit pas appeler `terminer`.
 """
 
-from typing import Collection, Dict, Iterator, List, Optional, Sequence as Suite, Tuple
+from typing import Collection, Dict, Generator, Iterator, List, Optional, Sequence as Suite, Tuple
 
 from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, RegleFenetre, RegleSequence, suggestion_proche
 from analyseur_logs.detection import Detection
@@ -139,7 +139,7 @@ class Detecteur:
 
     def flux(
         self, analyse: Analyse, jusqua: Optional[int] = None, sans_incomplets: bool = False
-    ) -> Iterator[Detection]:
+    ) -> Generator[Detection, None, None]:
         """Toutes les détections d'une analyse lue (`Analyse.lire()` fait) : celles du flux trié dans l'ordre
         de constat, puis les manques et (sauf `sans_incomplets`) les incomplets de fin de flux si l'analyse est
         complète.

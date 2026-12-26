@@ -386,7 +386,7 @@ class TestFichiers(unittest.TestCase):
         execs = [compiler_action(r, stats.invalides) for r in self.profil.regles_entree]
         entrees = []  # type: List[Entree]
         for e in lire_fichier(os.path.join(FIXTURES, nom), self.profil, stats):
-            for regle, pred, ex in zip(self.profil.regles_entree, self.preds.entree, execs):
+            for pred, ex in zip(self.preds.entree, execs):
                 if ex is not None and pred(e):
                     ex(e)
             entrees.append(e)

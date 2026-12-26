@@ -111,9 +111,10 @@ class Travail(threading.Thread):
                 self._avertissements.append(texte)
 
     def run(self) -> None:
+        lignes = ()  # type: Tuple[str, ...]
         try:
             resultat = self._fonction(Contexte(self))
-            statut, code, lignes = (ANNULE if self.annulation.is_set() else TERMINE), CODE_OK, ()  # type: ignore
+            statut, code = (ANNULE if self.annulation.is_set() else TERMINE), CODE_OK
         except BaseException as erreur:  # un thread ne laisse rien filer : la page attend un état final
             resultat = None
             classement = classer_erreur(erreur)

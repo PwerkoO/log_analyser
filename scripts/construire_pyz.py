@@ -102,7 +102,7 @@ def empreinte(octets: bytes) -> str:
 def ecrire_livraison(dossier: Path, racine: Path = RACINE) -> List[Path]:
     dossier.mkdir(parents=True, exist_ok=True)
     pyz = dossier / ("sentinelle-%s.pyz" % version(racine))
-    octets = construire_archive(pyz, racine)
+    construire_archive(pyz, racine)
     modules = dossier / "MODULES-STDLIB.txt"
     modules.write_text(
         "Modules de la bibliothèque standard importés par sentinelle %s :\n%s\n"

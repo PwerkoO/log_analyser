@@ -17,7 +17,7 @@ import os
 import stat
 from dataclasses import dataclass, field
 from functools import cached_property, partial
-from typing import Any, BinaryIO, Callable, Dict, Iterable, Iterator, List, Match, Optional, TextIO, Tuple
+from typing import Any, BinaryIO, Callable, Dict, Generator, Iterable, Iterator, List, Match, Optional, TextIO, Tuple
 
 from analyseur_logs.config import Profil
 from analyseur_logs.valeurs import convertisseur
@@ -155,7 +155,7 @@ def envelopper(binaire: BinaryIO, profil: Profil) -> TextIO:
     return io.TextIOWrapper(binaire, encoding=profil.encodage_lecture, errors="replace", newline="\n")
 
 
-def lire_fichier(chemin: str, profil: Profil, stats: Optional[Statistiques] = None) -> Iterator[Entree]:
+def lire_fichier(chemin: str, profil: Profil, stats: Optional[Statistiques] = None) -> Generator[Entree, None, None]:
     """Entrées d'un fichier : ouverture, lecture en flux, progression dans `stats`.
 
     Lève `ErreurLecture` (log illisible) ou `ArretStrict` (mode strict). Comme c'est un
@@ -249,7 +249,7 @@ def lire_entrees(
     convertir = _convertisseurs(profil)
     niveaux = profil.levels
     champ_horodatage = profil.timestamp_field
-    champ_niveau = profil.level_field
+    champ_niveau = profil.level_field or ""  # "" : aucun champ ne porte ce nom
     mode = profil.unmatched
     limite = profil.unmatched_limit
     source = stats.source

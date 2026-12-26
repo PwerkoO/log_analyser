@@ -219,7 +219,7 @@ class TestRoutes(Base):
         texte = " ".join(travail["messages"])
         self.assertIn("anomaly_rules[0]", texte)
         self.assertIn("anomaly_rules[1]", texte)
-        reponse = self.appeler("POST", "/api/anomalies", {"profile": "trajectoires-exemple", "files": [SEQUENCE]})
+        self.appeler("POST", "/api/anomalies", {"profile": "trajectoires-exemple", "files": [SEQUENCE]})
         self.api.travaux.courant.join(10)
         self.assertIn(
             "aucune règle de fenêtre", " ".join(self.appeler("GET", "/api/travail").donnees["travail"]["messages"])

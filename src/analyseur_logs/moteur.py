@@ -22,7 +22,7 @@ entrée et par règle, donc `role` et `cle` ne sont jamais comparés au tri.
 
 import datetime
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Final, FrozenSet, Iterable, List, Optional, Tuple
 
 from analyseur_logs.actions import compiler_action
 from analyseur_logs.config import Profil, RegleEntree, RegleFenetre, RegleSequence
@@ -32,7 +32,13 @@ from analyseur_logs.parser import Entree, Statistiques, lire_fichier
 Evenement = Tuple[int, int, int, int, int, Tuple[Any, ...]]
 Sortie = Callable[[Evenement], None]
 Observateurs = Dict[str, Callable[["Entree"], None]]  # nom de règle d'entrée -> appelé quand elle sélectionne
-T, FICHIER, LIGNE, REGLE, ROLE, CLE = range(6)
+# Position de chaque élément dans un `Evenement` ; `Final` : mypy connaît alors le type exact de `evenement[T]`
+T: Final = 0
+FICHIER: Final = 1
+LIGNE: Final = 2
+REGLE: Final = 3
+ROLE: Final = 4
+CLE: Final = 5
 ROLE_FENETRE, ROLE_FIRST, ROLE_THEN = 0, 1, 2
 CADENCE_ARRET = 0x1000  # `arret` et `progression` sont consultés toutes les 4096 entrées
 
@@ -200,7 +206,7 @@ def _construire(
     if not etapes:
         return lambda e: False
     if len(etapes) == 1:
-        return etapes[0]  # type: ignore[return-value]
+        return etapes[0]
 
     def traiter(e: Entree) -> bool:
         choisie = False

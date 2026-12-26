@@ -9,7 +9,7 @@ courants sont en français. Les exemples utilisent `sentinelle` : `./sentinelle`
 import argparse
 import re
 import sys
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from analyseur_logs.config import mot_proche
 
@@ -364,7 +364,7 @@ class FormateurAide(argparse.RawDescriptionHelpFormatter):
     """Conserve les retours à la ligne des descriptions et exemples ; « utilisation » au lieu de « usage »."""
 
     def add_usage(
-        self, usage: Optional[str], actions: Sequence[Any], groups: Any, prefix: Optional[str] = None
+        self, usage: Optional[str], actions: Iterable[Any], groups: Any, prefix: Optional[str] = None
     ) -> None:
         super().add_usage(usage, actions, groups, "utilisation : " if prefix is None else prefix)
 
@@ -398,10 +398,10 @@ class ParseurFr(argparse.ArgumentParser):
     def sous_parseur(self, nom: str) -> "ParseurFr":
         for action in self._actions:
             if isinstance(action, argparse._SubParsersAction):
-                return action.choices[nom]  # type: ignore[no-any-return]
+                return action.choices[nom]
         raise KeyError(nom)
 
-    def error(self, message: str) -> Any:  # type: ignore[override]
+    def error(self, message: str) -> Any:
         self.print_usage(sys.stderr)
         texte = "%s : erreur : %s\n" % (self.prog, traduire_erreur(message))
         commandes = self.commandes()

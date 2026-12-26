@@ -34,7 +34,7 @@ class _Fichier(_SansTrace, logging.FileHandler):
     pass
 
 
-class _Flux(_SansTrace, logging.StreamHandler):  # type: ignore[type-arg]
+class _Flux(_SansTrace, logging.StreamHandler):
     pass
 
 

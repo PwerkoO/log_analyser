@@ -214,7 +214,9 @@ class Collecteur:
         r = c.resultats if c is not None else None
         self._res = None if r is None else (rang[r.id], rang[r.valeur])
         self._fenetre = int(r.fenetre.total_seconds() * 1000000) if r is not None else 0
-        self._garde = max(self._fenetre, int(c.affichage.total_seconds() * 1000000)) if r is not None else 0
+        self._garde = (
+            max(self._fenetre, int(c.affichage.total_seconds() * 1000000)) if c is not None and r is not None else 0
+        )
         self._en_attente = {}  # type: Dict[str, int]                # id -> indice du cône dans scene.cones
         self._file = deque()  # type: Deque[Tuple[int, str, int]]    # (t, id, indice), dans l'ordre du flux
         self.scene.valeurs_resultats = [(v.cle, v.libelle, v.couleur) for v in r.valeurs] if r is not None else []
