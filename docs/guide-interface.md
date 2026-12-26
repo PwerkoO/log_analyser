@@ -7,6 +7,7 @@ profils et la grammaire des règles sont décrits dans le [guide utilisateur](gu
 
 | Onglet | Commande équivalente | Pour quoi faire |
 |---|---|---|
+| [Accueil](#3-le-formulaire-commun) | — | les fichiers choisis (taille, date, total), les derniers résultats de chaque onglet, des raccourcis |
 | [Recherche](#4-recherche) | `search` | lister les entrées qui correspondent à un critère |
 | [Anomalies](#5-anomalies) | `anomalies` | rafales (fenêtres) et séquences (A puis B, A sans B) |
 | [Pré-analyse](#6-pré-analyse) | `pre-analyse` | un verdict OK / KO par contrôle du profil |
@@ -70,23 +71,33 @@ MobaXterm.
 
 ## 2. Le haut de la page
 
-Les onglets, la version de l'outil et de Python, et **Quitter**. Un encadré à bordure rouge, sous les onglets,
+À gauche, le menu des écrans (icône et libellé) : Accueil, Recherche, Anomalies, Pré-analyse, Trajectoires, Règles ;
+en bas du menu, la version de l'outil et de Python, et **Quitter**. En haut, le titre de l'écran et l'état de la
+connexion. Un encadré à bordure rouge, en tête de l'écran,
 reprend les avertissements du démarrage (§1). Une seule analyse tourne à la fois : tant qu'elle tourne, les boutons de lancement
 des autres onglets sont grisés ; **Annuler** l'arrête.
 
 ## 3. Le formulaire commun
 
-Il sert à tous les onglets :
+L'**Accueil** est le premier écran : le formulaire déplié, l'inventaire des fichiers choisis et, dans le cadre
+« Derniers résultats », une ligne par onglet (la première phrase du bilan du dernier travail, avec l'heure et le
+profil ; un clic ouvre l'onglet). Ces résultats sont gardés dans le navigateur : ils disparaissent avec lui, pas avec
+le serveur. Des raccourcis mènent à chaque onglet.
+
+Le formulaire sert à tous les onglets :
 
 - **Profil** : un nom (les profils de `SENTINELLE_PROFILS` sont proposés à la saisie) ou un chemin. Le profil
   est vérifié aussitôt : « ✓ profil valide » ou l'erreur, avec son chemin dans le JSON.
 - **Fichiers** : un chemin, un dossier ou un motif par ligne (`/partage/logs/app-*.log`). **Parcourir…** ouvre un
   explorateur des dossiers de la machine, où l'on coche des fichiers ou ajoute un dossier entier.
+  Sur l'Accueil, la liste se déplie au fil de la saisie : chaque fichier avec sa taille et sa date, un total, et une
+  ligne par problème (introuvable, motif sans fichier, dossier vide ou illisible) ; **Vérifier les fichiers** relance
+  le compte, arrêté à 100 000 fichiers. La case **sous-dossiers** descend dans les dossiers.
 - **Du / au** : la période, dans l'heure du log (vide = tout).
 
-Dès qu'une lecture est lancée, le formulaire se replie en une ligne (profil · fichiers · période) : **Modifier** le
-rouvre, **Lire** relance la lecture de l'onglet affiché. Une erreur s'affiche sous le champ concerné et disparaît
-dès qu'on le modifie.
+Le formulaire est **déplié sur l'Accueil**. Dans les autres onglets, il est replié en une ligne (profil · fichiers ·
+période) : **Modifier** ramène à l'Accueil, **Lire** relance la lecture de l'onglet affiché. Une erreur s'affiche
+sous le champ concerné, déplie le formulaire sur place et disparaît dès qu'on le modifie.
 
 ## 4. Recherche
 
@@ -166,11 +177,14 @@ un clic sur un cas relit l'entrée dans le log, juste en dessous. Une lecture an
 
 ![Onglet Règles : une fenêtre ajoutée, appliquée, prête à être enregistrée](captures/regles.png)
 
-Les règles du profil du formulaire commun, racontées en français. Un clic sur une règle l'ouvre dans l'éditeur ;
+Les règles du profil du formulaire commun, chacune en carte résumée en français. Un clic sur une règle l'ouvre dans l'éditeur ;
 **Règle d'entrée**, **Fenêtre (rafale)** et **Séquence (A puis B)** en ajoutent une ; **↑** / **↓** changent
 l'ordre (les règles s'appliquent dans cet ordre) ; **Supprimer** la retire. **Rien n'est écrit avant « Enregistrer
 dans le fichier ».**
 
+- **Cartes** : une règle d'entrée se résume en « retient » ; une fenêtre en « seuil » et « compte » ; une séquence
+  en « A », « puis B » (ou « sans B ») et « délai ». Les champs extraits sont des pastilles « nom · type » : le
+  survol donne la source et la regex, un clic ouvre l'éditeur sur ce champ.
 - **Règle d'entrée** : un formulaire. Conditions en arbre (**TOUTES** / **AU MOINS UNE** / **PAS** ; champ ·
   opérateur · valeur ; les opérateurs dépendent du type du champ ; « 500 » pour un entier, « 2s » ou « 500ms » pour
   une durée, une valeur par ligne pour « vaut l'une de ») et champs extraits (nom, champ lu, regex avec
@@ -226,9 +240,12 @@ plein, droits), le fichier commencé est effacé et le message le dit.
 | boutons de lancement grisés | une analyse tourne déjà (une seule à la fois) | attendre, ou **Annuler** |
 | vue 3D saccadée | affichage X11 sans compression, ou Canvas 2D sur un gros volume | `ssh -X -C` ; réduire la période ou la traînée |
 | « dossier temporaire en mémoire (tmpfs) » | le tri déborde dans `/tmp`, qui est en RAM | relancer avec `--tmp-dir` sur un disque local |
+| « introuvable » ou « aucun fichier ne correspond à ce motif » sur l'Accueil | chemin ou motif faux ; un dossier ne donne que ses `*.log` (et ses sous-dossiers si la case est cochée) | corriger la ligne ; les autres lignes restent comptées |
 
 ## 11. Essayer sans vrai log
 
+- **Accueil** : fichiers `tests/fixtures/sequence.log` et `tests/fixtures/rafale.log` ; le compte et les tailles
+  s'affichent sans lancer d'analyse.
 - **Recherche, Anomalies, Pré-analyse** : profil `controle-exemple` (dans `profiles/`), fichiers
   `tests/fixtures/sequence.log` et `tests/fixtures/rafale.log` ; la pré-analyse donne « 3 KO, 2 OK sur 5
   contrôle(s) ».
