@@ -11,6 +11,7 @@ dans un dossier 0700 propre à la session) qui le redirige vers l'adresse à jet
 Chromium installé en **snap** (Ubuntu) ne lit ni `/tmp` ni les dossiers cachés du dossier personnel : son
 profil et la page d'ouverture vont alors dans `~/snap/<nom>/common/analyseur-logs`, qu'il a le droit de lire.
 """
+
 import html
 import os
 import shutil
@@ -95,8 +96,9 @@ def preparer_profil(chemin: str) -> None:
     if hasattr(os, "getuid") and etat.st_uid != os.getuid():
         raise ErreurProfil("le dossier de profil %s appartient à un autre utilisateur" % chemin)
     if stat.S_IMODE(etat.st_mode) & 0o077:
-        raise ErreurProfil("le dossier de profil %s est ouvert aux autres utilisateurs (chmod 700 %s)"
-                           % (chemin, chemin))
+        raise ErreurProfil(
+            "le dossier de profil %s est ouvert aux autres utilisateurs (chmod 700 %s)" % (chemin, chemin)
+        )
 
 
 def ecrire_page_ouverture(dossier: str, url: str) -> str:
@@ -113,8 +115,14 @@ def url_fichier(chemin: str) -> str:
 
 
 def commande_chrome(chrome: str, url: str, profil: str) -> List[str]:
-    return [chrome, "--user-data-dir=" + profil, "--no-first-run", "--no-default-browser-check",
-            "--disable-sync", "--app=" + url]
+    return [
+        chrome,
+        "--user-data-dir=" + profil,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-sync",
+        "--app=" + url,
+    ]
 
 
 def raison_sans_affichage(env: Mapping[str, str]) -> Optional[str]:
@@ -129,15 +137,21 @@ def lancer_chrome(chrome: str, page: str, env: Mapping[str, str]) -> "subprocess
     parvient pas) ; OSError si impossible."""
     profil = dossier_profil(env, chrome)
     preparer_profil(profil)
-    return subprocess.Popen(commande_chrome(chrome, url_fichier(page), profil), stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                            env=dict(env))
+    return subprocess.Popen(
+        commande_chrome(chrome, url_fichier(page), profil),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        env=dict(env),
+    )
 
 
 @dataclass
 class Ouverture:
     """Résultat de `ouvrir` : Chrome lancé (ou None), dossier de la page d'ouverture à supprimer à l'arrêt (ou
     None), et la raison pour laquelle Chrome n'a pas été ouvert (None s'il l'a été)."""
+
     processus: "Optional[subprocess.Popen[bytes]]" = None
     session: Optional[str] = None
     raison: Optional[str] = None
@@ -149,13 +163,16 @@ def ouvrir(url_ouverture: str, explicite: Optional[str], env: Mapping[str, str])
     raison = raison_sans_affichage(env)
     chrome = trouver_chrome(explicite)
     if raison is None and chrome is None:
-        raison = ("Chrome introuvable (%s)" % explicite if explicite
-                  else "Chrome introuvable (google-chrome, chromium) : précisez --browser")
+        raison = (
+            "Chrome introuvable (%s)" % explicite
+            if explicite
+            else "Chrome introuvable (google-chrome, chromium) : précisez --browser"
+        )
     if raison is not None or chrome is None:
         return Ouverture(raison=raison)
     ouverture = Ouverture()
     try:
-        snap = dossier_snap(chrome, env)   # Chromium en snap : pas de /tmp
+        snap = dossier_snap(chrome, env)  # Chromium en snap : pas de /tmp
         if snap is not None:
             preparer_profil(snap)
         ouverture.session = tempfile.mkdtemp(prefix="analyseur-logs-interface-", dir=snap)
@@ -163,7 +180,8 @@ def ouvrir(url_ouverture: str, explicite: Optional[str], env: Mapping[str, str])
         ouverture.processus = lancer_chrome(chrome, page, env)
     except OSError as erreur:
         ouverture.raison = "Chrome n'a pas pu être lancé (%s)" % (
-            erreur if isinstance(erreur, ErreurProfil) else erreur.strerror or erreur)
+            erreur if isinstance(erreur, ErreurProfil) else erreur.strerror or erreur
+        )
     return ouverture
 
 

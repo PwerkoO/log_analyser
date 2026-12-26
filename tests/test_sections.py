@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.sections : répartition par règle, équivalence avec le Detecteur global et avec search."""
+
 import os
 import unittest
 from typing import Any, List, Tuple
@@ -25,8 +26,9 @@ def texte_profil() -> str:
         return f.read()
 
 
-def lire(demande: DemandeExecution, fichiers: List[str] = TOUS, processus: int = 1,
-         **options: Any) -> Tuple[List[Section], List[List[Any]], Any]:
+def lire(
+    demande: DemandeExecution, fichiers: List[str] = TOUS, processus: int = 1, **options: Any
+) -> Tuple[List[Section], List[List[Any]], Any]:
     """Sections avec leurs éléments déjà consommés."""
     with Analyse(fichiers, texte_profil(), EXEMPLE, Reglages(processus=processus), execution=demande) as a:
         a.lire()
@@ -45,8 +47,9 @@ def detections_globales(regles: List[str], fichiers: List[str] = TOUS) -> Any:
 
 
 def trouvailles_search(regle: str, fichiers: List[str] = TOUS) -> List[Tuple[int, int, int]]:
-    with Analyse(fichiers, texte_profil(), EXEMPLE, Reglages(processus=1),
-                 recherche=DemandeRecherche(regles=(regle,))) as a:
+    with Analyse(
+        fichiers, texte_profil(), EXEMPLE, Reglages(processus=1), recherche=DemandeRecherche(regles=(regle,))
+    ) as a:
         a.lire()
         return [(t.t, t.fichier, t.lineno) for t in a.trouvailles()]
 
@@ -61,7 +64,7 @@ class TestEquivalence(unittest.TestCase):
                 for s, liste in zip(secs, elements):
                     attendu = [d for d in globales if d.regle == s.regle]
                     self.assertEqual(liste, attendu, s.regle)
-                    self.assertEqual(s.total, totaux[s.regle] , s.regle)
+                    self.assertEqual(s.total, totaux[s.regle], s.regle)
                     self.assertEqual(s.incomplets, incomplets.get(s.regle, 0), s.regle)
 
     def test_meme_resultat_avec_repartition_sur_disque(self) -> None:
@@ -133,7 +136,7 @@ class TestRepartition(unittest.TestCase):
             with mock.patch.object(modsections, "BLOC_REPARTITION", 2):
                 for e in evenements:
                     r.ajouter(e)
-            r.ajouter((99, 0, 99, 7, 0, ()))   # règle non demandée : ignorée
+            r.ajouter((99, 0, 99, 7, 0, ()))  # règle non demandée : ignorée
             r.terminer()
             self.assertEqual(list(r.lire(3)), [e for e in evenements if e[3] == 3])
             self.assertEqual(list(r.lire(4)), [e for e in evenements if e[3] == 4])

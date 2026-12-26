@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.travaux : travail en arrière-plan, un à la fois, et recherche rangée dans un cahier."""
+
 import os
 import tempfile
 import threading
@@ -11,10 +12,26 @@ from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.suites import ErreurProcessus, ErreurTri
 from analyseur_logs.relecture import RelectureAnnulee
-from analyseur_logs.erreurs import (CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERNE, CODE_LECTURE, CODE_OK,
-                                    classer_erreur)
-from analyseur_logs.travaux import (ANNULE, ERREUR, MAX_AVERTISSEMENTS, TERMINE, Contexte, Occupe, ResultatFerme, Travaux,
-                                    tache_preanalyse, tache_recherche)
+from analyseur_logs.erreurs import (
+    CODE_CONFIG_INVALIDE,
+    CODE_ECRITURE,
+    CODE_INTERNE,
+    CODE_LECTURE,
+    CODE_OK,
+    classer_erreur,
+)
+from analyseur_logs.travaux import (
+    ANNULE,
+    ERREUR,
+    MAX_AVERTISSEMENTS,
+    TERMINE,
+    Contexte,
+    Occupe,
+    ResultatFerme,
+    Travaux,
+    tache_preanalyse,
+    tache_recherche,
+)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROFIL = os.path.join(RACINE, "profiles", "exemple.json")
@@ -47,7 +64,7 @@ class TestClasserErreur(unittest.TestCase):
 
     def test_conseils_de_la_ligne_de_commande_seulement_pour_la_cli(self) -> None:
         for erreur, option in ((ErreurTri("plein"), "--tmp-dir"), (ErreurProcessus("mort"), "--processes 1")):
-            self.assertNotIn("--", " ".join(classer_erreur(erreur).lignes))   # page : aucune option
+            self.assertNotIn("--", " ".join(classer_erreur(erreur).lignes))  # page : aucune option
             self.assertIn(option, " ".join(classer_erreur(erreur, conseils_cli=True).lignes))
 
     def test_inattendues(self) -> None:
@@ -71,7 +88,7 @@ class TestTravaux(unittest.TestCase):
         def fonction(ctx: Contexte) -> str:
             ctx.progression(Progression("lecture", octets_lus=5, octets_total=10))
             ctx.avertir("attention")
-            ctx.avertir("attention")   # doublon ignoré
+            ctx.avertir("attention")  # doublon ignoré
             return "fait"
 
         travail = travaux.lancer("essai", fonction)
@@ -93,6 +110,7 @@ class TestTravaux(unittest.TestCase):
     def test_erreur_interne_journalisee(self) -> None:
         def panne(ctx: Contexte) -> None:
             raise ValueError("bug")
+
         with self.assertLogs("analyseur_logs", level="ERROR") as journal:
             travail = Travaux().lancer("x", panne)
             attendre(travail)
@@ -118,7 +136,7 @@ class TestTravaux(unittest.TestCase):
         attendre(travail)
         self.assertEqual(travail.etat()["statut"], ANNULE)
         self.assertTrue(travail.etat()["annulation_demandee"])
-        self.assertFalse(travaux.annuler())   # plus rien en cours
+        self.assertFalse(travaux.annuler())  # plus rien en cours
 
     def test_resultat_ferme_quand_remplace_ou_a_la_fermeture(self) -> None:
         travaux = Travaux()
@@ -138,6 +156,7 @@ class TestTravaux(unittest.TestCase):
         def bavard(ctx: Contexte) -> None:
             for i in range(MAX_AVERTISSEMENTS + 20):
                 ctx.avertir("avertissement %d" % i)
+
         travail = Travaux().lancer("x", bavard)
         attendre(travail)
         self.assertEqual(len(travail.etat()["avertissements"]), MAX_AVERTISSEMENTS)
@@ -151,7 +170,7 @@ class TestRecherche(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.assertTrue(self.travaux.fermer(10))
-        self.assertEqual(os.listdir(self.tmp.name), [])   # cahier et dossier de session supprimés
+        self.assertEqual(os.listdir(self.tmp.name), [])  # cahier et dossier de session supprimés
         self.tmp.cleanup()
 
     def rechercher(self, **formulaire: Any) -> Any:
@@ -185,15 +204,15 @@ class TestRecherche(unittest.TestCase):
         with r.lecture():
             self.assertIsNone(r.fermer())
             self.assertTrue(os.path.exists(r.cahier.chemin))
-            with self.assertRaises(ResultatFerme):   # plus de nouvelle lecture
+            with self.assertRaises(ResultatFerme):  # plus de nouvelle lecture
                 r.page(0, 1)
         self.assertFalse(os.path.exists(r.cahier.chemin))
-        self.assertIsNone(r.fermer())   # deuxième fermeture : rien à faire
+        self.assertIsNone(r.fermer())  # deuxième fermeture : rien à faire
 
     def test_relecture_interrompue_par_la_fermeture(self) -> None:
         r = self.rechercher(regex="ERROR").resultat
         t = r.page(0, 1)[0]
-        with r.lecture():   # la relecture commencée avant la fermeture voit l'arrêt
+        with r.lecture():  # la relecture commencée avant la fermeture voit l'arrêt
             r.fermer()
             with self.assertRaises(RelectureAnnulee):
                 r._relecteur.entree(r.fichiers[t.fichier], t.lineno)
@@ -223,14 +242,13 @@ class TestRecherche(unittest.TestCase):
         f = formulaire_recherche({"profile": PROFIL, "files": [SIMPLE, MULTI]})
 
         def tache(ctx: Contexte) -> Any:
-            ctx._travail.annuler()   # annulée avant même de commencer
+            ctx._travail.annuler()  # annulée avant même de commencer
             return tache_recherche(f, self.reglages, ctx)
 
         travail = self.travaux.lancer("recherche", tache)
         attendre(travail)
         self.assertEqual(travail.etat()["statut"], ANNULE)
         self.assertEqual(travail.resultat.publies(), 0)
-
 
 
 class TestPreanalyse(unittest.TestCase):
@@ -245,7 +263,9 @@ class TestPreanalyse(unittest.TestCase):
             profil = os.path.join(RACINE, "profiles", "controle-exemple.json")
             f = formulaire_preanalyse({"profile": profil, "files": [SIMPLE]})
             travaux = Travaux()
-            travail = travaux.lancer("preanalyse", lambda ctx: tache_preanalyse(f, Reglages(processus=1, dossier=tmp), ctx))
+            travail = travaux.lancer(
+                "preanalyse", lambda ctx: tache_preanalyse(f, Reglages(processus=1, dossier=tmp), ctx)
+            )
             attendre(travail)
             self.assertTrue(travaux.fermer(10))
             etat = travail.etat()

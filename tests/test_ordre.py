@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.ordre : préparation des fichiers, agrégation, flux trié multi-fichiers."""
+
 import datetime
 import json
 import os
@@ -13,8 +14,18 @@ from analyseur_logs import moteur, ordre
 from analyseur_logs.config import ErreurConfig, charger_profil_texte, lire_texte_profil
 from analyseur_logs.matchers import compiler_profil
 from analyseur_logs.moteur import analyser_fichier, microsecondes
-from analyseur_logs.ordre import (Analyse, Progression, Reglages, agreger, capacite_tampon, elargir_dossiers,
-                                  lire_sinon_avertir, preparer_fichiers, processus_effectifs, traiter_fichier)
+from analyseur_logs.ordre import (
+    Analyse,
+    Progression,
+    Reglages,
+    agreger,
+    capacite_tampon,
+    elargir_dossiers,
+    lire_sinon_avertir,
+    preparer_fichiers,
+    processus_effectifs,
+    traiter_fichier,
+)
 from analyseur_logs.parser import ArretStrict, ErreurLecture, NonReconnu, Statistiques
 from analyseur_logs.recherche import DemandeRecherche, Limiteur, Recherche
 from analyseur_logs.stats import DemandeStats
@@ -61,8 +72,7 @@ class Base(unittest.TestCase):
             f.writelines(lignes)
         return chemin
 
-    def analyse(self, chemins: List[str], reglages: Reglages = SEQ, texte: Optional[str] = None,
-                **kw: Any) -> Analyse:
+    def analyse(self, chemins: List[str], reglages: Reglages = SEQ, texte: Optional[str] = None, **kw: Any) -> Analyse:
         return Analyse(chemins, self.texte if texte is None else texte, "exemple", reglages, **kw)
 
     def flux(self, chemins: List[str], reglages: Reglages = SEQ) -> Tuple[List[Any], Any]:
@@ -83,6 +93,7 @@ class Base(unittest.TestCase):
 
 
 # ------------------------------------------------------------ preparer_fichiers
+
 
 class TestPreparerFichiers(Base):
     def test_liste_vide(self) -> None:
@@ -191,8 +202,10 @@ class TestIdentiteDesFichiers(Base):
         lien = self.chemin("lien.log")
         os.symlink(a, lien)
         reel = os.stat
-        with mock.patch("analyseur_logs.ordre.os.stat",
-                        lambda c, *x, **k: self.stat(0) if os.path.basename(c) in ("a.log", "lien.log") else reel(c, *x, **k)):
+        with mock.patch(
+            "analyseur_logs.ordre.os.stat",
+            lambda c, *x, **k: self.stat(0) if os.path.basename(c) in ("a.log", "lien.log") else reel(c, *x, **k),
+        ):
             fichiers, avertissements = preparer_fichiers([a, lien])
         self.assertEqual(len(fichiers), 1)
         self.assertEqual(len(avertissements), 1)
@@ -204,7 +217,7 @@ class TestElargirDossiers(Base):
         os.mkdir(racine)
         for nom in ("b.log", "a.log", "C.LOG", "app.log.1", "rapport.html", "notes.txt", ".cache.log"):
             self.ecrire(os.path.join("logs", nom), ["x\n"])
-        for dossier in ("serveurA", ".cache", "dossier.log", "vide"):   # « dossier.log » : un dossier au nom de log
+        for dossier in ("serveurA", ".cache", "dossier.log", "vide"):  # « dossier.log » : un dossier au nom de log
             os.mkdir(os.path.join(racine, dossier))
         self.ecrire(os.path.join("logs", "serveurA", "app.log"), ["x\n"])
         self.ecrire(os.path.join("logs", ".cache", "cache.log"), ["x\n"])
@@ -219,7 +232,9 @@ class TestElargirDossiers(Base):
 
     def test_include_repetable_et_sans_casse(self) -> None:
         racine = self.arbre()
-        self.assertEqual(self.noms(elargir_dossiers([racine], ["*.log*"]), racine), ["C.LOG", "a.log", "app.log.1", "b.log"])
+        self.assertEqual(
+            self.noms(elargir_dossiers([racine], ["*.log*"]), racine), ["C.LOG", "a.log", "app.log.1", "b.log"]
+        )
         self.assertEqual(self.noms(elargir_dossiers([racine], ["A.LOG", "*.txt"]), racine), ["a.log", "notes.txt"])
 
     def test_joker_non_developpe_par_le_shell(self) -> None:
@@ -227,20 +242,24 @@ class TestElargirDossiers(Base):
         motif = os.path.join(racine, "[ab].log")
         self.assertEqual(self.noms(elargir_dossiers([motif]), racine), ["a.log", "b.log"])
         introuvable = os.path.join(racine, "zz*.log")
-        self.assertEqual(elargir_dossiers([introuvable]), [introuvable])   # l'erreur de lecture suivra
+        self.assertEqual(elargir_dossiers([introuvable]), [introuvable])  # l'erreur de lecture suivra
 
     def test_recursif_sans_dossiers_caches(self) -> None:
         racine = self.arbre()
-        self.assertEqual(self.noms(elargir_dossiers([racine], recursif=True), racine),
-                         ["C.LOG", "a.log", "b.log", os.path.join("serveurA", "app.log")])
+        self.assertEqual(
+            self.noms(elargir_dossiers([racine], recursif=True), racine),
+            ["C.LOG", "a.log", "b.log", os.path.join("serveurA", "app.log")],
+        )
 
     def test_fichiers_donnes_tels_quels_et_melange(self) -> None:
         racine = self.arbre()
         texte = os.path.join(racine, "notes.txt")
         resultat = elargir_dossiers([texte, racine], recursif=False)
-        self.assertEqual(resultat[0], texte)   # un fichier explicite n'est pas filtré
+        self.assertEqual(resultat[0], texte)  # un fichier explicite n'est pas filtré
         self.assertEqual(len(resultat), 4)
-        self.assertEqual(elargir_dossiers(["inexistant.log"]), ["inexistant.log"])   # l'erreur vient de preparer_fichiers
+        self.assertEqual(
+            elargir_dossiers(["inexistant.log"]), ["inexistant.log"]
+        )  # l'erreur vient de preparer_fichiers
 
     def test_dossier_sans_fichier_voulu(self) -> None:
         racine = self.arbre()
@@ -283,7 +302,7 @@ class TestAvertirDossierRestant(Base):
         with self.analyse([fixture("simple.log")], avertir=messages.append) as a:
             a.lire()
         self.assertEqual(messages, [])
-        with self.analyse([fixture("simple.log")]) as a:   # sans rappel : rien ne plante
+        with self.analyse([fixture("simple.log")]) as a:  # sans rappel : rien ne plante
             a.session = mock.Mock(fermer=mock.Mock(return_value="reste"))
 
 
@@ -306,6 +325,7 @@ class TestPurgeAuDemarrage(Base):
 
 # --------------------------------------------------------------------- agreger
 
+
 def stats(source: str, **kw: Any) -> Statistiques:
     s = Statistiques(source)
     for nom, valeur in kw.items():
@@ -315,12 +335,34 @@ def stats(source: str, **kw: Any) -> Statistiques:
 
 class TestAgreger(unittest.TestCase):
     def test_compteurs_sommes(self) -> None:
-        a = stats("a", lignes=10, entrees=5, tronquees=1, desordre=2, octets_lus=100, octets_total=100, evenements=3,
-                  non_reconnus={"orpheline": 1, "date": 0, "niveau": 2}, invalides={"duree": 1},
-                  selections={"r1": 4}, sans_cle={"f": 1})
-        b = stats("b", lignes=7, entrees=4, tronquees=2, desordre=1, octets_lus=50, octets_total=60, evenements=2,
-                  non_reconnus={"orpheline": 3, "date": 1, "niveau": 0}, invalides={"duree": 2, "cpu": 1},
-                  selections={"r1": 1, "r2": 9}, sans_cle={"g": 2})
+        a = stats(
+            "a",
+            lignes=10,
+            entrees=5,
+            tronquees=1,
+            desordre=2,
+            octets_lus=100,
+            octets_total=100,
+            evenements=3,
+            non_reconnus={"orpheline": 1, "date": 0, "niveau": 2},
+            invalides={"duree": 1},
+            selections={"r1": 4},
+            sans_cle={"f": 1},
+        )
+        b = stats(
+            "b",
+            lignes=7,
+            entrees=4,
+            tronquees=2,
+            desordre=1,
+            octets_lus=50,
+            octets_total=60,
+            evenements=2,
+            non_reconnus={"orpheline": 3, "date": 1, "niveau": 0},
+            invalides={"duree": 2, "cpu": 1},
+            selections={"r1": 1, "r2": 9},
+            sans_cle={"g": 2},
+        )
         total, elements = agreger([a, b], 10)
         self.assertEqual(total.source, "(2 fichiers)")
         self.assertEqual((total.lignes, total.entrees, total.tronquees, total.desordre), (17, 9, 3, 3))
@@ -337,16 +379,30 @@ class TestAgreger(unittest.TestCase):
 
     def test_horodatage_max_est_le_plus_grand(self) -> None:
         petit, grand = datetime.datetime(2026, 1, 1), datetime.datetime(2026, 1, 2)
-        total, _ = agreger([stats("a", horodatage_max=petit), stats("b"), stats("c", horodatage_max=grand),
-                            stats("d", horodatage_max=petit)], 10)
+        total, _ = agreger(
+            [
+                stats("a", horodatage_max=petit),
+                stats("b"),
+                stats("c", horodatage_max=grand),
+                stats("d", horodatage_max=petit),
+            ],
+            10,
+        )
         self.assertEqual(total.horodatage_max, grand)
         total, _ = agreger([stats("a"), stats("b")], 10)
         self.assertIsNone(total.horodatage_max)
 
     def test_horodatage_min_est_le_plus_petit(self) -> None:
         petit, grand = datetime.datetime(2026, 1, 1), datetime.datetime(2026, 1, 2)
-        total, _ = agreger([stats("a", horodatage_min=grand), stats("b"), stats("c", horodatage_min=petit),
-                            stats("d", horodatage_min=grand)], 10)
+        total, _ = agreger(
+            [
+                stats("a", horodatage_min=grand),
+                stats("b"),
+                stats("c", horodatage_min=petit),
+                stats("d", horodatage_min=grand),
+            ],
+            10,
+        )
         self.assertEqual(total.horodatage_min, petit)
         total, _ = agreger([stats("a"), stats("b")], 10)
         self.assertIsNone(total.horodatage_min)
@@ -359,6 +415,7 @@ class TestAgreger(unittest.TestCase):
     def test_elements_plafonnes_au_total(self) -> None:
         def nr(n: int) -> NonReconnu:
             return NonReconnu(n, "orpheline", "d", "x")
+
         a = stats("a", elements=[nr(1), nr(2), nr(3)])
         b = stats("b", elements=[nr(4), nr(5), nr(6)])
         total, elements = agreger([a, b], 4)
@@ -371,6 +428,7 @@ class TestAgreger(unittest.TestCase):
 
 
 # ------------------------------------------------------- réglages et capacités
+
 
 class TestOctetsTotal(Base):
     def test_somme_des_tailles(self) -> None:
@@ -406,7 +464,7 @@ class TestReglagesCalculs(unittest.TestCase):
         self.assertEqual(capacite_tampon(0, 4), ordre.CAPACITE_MIN)
 
     def test_capacite_divisee_par_processus(self) -> None:
-        memoire = 10 ** 10
+        memoire = 10**10
         unite = ordre.OCTETS_PAR_EVENEMENT * ordre.MARGE_MEMOIRE * ordre.FACTEUR_PIC
         self.assertEqual(capacite_tampon(memoire, 1), int(memoire / unite))
         self.assertEqual(capacite_tampon(memoire, 4), int(memoire / (4 * unite)))
@@ -424,6 +482,7 @@ class TestReglagesCalculs(unittest.TestCase):
 
 
 # -------------------------------------------------------------- traiter_fichier
+
 
 class TestTraiterFichier(Base):
     def setUp(self) -> None:
@@ -445,8 +504,10 @@ class TestTraiterFichier(Base):
         self.assertEqual(r.suites, [])
         self.assertEqual(len(r.memoire), 25)
         self.assertEqual(r.stats.evenements, 25)
-        self.assertEqual(r.intervalle, (microsecondes(self.horo("2026-10-28 18:00:00")),
-                                        microsecondes(self.horo("2026-10-28 18:01:01"))))
+        self.assertEqual(
+            r.intervalle,
+            (microsecondes(self.horo("2026-10-28 18:00:00")), microsecondes(self.horo("2026-10-28 18:01:01"))),
+        )
         self.assertTrue(all(e[1] == 3 for e in r.memoire))
         self.assertFalse(self.session.cree)
         self.assertEqual(os.listdir(self.tmp.name), [])
@@ -454,6 +515,7 @@ class TestTraiterFichier(Base):
     @staticmethod
     def horo(texte: str) -> Any:
         import datetime
+
         return datetime.datetime.strptime(texte, "%Y-%m-%d %H:%M:%S")
 
     def test_fichier_vide_sans_intervalle(self) -> None:
@@ -484,6 +546,7 @@ class TestTraiterFichier(Base):
 
 
 # --------------------------------------------------------------------- Analyse
+
 
 class TestFluxTrie(Base):
     def test_plusieurs_fixtures_egal_reference(self) -> None:
@@ -572,8 +635,9 @@ class TestFluxTrie(Base):
         self.assertEqual(os.listdir(dossier), [])
 
     def test_rien_sur_disque_quand_tout_tient(self) -> None:
-        with self.analyse([fixture("rafale.log"), fixture("sequence.log")],
-                          Reglages(processus=1, dossier=self.tmp.name)) as a:
+        with self.analyse(
+            [fixture("rafale.log"), fixture("sequence.log")], Reglages(processus=1, dossier=self.tmp.name)
+        ) as a:
             a.lire()
             list(a.evenements())
             self.assertFalse(a.session.cree)
@@ -616,7 +680,7 @@ class TestFluxTrie(Base):
         self.assertEqual(len(bilan.avertissements), 1)
         self.assertIn(b, bilan.avertissements[0])
         self.assertEqual(len(bilan.intervalles), 2)
-        for (bas, haut) in bilan.intervalles:
+        for bas, haut in bilan.intervalles:
             self.assertLessEqual(bas, haut)
         self.assertEqual(bilan.total.evenements, sum(s.evenements for s in bilan.par_fichier))
         self.assertEqual(bilan.total.lignes, 14 + 26)
@@ -651,8 +715,11 @@ class TestFluxUneFois(Base):
     """Régression : evenements() ne se rappelle pas (la fusion consomme les suites)."""
 
     def trois_fichiers(self) -> List[str]:
-        return [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
-                self.copie("c.log", "rafale.log")]
+        return [
+            self.copie("a.log", "rafale.log"),
+            self.copie("b.log", "sequence.log"),
+            self.copie("c.log", "rafale.log"),
+        ]
 
     def test_deuxieme_appel_apres_flux_consomme(self) -> None:
         with self.analyse([fixture("rafale.log")]) as a:
@@ -671,12 +738,12 @@ class TestFluxUneFois(Base):
                 self.assertGreaterEqual(sum(len(r.suites) for r in a.resultats), 3)
                 self.assertTrue(list(a.evenements()))
                 with self.assertRaises(RuntimeError):
-                    list(a.evenements())   # et non une ErreurTri tardive (suites supprimées)
+                    list(a.evenements())  # et non une ErreurTri tardive (suites supprimées)
 
     def test_deuxieme_appel_sans_consommer_le_premier(self) -> None:
         with self.analyse([fixture("rafale.log")]) as a:
             a.lire()
-            premier = a.evenements()   # générateur non démarré : rien n'est encore demandé
+            premier = a.evenements()  # générateur non démarré : rien n'est encore demandé
             next(premier)
             with self.assertRaises(RuntimeError):
                 next(a.evenements())
@@ -738,8 +805,11 @@ class TestLimiteur(unittest.TestCase):
 
 class TestRecherche(Base):
     def trois(self) -> List[str]:
-        return [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
-                self.copie("c.log", "simple.log")]
+        return [
+            self.copie("a.log", "rafale.log"),
+            self.copie("b.log", "sequence.log"),
+            self.copie("c.log", "simple.log"),
+        ]
 
     def reference_recherche(self, chemins: List[str], demande: DemandeRecherche) -> List[Any]:
         profil = charger_profil_texte(self.texte, "exemple")
@@ -777,8 +847,9 @@ class TestRecherche(Base):
         dossier = self.chemin("temp")
         os.mkdir(dossier)
         with mock.patch.object(ordre, "CAPACITE_MIN", 3):
-            with self.analyse(chemins, Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier),
-                              recherche=demande) as a:
+            with self.analyse(
+                chemins, Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier), recherche=demande
+            ) as a:
                 a.lire()
                 self.assertTrue(a.session.cree)
                 trouvees = list(a.trouvailles())
@@ -800,7 +871,9 @@ class TestRecherche(Base):
             self.analyse(self.trois(), recherche=DemandeRecherche(match={"regex": "("}))
 
     def test_limite_equivaut_a_tout_trier_puis_couper(self) -> None:
-        desordre = self.ecrire("d.log", lignes_de("simple.log")[5:] + lignes_de("simple.log")[:5])   # fichier dans le désordre
+        desordre = self.ecrire(
+            "d.log", lignes_de("simple.log")[5:] + lignes_de("simple.log")[:5]
+        )  # fichier dans le désordre
         chemins = self.trois() + [desordre]
         complet, _ = self.trouver(chemins, DemandeRecherche())
         for n in (1, 2, 5, len(complet), len(complet) + 10):
@@ -812,7 +885,7 @@ class TestRecherche(Base):
         chemins = self.trois()
         limitees, bilan = self.trouver(chemins, DemandeRecherche(limite=2))
         self.assertLessEqual(len(limitees), 2 * len(chemins))
-        self.assertGreater(bilan.evenements, len(limitees))   # le compteur compte tout ce qui a été trouvé
+        self.assertGreater(bilan.evenements, len(limitees))  # le compteur compte tout ce qui a été trouvé
 
     def test_limite_n_ecrit_rien_sur_disque(self) -> None:
         # tampon de 40 événements (10 gardés en mémoire pour tous les fichiers) : sans limite, ça déborde
@@ -821,8 +894,9 @@ class TestRecherche(Base):
         cree = []  # type: List[bool]
         with mock.patch.object(ordre, "CAPACITE_MIN", 40):
             for demande in (DemandeRecherche(), DemandeRecherche(limite=2)):
-                with self.analyse(self.trois(), Reglages(processus=1, memoire=1, dossier=dossier),
-                                  recherche=demande) as a:
+                with self.analyse(
+                    self.trois(), Reglages(processus=1, memoire=1, dossier=dossier), recherche=demande
+                ) as a:
                     a.lire()
                     list(a.trouvailles())
                     cree.append(a.session.cree)
@@ -834,8 +908,11 @@ class TestRecherche(Base):
         dossier = self.chemin("temp")
         os.mkdir(dossier)
         with mock.patch.object(ordre, "CAPACITE_MIN", 3):
-            with self.analyse(chemins, Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier),
-                              recherche=DemandeRecherche(limite=9)) as a:
+            with self.analyse(
+                chemins,
+                Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier),
+                recherche=DemandeRecherche(limite=9),
+            ) as a:
                 a.lire()
                 self.assertTrue(a.session.cree)
                 self.assertEqual(list(a.trouvailles())[:9], complet[:9])
@@ -848,7 +925,7 @@ class TestRecherche(Base):
         with mock.patch.object(ordre, "CAPACITE_MIN", 3):
             with self.analyse(chemins, reglages, recherche=DemandeRecherche()) as a:
                 attendu = a.lire().evenements
-                self.assertTrue(a.session.cree)   # sans compter, le même tampon minuscule déborde sur disque
+                self.assertTrue(a.session.cree)  # sans compter, le même tampon minuscule déborde sur disque
             self.assertGreater(attendu, 3)
             with self.analyse(chemins, reglages, recherche=DemandeRecherche(compter=True)) as a:
                 bilan = a.lire()
@@ -865,12 +942,16 @@ class TestRecherche(Base):
         dossier = self.chemin("temp")
         os.mkdir(dossier)
         reglages = Reglages(processus=1, memoire=1, fusion_max=2, dossier=dossier)
-        with mock.patch.object(ordre, "CAPACITE_MIN", 3), mock.patch(
-                "analyseur_logs.suites.diagnostiquer_dossier", return_value=["dossier en mémoire"]):
+        with (
+            mock.patch.object(ordre, "CAPACITE_MIN", 3),
+            mock.patch("analyseur_logs.suites.diagnostiquer_dossier", return_value=["dossier en mémoire"]),
+        ):
             with self.analyse(chemins, reglages) as a:
                 bilan = a.lire()
-        self.assertEqual(bilan.avertissements.count("dossier en mémoire"), 1)   # deux fichiers, un seul message
-        with self.analyse([chemins[0]], Reglages(processus=1, dossier=dossier)) as a:   # rien ne déborde : pas de diagnostic
+        self.assertEqual(bilan.avertissements.count("dossier en mémoire"), 1)  # deux fichiers, un seul message
+        with self.analyse(
+            [chemins[0]], Reglages(processus=1, dossier=dossier)
+        ) as a:  # rien ne déborde : pas de diagnostic
             self.assertNotIn("dossier en mémoire", a.lire().avertissements)
 
     def test_compter_avec_limite_compte_tout(self) -> None:
@@ -900,7 +981,7 @@ class TestRecherche(Base):
         self.assertEqual(trois.octets_evenement, ordre.OCTETS_PAR_EVENEMENT + 3 * ordre.OCTETS_PAR_CHAMP)
 
     def test_capacite_diminue_avec_la_taille(self) -> None:
-        gros = 10 ** 9
+        gros = 10**9
         self.assertLess(capacite_tampon(gros, 1, 600), capacite_tampon(gros, 1))
 
 
@@ -909,8 +990,11 @@ STATS = DemandeStats(DemandeRecherche(), {"count_by": ["level", "host"], "summar
 
 class TestStats(Base):
     def trois(self) -> List[str]:
-        return [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
-                self.copie("c.log", "simple.log")]
+        return [
+            self.copie("a.log", "rafale.log"),
+            self.copie("b.log", "sequence.log"),
+            self.copie("c.log", "simple.log"),
+        ]
 
     def agreger(self, chemins: List[str], reglages: Reglages = SEQ, demande: DemandeStats = STATS) -> Tuple[Any, Any]:
         with self.analyse(chemins, reglages, stats=demande) as a:
@@ -939,7 +1023,7 @@ class TestStats(Base):
     def test_fichiers_dans_le_desordre_meme_resultat(self) -> None:
         chemins = self.trois()
         un, _ = self.agreger(chemins)
-        deux, _ = self.agreger(list(reversed(chemins)))   # les numéros viennent du chemin absolu trié
+        deux, _ = self.agreger(list(reversed(chemins)))  # les numéros viennent du chemin absolu trié
         self.assertEqual(un.agregat.frequences["host"].top(50), deux.agregat.frequences["host"].top(50))
         self.assertEqual(un.agregat.serie.cases, deux.agregat.serie.cases)
 
@@ -967,13 +1051,15 @@ class TestStats(Base):
 class TestMemoireBornee(Base):
     def test_formule_capacite(self) -> None:
         facteur = ordre.OCTETS_PAR_EVENEMENT * ordre.MARGE_MEMOIRE * ordre.FACTEUR_PIC
-        for memoire, p in ((1, 1), (10 ** 6, 1), (10 ** 9, 3), (10 ** 10, 4)):
-            self.assertEqual(capacite_tampon(memoire, p),
-                             max(ordre.CAPACITE_MIN, int(memoire / (p * facteur))))
+        for memoire, p in ((1, 1), (10**6, 1), (10**9, 3), (10**10, 4)):
+            self.assertEqual(capacite_tampon(memoire, p), max(ordre.CAPACITE_MIN, int(memoire / (p * facteur))))
 
     def test_sequentiel_memoire_gardee_bornee_puis_disque(self) -> None:
-        chemins = [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
-                   self.copie("c.log", "rafale.log")]
+        chemins = [
+            self.copie("a.log", "rafale.log"),
+            self.copie("b.log", "sequence.log"),
+            self.copie("c.log", "rafale.log"),
+        ]
         dossier = self.chemin("temp")
         os.mkdir(dossier)
         reglages = Reglages(processus=1, memoire=1, dossier=dossier)
@@ -1056,8 +1142,7 @@ class TestAnnulation(Base):
     def test_arret_pendant_evenements(self) -> None:
         etat = {"arret": False}
         with mock.patch.object(moteur, "CADENCE_ARRET", 2):
-            with self.analyse([fixture("rafale.log"), fixture("sequence.log")],
-                              arret=lambda: etat["arret"]) as a:
+            with self.analyse([fixture("rafale.log"), fixture("sequence.log")], arret=lambda: etat["arret"]) as a:
                 self.assertTrue(a.lire().complet)
                 etat["arret"] = True
                 flux = list(a.evenements())
@@ -1072,6 +1157,7 @@ class TestAnnulation(Base):
         def arret() -> bool:
             etat["appels"] += 1
             return etat["appels"] > 3
+
         with mock.patch.object(moteur, "CADENCE_ARRET", 2):
             with self.analyse([fixture("rafale.log")], arret=arret) as a:
                 bilan = a.lire()
@@ -1152,7 +1238,6 @@ class TestExemplesBilan(Base):
         self.assertEqual(bilan.par_fichier[0].exemples, {})
 
 
-
 class TestLireSinonAvertir(unittest.TestCase):
     class Fausse:
         def __init__(self, erreur: Optional[BaseException]) -> None:
@@ -1165,16 +1250,16 @@ class TestLireSinonAvertir(unittest.TestCase):
 
     def test_lecture_reussie_sans_avertir(self) -> None:
         recus = []  # type: List[str]
-        self.assertEqual(lire_sinon_avertir(self.Fausse(None), recus.append), "bilan")   # type: ignore[arg-type]
-        self.assertEqual(recus, [])   # le bilan les porte déjà
+        self.assertEqual(lire_sinon_avertir(self.Fausse(None), recus.append), "bilan")  # type: ignore[arg-type]
+        self.assertEqual(recus, [])  # le bilan les porte déjà
 
     def test_lecture_en_echec_avertit_puis_relance(self) -> None:
         recus = []  # type: List[str]
         with self.assertRaises(ErreurLecture):
-            lire_sinon_avertir(self.Fausse(ErreurLecture("a.log", "illisible")), recus.append)   # type: ignore[arg-type]
+            lire_sinon_avertir(self.Fausse(ErreurLecture("a.log", "illisible")), recus.append)  # type: ignore[arg-type]
         self.assertEqual(recus, ["profil : avertissement"])
-        with self.assertRaises(KeyboardInterrupt):   # sans `avertir` : rien à appeler
-            lire_sinon_avertir(self.Fausse(KeyboardInterrupt()), None)   # type: ignore[arg-type]
+        with self.assertRaises(KeyboardInterrupt):  # sans `avertir` : rien à appeler
+            lire_sinon_avertir(self.Fausse(KeyboardInterrupt()), None)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

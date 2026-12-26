@@ -1,4 +1,5 @@
 """Tests de scripts/cdp.py et scripts/essai_navigateur.py, sans Chrome (un faux navigateur répond sur des tubes)."""
+
 import json
 import os
 import sys
@@ -27,9 +28,9 @@ class TestMessages(unittest.TestCase):
     def test_message_coupe_et_plusieurs(self) -> None:
         a, b = cdp.encoder_message({"id": 1}), cdp.encoder_message({"id": 2})
         tout = a + b
-        messages, reste = cdp.decouper_messages(tout[:len(a) + 3])
+        messages, reste = cdp.decouper_messages(tout[: len(a) + 3])
         self.assertEqual((messages, reste), ([{"id": 1}], b[:3]))
-        messages, reste = cdp.decouper_messages(reste + tout[len(a) + 3:])
+        messages, reste = cdp.decouper_messages(reste + tout[len(a) + 3 :])
         self.assertEqual((messages, reste), ([{"id": 2}], b""))
         self.assertEqual(cdp.decouper_messages(b""), ([], b""))
 
@@ -80,10 +81,23 @@ def navigateur_simple(m: Dict[str, Any]) -> List[Dict[str, Any]]:
     if methode == "Runtime.evaluate":
         expression = m["params"]["expression"]
         if expression == "boum()":
-            return [{"id": m["id"], "result": {"result": {}, "exceptionDetails": {
-                "text": "Uncaught", "exception": {"description": "ReferenceError: boum is not defined"}}}}]
-        evenement = {"method": "Runtime.exceptionThrown", "sessionId": "S1",
-                     "params": {"exceptionDetails": {"exception": {"description": "TypeError: x"}}}}
+            return [
+                {
+                    "id": m["id"],
+                    "result": {
+                        "result": {},
+                        "exceptionDetails": {
+                            "text": "Uncaught",
+                            "exception": {"description": "ReferenceError: boum is not defined"},
+                        },
+                    },
+                }
+            ]
+        evenement = {
+            "method": "Runtime.exceptionThrown",
+            "sessionId": "S1",
+            "params": {"exceptionDetails": {"exception": {"description": "TypeError: x"}}},
+        }
         return [evenement, {"id": m["id"], "result": {"result": {"value": 42 if expression == "6*7" else False}}}]
     if methode == "Inconnue":
         return [{"id": m["id"], "error": {"code": -32601, "message": "'Inconnue' wasn't found"}}]
@@ -106,7 +120,7 @@ class TestClient(unittest.TestCase):
         self.assertEqual(self.client.evaluer("6*7"), 42)
         sans_session = [m["method"] for m in self.chrome.recus if "sessionId" not in m]
         self.assertEqual(sans_session, ["Target.createTarget", "Target.attachToTarget"])
-        self.assertEqual(self.client.exceptions, ["TypeError: x"])   # événement reçu avant la réponse
+        self.assertEqual(self.client.exceptions, ["TypeError: x"])  # événement reçu avant la réponse
 
     def test_erreurs(self) -> None:
         with self.assertRaises(cdp.ErreurCdp) as e:
@@ -130,7 +144,7 @@ class TestChromeArrete(unittest.TestCase):
     def test_tube_ferme(self) -> None:
         chrome = FauxChrome(lambda m: [])
         client = chrome.client()
-        os.close(chrome.commandes_e)   # le faux Chrome s'arrête et ferme son tube de réponses
+        os.close(chrome.commandes_e)  # le faux Chrome s'arrête et ferme son tube de réponses
         chrome.fil.join(2)
         client.ecriture = os.open(os.devnull, os.O_WRONLY)
         try:
@@ -191,6 +205,7 @@ def descripteurs_ouverts() -> int:
 class TestLancement(unittest.TestCase):
     def setUp(self) -> None:
         import tempfile
+
         self.tmp = tempfile.TemporaryDirectory()
 
     def tearDown(self) -> None:
@@ -205,9 +220,10 @@ class TestLancement(unittest.TestCase):
         processus, client = essai_navigateur.lancer_chrome(faux, os.path.join(self.tmp.name, "profil"))
         try:
             import time
+
             self.assertEqual(client._suivant(time.monotonic() + 10), {"id": 0, "result": {"branche": True}})
             client.fermer()
-            self.assertEqual(processus.wait(10), 0)   # sorti de lui-même : son tube de commandes est fermé
+            self.assertEqual(processus.wait(10), 0)  # sorti de lui-même : son tube de commandes est fermé
         finally:
             essai_navigateur.arreter(processus)
         self.assertEqual(descripteurs_ouverts(), avant)
@@ -222,19 +238,23 @@ class TestLancement(unittest.TestCase):
         env = {"HOME": self.tmp.name, "PATH": os.environ.get("PATH", "")}
         journal = os.path.join(self.tmp.name, "interface.log")
         with self.assertRaises(RuntimeError) as e:
-            essai_navigateur.lancer_interface(env, journal, None, delai=0.3,
-                                              commande=[sys.executable, "-c", "import time; time.sleep(30)"])
+            essai_navigateur.lancer_interface(
+                env, journal, None, delai=0.3, commande=[sys.executable, "-c", "import time; time.sleep(30)"]
+            )
         self.assertIn("0 s", str(e.exception))
 
     def test_adresse_lue_puis_sortie_videe(self) -> None:
         env = {"HOME": self.tmp.name, "PATH": os.environ.get("PATH", "")}
-        code = ("import sys, time; print('http://127.0.0.1:1/ouvrir?jeton=x', flush=True); "
-                "sys.stdout.write('y' * 200000); sys.stdout.flush(); time.sleep(30)")
-        processus, adresse = essai_navigateur.lancer_interface(env, os.path.join(self.tmp.name, "i.log"), None,
-                                                               delai=10, commande=[sys.executable, "-c", code])
+        code = (
+            "import sys, time; print('http://127.0.0.1:1/ouvrir?jeton=x', flush=True); "
+            "sys.stdout.write('y' * 200000); sys.stdout.flush(); time.sleep(30)"
+        )
+        processus, adresse = essai_navigateur.lancer_interface(
+            env, os.path.join(self.tmp.name, "i.log"), None, delai=10, commande=[sys.executable, "-c", code]
+        )
         try:
             self.assertEqual(adresse, "http://127.0.0.1:1/ouvrir?jeton=x")
-            self.assertIsNone(processus.poll())   # pas bloqué par un tube plein : toujours vivant, en attente
+            self.assertIsNone(processus.poll())  # pas bloqué par un tube plein : toujours vivant, en attente
         finally:
             essai_navigateur.arreter(processus)
         self.assertIsNotNone(processus.poll())
@@ -257,6 +277,7 @@ class TestCapturesDuGuide(unittest.TestCase):
 
     def test_images_du_guide_presentes(self) -> None:
         import re
+
         with open(os.path.join(RACINE, "docs", "guide-interface.md"), encoding="utf-8") as f:
             citees = re.findall(r"!\[[^\]]*\]\((captures/[^)]+)\)", f.read())
         self.assertTrue(citees)

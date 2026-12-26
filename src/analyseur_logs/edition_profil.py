@@ -19,6 +19,7 @@ Le JSON reste la seule source : on ne fait que réécrire son tableau `rules` (o
 - `enregistrer` : contrôle d'empreinte (fichier changé entre-temps -> `Conflit`), copie `.bak` datée des
   octets d'origine, écriture dans un fichier temporaire du même dossier puis `os.replace`.
 """
+
 import datetime
 import hashlib
 import json
@@ -45,6 +46,7 @@ class Conflit(ErreurEdition):
 
 
 # ------------------------------------------------------------------ positions dans le texte
+
 
 def _blancs(texte: str, i: int) -> int:
     while i < len(texte) and texte[i] in " \t\r\n":
@@ -99,6 +101,7 @@ def _elements(texte: str, debut: int, decodeur: json.JSONDecoder) -> List[Tuple[
 
 # ------------------------------------------------------------------ recomposition
 
+
 def _identiques(a: Any, b: Any) -> bool:
     # json.dumps distingue 1, 1.0 et true (que == confond) ; l'ordre des clés compte aussi.
     return json.dumps(a, ensure_ascii=False) == json.dumps(b, ensure_ascii=False)
@@ -108,11 +111,11 @@ def _retrait_ligne(texte: str, position: int) -> str:
     """Blancs en tête de la ligne qui contient `position`."""
     debut = texte.rfind("\n", 0, position) + 1
     ligne = texte[debut:position]
-    return ligne[:len(ligne) - len(ligne.lstrip(" \t"))]
+    return ligne[: len(ligne) - len(ligne.lstrip(" \t"))]
 
 
 def _seul_en_debut_de_ligne(texte: str, position: int) -> bool:
-    return not texte[texte.rfind("\n", 0, position) + 1:position].strip()
+    return not texte[texte.rfind("\n", 0, position) + 1 : position].strip()
 
 
 def _json(valeur: Any) -> str:
@@ -153,14 +156,14 @@ def ecrire_regle(regle: Any, retrait: str, saut: str) -> str:
 def recomposer(texte: str, regles: List[Any]) -> str:
     """`texte` dont le tableau `rules` est remplacé par `regles` (texte d'origine gardé pour les inchangées)."""
     bom = BOM if texte.startswith(BOM) else ""
-    corps = texte[len(bom):]
+    corps = texte[len(bom) :]
     debut, fin, portees = portee_regles(corps)
     saut = "\r\n" if "\r\n" in corps else "\n"
     decodeur = json.JSONDecoder()
-    origines = []   # (valeur, texte) des règles d'origine, chacune réutilisable une fois
+    origines = []  # (valeur, texte) des règles d'origine, chacune réutilisable une fois
     for d, f in portees:
         origines.append((decodeur.raw_decode(corps, d)[0], corps[d:f]))
-    fermeture = _retrait_ligne(corps, debut)   # retrait de la ligne de « "rules": [ »
+    fermeture = _retrait_ligne(corps, debut)  # retrait de la ligne de « "rules": [ »
     if portees and _seul_en_debut_de_ligne(corps, portees[0][0]):
         retrait = _retrait_ligne(corps, portees[0][0])
     else:
@@ -183,6 +186,7 @@ def recomposer(texte: str, regles: List[Any]) -> str:
 
 # ------------------------------------------------------------------ saisies de l'éditeur
 
+
 def types_des_champs(profil: Optional[Profil], regles: List[Any]) -> Dict[str, str]:
     """Type de chaque champ connu : ceux du profil d'origine (s'il est valide), plus ceux qu'extraient les
     règles éditées."""
@@ -204,7 +208,7 @@ def _nombre(t: str) -> Optional[Any]:
         if _DECIMAL.match(t):
             valeur = float(t.replace(",", "."))
             return valeur if math.isfinite(valeur) else None
-    except ValueError:   # entier de plus de 4300 chiffres (Python ≥ 3.11)
+    except ValueError:  # entier de plus de 4300 chiffres (Python ≥ 3.11)
         return None
     return None
 
@@ -215,13 +219,13 @@ def scalaire(texte: str, type_: Optional[str]) -> Any:
     nombre = _nombre(t)
     if type_ in ("str", "date"):
         return texte
-    if type_ == "duration":   # « 2s », « 500ms » restent des durées ; un nombre seul compte en secondes
+    if type_ == "duration":  # « 2s », « 500ms » restent des durées ; un nombre seul compte en secondes
         return nombre if nombre is not None else t
     if type_ == "int":
         return nombre if isinstance(nombre, int) else texte
     if type_ == "float":
         return float(nombre) if nombre is not None else texte
-    return nombre if nombre is not None else texte   # type inconnu
+    return nombre if nombre is not None else texte  # type inconnu
 
 
 def feuille(saisie: Mapping[str, Any], types: Mapping[str, str]) -> Dict[str, Any]:
@@ -229,7 +233,7 @@ def feuille(saisie: Mapping[str, Any], types: Mapping[str, str]) -> Dict[str, An
     op = saisie.get("op")
     valeur = saisie.get("valeur", "")
     if not isinstance(op, str) or not isinstance(champ, str):
-        return dict(saisie)   # forme refusée telle quelle par la validation, avec son chemin
+        return dict(saisie)  # forme refusée telle quelle par la validation, avec son chemin
     type_ = types.get(champ)
     if not isinstance(valeur, str):
         litteral = valeur
@@ -241,7 +245,7 @@ def feuille(saisie: Mapping[str, Any], types: Mapping[str, str]) -> Dict[str, An
         litteral = [scalaire(v, type_) for v in valeur.split("\n") if v.strip()]
     else:
         litteral = scalaire(valeur, type_)
-    resultat = {} if champ == "_raw" else {"field": champ}   # type: Dict[str, Any]
+    resultat = {} if champ == "_raw" else {"field": champ}  # type: Dict[str, Any]
     resultat[op] = litteral
     if saisie.get("ignore_case") is True:
         resultat["ignore_case"] = True
@@ -258,7 +262,7 @@ def _noeud(noeud: Any, types: Mapping[str, str], racine: bool = False) -> Any:
             if op == "not":
                 return {"not": enfants[0] if len(enfants) == 1 else {"all": enfants}}
             if racine and op == "all" and len(enfants) == 1:
-                return enfants[0]   # une seule condition : écrite sans groupe
+                return enfants[0]  # une seule condition : écrite sans groupe
             return {op: enfants}
         if set(noeud) in ({"all"}, {"any"}) and isinstance(next(iter(noeud.values())), list):
             cle = next(iter(noeud))
@@ -277,7 +281,7 @@ def _action_selon_champs(regle: Dict[str, Any]) -> Dict[str, Any]:
     champs = regle.get("fields")
     action = regle.get("action")
     porteuse = _ACTION_CHAMPS[0] if _ACTION_CHAMPS else None
-    sortie = {}   # type: Dict[str, Any]
+    sortie = {}  # type: Dict[str, Any]
     for cle, valeur in regle.items():
         if cle == "fields":
             if not champs:
@@ -309,18 +313,23 @@ def depuis_editeur(regles: List[Any], profil: Optional[Profil]) -> List[Any]:
 
 # ------------------------------------------------------------------ profil cible et enregistrement
 
+
 def raison_lecture_seule(nom: str, env: Mapping[str, str]) -> str:
     """Pourquoi le profil `nom` ne se modifie pas dans l'interface, et comment faire pour qu'il le puisse."""
-    if est_un_chemin(nom):   # chemin hors des dossiers de profils (sinon `cible_modifiable` l'aurait trouvé)
+    if est_un_chemin(nom):  # chemin hors des dossiers de profils (sinon `cible_modifiable` l'aurait trouvé)
         base = os.path.basename(nom)
         if base.lower().endswith(SUFFIXE):
-            base = base[:-len(SUFFIXE)]
-        return ("lecture seule : ce fichier n'est dans aucun dossier de %s. Pour le modifier, relancez "
-                "l'interface avec %s=%s (son nom de profil sera « %s »)"
-                % (VARIABLE, VARIABLE, os.path.dirname(os.path.abspath(nom)), base))
+            base = base[: -len(SUFFIXE)]
+        return (
+            "lecture seule : ce fichier n'est dans aucun dossier de %s. Pour le modifier, relancez "
+            "l'interface avec %s=%s (son nom de profil sera « %s »)"
+            % (VARIABLE, VARIABLE, os.path.dirname(os.path.abspath(nom)), base)
+        )
     if not dossiers_profils(env):
-        return ("lecture seule : %s n'est pas défini. Pour modifier ce profil, relancez l'interface avec "
-                "%s=<dossier des profils>" % (VARIABLE, VARIABLE))
+        return (
+            "lecture seule : %s n'est pas défini. Pour modifier ce profil, relancez l'interface avec "
+            "%s=<dossier des profils>" % (VARIABLE, VARIABLE)
+        )
     return "lecture seule : « %s » n'est dans aucun dossier de %s" % (nom, VARIABLE)
 
 
@@ -332,10 +341,11 @@ def cible_modifiable(nom: str, env: Mapping[str, str]) -> Tuple[Optional[str], s
     de la liste qui est rendu, jamais celui reçu ; tout autre chemin s'ouvre en lecture seule."""
     profils = lister_profils(env)
     trouves = [(chemin, masque) for n, chemin, masque in profils if n == nom and masque is None]
-    if not trouves and est_un_chemin(nom):   # le nom d'abord : un fichier homonyme du dossier courant n'y change rien
+    if not trouves and est_un_chemin(nom):  # le nom d'abord : un fichier homonyme du dossier courant n'y change rien
         reel = os.path.realpath(nom)
-        trouves = [(chemin, masque) for _, chemin, masque in profils
-                   if masque is None and os.path.realpath(chemin) == reel]
+        trouves = [
+            (chemin, masque) for _, chemin, masque in profils if masque is None and os.path.realpath(chemin) == reel
+        ]
     if not trouves:
         return None, raison_lecture_seule(nom, env)
     chemin = trouves[0][0]
@@ -359,7 +369,9 @@ def nom_sauvegarde(chemin: str, maintenant: datetime.datetime) -> str:
     return candidat
 
 
-def enregistrer(chemin: str, texte: str, sha256_attendu: str, maintenant: datetime.datetime) -> Tuple[str, str, List[str]]:
+def enregistrer(
+    chemin: str, texte: str, sha256_attendu: str, maintenant: datetime.datetime
+) -> Tuple[str, str, List[str]]:
     """Réécrit `chemin` avec `texte` (déjà validé) ; rend (nouvelle empreinte, chemin du .bak, avertissements).
 
     Lève `Conflit` si le fichier ne correspond plus à `sha256_attendu`, `ErreurEdition` si l'écriture
@@ -372,16 +384,18 @@ def enregistrer(chemin: str, texte: str, sha256_attendu: str, maintenant: dateti
     except OSError as e:
         raise ErreurEdition("lecture impossible : %s" % (e.strerror or e))
     if origine.startswith(BOM.encode("utf-8")) and not texte.startswith(BOM):
-        octets = BOM.encode("utf-8") + octets   # BOM d'origine conservé (le texte lu l'a retiré)
+        octets = BOM.encode("utf-8") + octets  # BOM d'origine conservé (le texte lu l'a retiré)
     if len(octets) > TAILLE_MAX_PROFIL:
         raise ErreurEdition("profil trop gros (%d octets, maximum %d)" % (len(octets), TAILLE_MAX_PROFIL))
     if hashlib.sha256(origine).hexdigest() != sha256_attendu:
-        raise Conflit("le profil a changé sur disque depuis son ouverture : rechargez-le avant de l'enregistrer "
-                      "(vos modifications sont encore dans la page)")
-    avertissements = []   # type: List[str]
+        raise Conflit(
+            "le profil a changé sur disque depuis son ouverture : rechargez-le avant de l'enregistrer "
+            "(vos modifications sont encore dans la page)"
+        )
+    avertissements = []  # type: List[str]
     dossier = os.path.dirname(os.path.abspath(chemin))
     sauvegarde = nom_sauvegarde(chemin, maintenant)
-    temporaire = None   # type: Optional[str]
+    temporaire = None  # type: Optional[str]
     copie = False
     try:
         descripteur, temporaire = tempfile.mkstemp(prefix="." + os.path.basename(chemin) + ".tmp-", dir=dossier)
@@ -396,10 +410,10 @@ def enregistrer(chemin: str, texte: str, sha256_attendu: str, maintenant: dateti
             os.chmod(temporaire, droits)
         except OSError:
             avertissements.append("droits d'origine non recopiés (refusé par le partage)")
-        with open(sauvegarde, "xb") as f:   # copie seulement quand le nouveau texte est prêt
+        with open(sauvegarde, "xb") as f:  # copie seulement quand le nouveau texte est prêt
             copie = True
             f.write(origine)
-        if os.path.islink(chemin):   # remplacé par un lien depuis l'ouverture : on n'écrit pas à travers
+        if os.path.islink(chemin):  # remplacé par un lien depuis l'ouverture : on n'écrit pas à travers
             raise OSError("le profil est devenu un lien symbolique")
         os.replace(temporaire, chemin)
         temporaire = None
@@ -407,7 +421,7 @@ def enregistrer(chemin: str, texte: str, sha256_attendu: str, maintenant: dateti
         raise ErreurEdition("enregistrement impossible : %s" % (e.strerror or e))
     finally:
         if temporaire is not None:
-            for reste in ([temporaire, sauvegarde] if copie else [temporaire]):   # rien n'a changé : pas de copie
+            for reste in [temporaire, sauvegarde] if copie else [temporaire]:  # rien n'a changé : pas de copie
                 try:
                     os.unlink(reste)
                 except OSError:

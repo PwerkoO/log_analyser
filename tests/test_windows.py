@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.windows : fenêtres de temps, bornes, groupes, éviction."""
+
 import datetime
 import unittest
 from typing import Any, List, Optional, Tuple
@@ -7,17 +8,32 @@ from analyseur_logs.config import Profil, RegleFenetre, valider_profil
 from analyseur_logs.detection import RAFALE, Detection
 from analyseur_logs.windows import GARDER_EXTREMITES, GARDER_TOUT, Fenetre
 
-SEC = 10 ** 6
-DEBUT = (r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<host>\S+) (?P<message>.*)$")
+SEC = 10**6
+DEBUT = r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<host>\S+) (?P<message>.*)$"
 
 
 def regle(count: int = 3, within: str = "10s", group_by: Any = ("host",), max_groups: int = 10000) -> RegleFenetre:
-    profil = valider_profil({
-        "version": 1, "name": "t", "start_line": DEBUT, "fields": {"date": {"type": "date"}},
-        "date_format": "%Y-%m-%d %H:%M:%S",
-        "rules": [{"name": "r", "kind": "window", "match": {"field": "level", "equals": "ERROR"},
-                   "count": count, "within": within, "group_by": list(group_by), "max_groups": max_groups}]},
-        "t")   # type: Profil
+    profil = valider_profil(
+        {
+            "version": 1,
+            "name": "t",
+            "start_line": DEBUT,
+            "fields": {"date": {"type": "date"}},
+            "date_format": "%Y-%m-%d %H:%M:%S",
+            "rules": [
+                {
+                    "name": "r",
+                    "kind": "window",
+                    "match": {"field": "level", "equals": "ERROR"},
+                    "count": count,
+                    "within": within,
+                    "group_by": list(group_by),
+                    "max_groups": max_groups,
+                }
+            ],
+        },
+        "t",
+    )  # type: Profil
     r = profil.rules[0]
     assert isinstance(r, RegleFenetre)
     return r
@@ -69,7 +85,7 @@ class TestFenetre(unittest.TestCase):
         f = Fenetre(regle(3, "10s"))
         self.assertIsNone(f.ajouter(0, 0, 1, ("a",)))
         self.assertIsNone(f.ajouter(5 * SEC, 0, 2, ("a",)))
-        self.assertIsNone(f.ajouter(10 * SEC + 1, 0, 3, ("a",)))   # la première entrée sort de la fenêtre
+        self.assertIsNone(f.ajouter(10 * SEC + 1, 0, 3, ("a",)))  # la première entrée sort de la fenêtre
 
     def test_pas_de_recouvrement(self) -> None:
         sorties = alimenter(Fenetre(regle(5)), [(i, "a") for i in range(12)])
@@ -114,8 +130,8 @@ class TestEtatBorne(unittest.TestCase):
 
     def test_activite_recente_protege_de_l_eviction(self) -> None:
         f = Fenetre(regle(3, max_groups=2))
-        alimenter(f, [(0, "a"), (1, "b"), (2, "a"), (3, "c")])   # « b » est le moins actif
-        self.assertIsNotNone(f.ajouter(4 * SEC, 0, 9, ("a",)))   # « a » a gardé ses 3 entrées
+        alimenter(f, [(0, "a"), (1, "b"), (2, "a"), (3, "c")])  # « b » est le moins actif
+        self.assertIsNotNone(f.ajouter(4 * SEC, 0, 9, ("a",)))  # « a » a gardé ses 3 entrées
 
     def test_expiration_silencieuse_pas_une_eviction(self) -> None:
         f = Fenetre(regle(2, "10s", max_groups=2))

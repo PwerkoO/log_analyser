@@ -13,6 +13,7 @@ relit depuis le début du fichier.
 Une entrée = la ligne demandée (qui doit toujours commencer une entrée, sinon le fichier a changé) et
 ses lignes de suite, jusqu'au début de l'entrée suivante ou `max_entry_lines` lignes, comme le parser.
 """
+
 import bisect
 import io
 from typing import Callable, Dict, List, Optional, Tuple
@@ -20,8 +21,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 from analyseur_logs.config import Profil
 from analyseur_logs.parser import ErreurLecture, ligne_bornee
 
-TAILLE_BLOC = 1024 * 1024      # un point de reprise par mégaoctet lu
-LIGNES_ENTRE_ARRETS = 4096     # relecture sans index (UTF-16) : l'arrêt est consulté toutes les 4096 lignes
+TAILLE_BLOC = 1024 * 1024  # un point de reprise par mégaoctet lu
+LIGNES_ENTRE_ARRETS = 4096  # relecture sans index (UTF-16) : l'arrêt est consulté toutes les 4096 lignes
 
 
 class RelectureAnnulee(Exception):
@@ -57,7 +58,7 @@ class Relecteur:
         max_ligne, max_caracteres = self.profil.max_line_length, self.profil.max_entry_length
         lignes = []  # type: List[str]
         courante = taille = 0
-        tronquee = False   # mêmes coupes que le parser, pour que --full montre l'entrée de la recherche
+        tronquee = False  # mêmes coupes que le parser, pour que --full montre l'entrée de la recherche
         lues = 0
         while True:
             lues += 1
@@ -72,8 +73,11 @@ class Relecteur:
                 continue
             if not lignes:
                 if match(ligne) is None:
-                    raise ErreurLecture(chemin, "la ligne %d n'est plus le début d'une entrée : le fichier a changé "
-                                        "depuis la recherche" % lineno)
+                    raise ErreurLecture(
+                        chemin,
+                        "la ligne %d n'est plus le début d'une entrée : le fichier a changé "
+                        "depuis la recherche" % lineno,
+                    )
                 lignes.append(ligne)
                 taille = len(ligne)
                 tronquee = coupee
@@ -84,7 +88,7 @@ class Relecteur:
                 taille += len(ligne)
                 tronquee = tronquee or coupee
             else:
-                return lignes, True   # suite au-delà de max_entry_lines ou max_entry_length : tronquée
+                return lignes, True  # suite au-delà de max_entry_lines ou max_entry_length : tronquée
         if not lignes:
             raise ErreurLecture(chemin, "la ligne %d n'existe plus : le fichier a changé depuis la recherche" % lineno)
         return lignes, tronquee
@@ -103,7 +107,7 @@ class Relecteur:
     @staticmethod
     def _construire_index(chemin: str, arret: Optional[Callable[[], bool]] = None) -> Tuple[List[int], List[int]]:
         lignes, octets = [1], [0]
-        lu = compte = 0   # octets déjà lus ; sauts de ligne déjà vus
+        lu = compte = 0  # octets déjà lus ; sauts de ligne déjà vus
         try:
             with open(chemin, "rb") as f:
                 while True:
@@ -113,11 +117,11 @@ class Relecteur:
                     if not bloc:
                         break
                     dernier = bloc.rfind(b"\n")
-                    if dernier >= 0:   # point de reprise juste après le dernier saut de ligne du bloc
+                    if dernier >= 0:  # point de reprise juste après le dernier saut de ligne du bloc
                         compte += bloc.count(b"\n")
                         lignes.append(compte + 1)
                         octets.append(lu + dernier + 1)
-                    lu += len(bloc)   # rien n'est concaténé : une ligne géante ne grossit pas la mémoire
+                    lu += len(bloc)  # rien n'est concaténé : une ligne géante ne grossit pas la mémoire
         except OSError as e:
             raise ErreurLecture(chemin, "relecture impossible : %s" % (e.strerror or e))
         return lignes, octets

@@ -10,6 +10,7 @@ Fin de flux : un A en attente dont l'échéance est antérieure à la dernière 
 **manque** ; sinon c'est un **incomplet** (on ne sait pas si B serait venu), compté à part. Une
 analyse annulée ne doit pas appeler `terminer`.
 """
+
 from typing import Collection, Dict, Iterator, List, Optional, Sequence as Suite, Tuple
 
 from analyseur_logs.config import ErreurConfig, ErreurValidation, Profil, RegleFenetre, RegleSequence, suggestion_proche
@@ -25,14 +26,17 @@ def regles_multi(profil: Profil) -> Tuple[str, ...]:
     return tuple(r.name for r in profil.rules if isinstance(r, (RegleFenetre, RegleSequence)))
 
 
-def regles_anomalies(profil: Profil, noms: Optional[Suite[str]], source: str, option: str = "--rule",
-                     exiger: bool = True) -> List[str]:
+def regles_anomalies(
+    profil: Profil, noms: Optional[Suite[str]], source: str, option: str = "--rule", exiger: bool = True
+) -> List[str]:
     """Règles à appliquer : celles demandées (fenêtres et séquences seulement), sinon toutes, sans doublon.
     Sans aucune règle de ce genre dans le profil : `ErreurConfig`, ou liste vide si `exiger` est faux (`report`).
     `option` nomme le réglage dans les erreurs (`--rule[1]` en CLI, `anomaly_rules[1]` dans l'interface)."""
     multi = regles_multi(profil)
     if not multi and (exiger or noms):
-        raise ErreurConfig(source, [ErreurValidation("(profil)", "aucune règle de fenêtre ni de séquence dans ce profil")])
+        raise ErreurConfig(
+            source, [ErreurValidation("(profil)", "aucune règle de fenêtre ni de séquence dans ce profil")]
+        )
     if not multi:
         return []
     if not noms:
@@ -41,25 +45,35 @@ def regles_anomalies(profil: Profil, noms: Optional[Suite[str]], source: str, op
     erreurs = []  # type: List[ErreurValidation]
     for j, nom in enumerate(noms):
         if nom not in par_nom:
-            erreurs.append(ErreurValidation("%s[%d]" % (option, j), "règle inconnue « %s »%s"
-                                            % (nom, suggestion_proche(nom, list(par_nom)))))
+            erreurs.append(
+                ErreurValidation(
+                    "%s[%d]" % (option, j), "règle inconnue « %s »%s" % (nom, suggestion_proche(nom, list(par_nom)))
+                )
+            )
         elif nom not in multi:
-            erreurs.append(ErreurValidation("%s[%d]" % (option, j), "« %s » est une règle d'entrée : seules les "
-                                            "règles de fenêtre et de séquence détectent des anomalies" % nom))
+            erreurs.append(
+                ErreurValidation(
+                    "%s[%d]" % (option, j),
+                    "« %s » est une règle d'entrée : seules les "
+                    "règles de fenêtre et de séquence détectent des anomalies" % nom,
+                )
+            )
     if erreurs:
         raise ErreurConfig(source, erreurs)
     return list(dict.fromkeys(noms))
 
 
-def filtre_anomalies(profil: Profil, choisies: Collection[str], depuis: Optional[int],
-                     jusqua: Optional[int]) -> FiltreMulti:
+def filtre_anomalies(
+    profil: Profil, choisies: Collection[str], depuis: Optional[int], jusqua: Optional[int]
+) -> FiltreMulti:
     """Événements à garder pendant la lecture : ceux des règles choisies, dans la période (µs)."""
     return FiltreMulti(frozenset(r.index for r in profil.rules if r.name in choisies), depuis, jusqua)
 
 
 class Detecteur:
-    def __init__(self, profil: Profil, regles: Optional[Collection[str]] = None,
-                 garder: int = GARDER_EXTREMITES) -> None:
+    def __init__(
+        self, profil: Profil, regles: Optional[Collection[str]] = None, garder: int = GARDER_EXTREMITES
+    ) -> None:
         """`garder` : entrées conservées par rafale (2 : première et dernière ; `GARDER_TOUT` : toutes)."""
         self.profil = profil
         choisies = set(regles) if regles is not None else None
@@ -72,7 +86,7 @@ class Detecteur:
                 self._fenetres[regle.index] = Fenetre(regle, garder)
             elif isinstance(regle, RegleSequence):
                 self._sequences[regle.index] = Sequence(regle)
-        self._liste = [self._sequences[i] for i in sorted(self._sequences)]   # type: List[Sequence]
+        self._liste = [self._sequences[i] for i in sorted(self._sequences)]  # type: List[Sequence]
         self.detections = {}  # type: Dict[str, int]    # par règle : rafales, suivis et manques
         self.incomplets = {}  # type: Dict[str, int]    # par règle, rempli par `terminer`
         self._termine = False
@@ -123,8 +137,9 @@ class Detecteur:
             self.detections[d.regle] += 1
         return sorties
 
-    def flux(self, analyse: Analyse, jusqua: Optional[int] = None,
-             sans_incomplets: bool = False) -> Iterator[Detection]:
+    def flux(
+        self, analyse: Analyse, jusqua: Optional[int] = None, sans_incomplets: bool = False
+    ) -> Iterator[Detection]:
         """Toutes les détections d'une analyse lue (`Analyse.lire()` fait) : celles du flux trié dans l'ordre
         de constat, puis les manques et (sauf `sans_incomplets`) les incomplets de fin de flux si l'analyse est
         complète.
@@ -136,12 +151,13 @@ class Detecteur:
             yield from self.traiter(evenement)
         yield from self.fin_de_flux(analyse, jusqua, sans_incomplets)
 
-    def fin_de_flux(self, analyse: Analyse, jusqua: Optional[int] = None,
-                    sans_incomplets: bool = False) -> Iterator[Detection]:
+    def fin_de_flux(
+        self, analyse: Analyse, jusqua: Optional[int] = None, sans_incomplets: bool = False
+    ) -> Iterator[Detection]:
         """Manques puis (sauf `sans_incomplets`) incomplets de fin de flux, une fois tous les événements
         de `analyse` passés à `traiter`. Rien si l'analyse est annulée. Appelé par `flux` ; un autre
         consommateur du flux trié (pré-analyse) l'appelle après avoir lu lui-même les événements."""
-        if not analyse.complet:   # annulée : ni manques ni incomplets
+        if not analyse.complet:  # annulée : ni manques ni incomplets
             return
         dates = [r.stats.horodatage_max for r in analyse.resultats if r.stats.horodatage_max is not None]
         t_fin = microsecondes(max(dates)) if dates else None

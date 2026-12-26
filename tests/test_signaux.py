@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.signaux : arrêt propre sur SIGTERM et SIGHUP (dans le processus et en sous-processus)."""
+
 import os
 import signal
 import subprocess
@@ -14,12 +15,12 @@ from analyseur_logs.signaux import ArretSignal, arret_sur_signal
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
-ENTREES = 12000   # plus que ordre.CAPACITE_MIN : le tri déborde sur disque, donc crée le dossier temporaire
+ENTREES = 12000  # plus que ordre.CAPACITE_MIN : le tri déborde sur disque, donc crée le dossier temporaire
 
 
 def envoyer(numero: int) -> None:
     os.kill(os.getpid(), numero)
-    time.sleep(1)   # le gestionnaire s'exécute dès le retour dans l'interpréteur ; la pause ne dure que si rien ne vient
+    time.sleep(1)  # le gestionnaire s'exécute dès le retour dans l'interpréteur ; la pause ne dure que si rien ne vient
 
 
 class TestArretSignal(unittest.TestCase):
@@ -55,7 +56,7 @@ class TestArretSignal(unittest.TestCase):
                 try:
                     envoyer(signal.SIGTERM)
                 except ArretSignal:
-                    envoyer(signal.SIGTERM)   # pendant le nettoyage : sans effet
+                    envoyer(signal.SIGTERM)  # pendant le nettoyage : sans effet
                     self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
                     raise
         except ArretSignal:
@@ -67,14 +68,16 @@ class TestArretSignal(unittest.TestCase):
         try:
             with arret_sur_signal():
                 self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
-                envoyer(signal.SIGTERM)   # nohup : l'ancien comportement est conservé
+                envoyer(signal.SIGTERM)  # nohup : l'ancien comportement est conservé
             self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
         finally:
             signal.signal(signal.SIGTERM, avant)
 
     def test_gestionnaire_pose_hors_python_restaure_par_defaut(self) -> None:
-        with mock.patch("analyseur_logs.signaux.signal.getsignal", return_value=None), \
-                mock.patch("analyseur_logs.signaux.signal.signal") as pose:
+        with (
+            mock.patch("analyseur_logs.signaux.signal.getsignal", return_value=None),
+            mock.patch("analyseur_logs.signaux.signal.signal") as pose,
+        ):
             with arret_sur_signal([signal.SIGTERM]):
                 pass
         self.assertEqual(pose.call_args_list[-1], mock.call(signal.SIGTERM, signal.SIG_DFL))
@@ -93,7 +96,7 @@ class TestArretSignal(unittest.TestCase):
         self.assertEqual(vu, [avant])
 
     def test_pas_une_exception(self) -> None:
-        self.assertFalse(issubclass(ArretSignal, Exception))   # le filet `except Exception` ne l'avale pas
+        self.assertFalse(issubclass(ArretSignal, Exception))  # le filet `except Exception` ne l'avale pas
         self.assertTrue(issubclass(ArretSignal, BaseException))
 
 
@@ -109,12 +112,12 @@ class TestSousProcessus(unittest.TestCase):
     """Un vrai processus lit un tube qui ne finit jamais ; on lui envoie le signal pendant qu'il a un dossier temporaire."""
 
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()   # dossier Linux : jamais sous /mnt (drvfs)
+        self.tmp = tempfile.TemporaryDirectory()  # dossier Linux : jamais sous /mnt (drvfs)
         self.addCleanup(self.tmp.cleanup)
         self.temporaires = os.path.join(self.tmp.name, "tmp")
         os.mkdir(self.temporaires)
-        self.processus = None   # type: Optional[subprocess.Popen]  # type: ignore[type-arg]
-        self.fifos = []   # type: List[int]
+        self.processus = None  # type: Optional[subprocess.Popen]  # type: ignore[type-arg]
+        self.fifos = []  # type: List[int]
         self.addCleanup(self.nettoyer)
 
     def nettoyer(self) -> None:
@@ -129,7 +132,7 @@ class TestSousProcessus(unittest.TestCase):
     def fifo(self, nom: str) -> str:
         chemin = os.path.join(self.tmp.name, nom)
         os.mkfifo(chemin)
-        fd = os.open(chemin, os.O_RDWR)   # un écrivain existe toujours : le lecteur n'atteint jamais la fin du fichier
+        fd = os.open(chemin, os.O_RDWR)  # un écrivain existe toujours : le lecteur n'atteint jamais la fin du fichier
         self.fifos.append(fd)
         donnees = lignes(ENTREES)
         threading.Thread(target=lambda: os.write(fd, donnees) and None, daemon=True).start()
@@ -138,9 +141,15 @@ class TestSousProcessus(unittest.TestCase):
     def lancer(self, fichiers: List[str], *options: str) -> None:
         env = dict(os.environ, PYTHONPATH=os.path.join(RACINE, "src"))
         self.processus = subprocess.Popen(
-            [sys.executable, "-m", "analyseur_logs", "search", EXEMPLE] + fichiers
-            + ["--regex", ".", "--memory", "1K", "--tmp-dir", self.temporaires, "--quiet"] + list(options),
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env, cwd=self.tmp.name)
+            [sys.executable, "-m", "analyseur_logs", "search", EXEMPLE]
+            + fichiers
+            + ["--regex", ".", "--memory", "1K", "--tmp-dir", self.temporaires, "--quiet"]
+            + list(options),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env=env,
+            cwd=self.tmp.name,
+        )
 
     def attendre_dossier(self) -> None:
         fin = time.monotonic() + 20

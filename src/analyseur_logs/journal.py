@@ -5,6 +5,7 @@ La bibliothèque journalise toujours sur le logger `analyseur_logs` (muet par d�
 la CLI ajoute un gestionnaire. Les processus de lecture (spawn) ne journalisent pas : leurs durées remontent
 dans `ResultatFichier` et c'est le parent qui écrit.
 """
+
 import logging
 import sys
 from typing import Optional, TextIO
@@ -17,6 +18,7 @@ FORMAT_DATE = "%Y-%m-%d %H:%M:%S"
 class _SansTrace:
     """Mélangé à un gestionnaire : un échec d'écriture (disque plein...) donne un seul message français, jamais
     la trace brute « --- Logging error --- » de `logging`."""
+
     _signale = False
 
     def handleError(self, record: logging.LogRecord) -> None:
@@ -40,8 +42,9 @@ def journal() -> logging.Logger:
     return logging.getLogger(NOM)
 
 
-def configurer_journal(chemin: Optional[str], debug: bool, flux_erreur: Optional[TextIO] = None
-                       ) -> Optional[logging.Handler]:
+def configurer_journal(
+    chemin: Optional[str], debug: bool, flux_erreur: Optional[TextIO] = None
+) -> Optional[logging.Handler]:
     """Branche le journal : fichier `chemin` (ouvert en ajout, UTF-8) ou, avec `debug` seul, la sortie d'erreur.
 
     Niveau INFO, ou DEBUG avec `debug`. Rend le gestionnaire à passer à `fermer_journal` (`None` : rien à

@@ -13,6 +13,7 @@ bibliothèque standard importés par le code, pour l'audit des bibliothèques au
 
 Lancement sur la machine cible (Python 3.12 ou plus) :  python3 sentinelle-X.Y.Z.pyz COMMANDE ...
 """
+
 import argparse
 import ast
 import hashlib
@@ -27,13 +28,13 @@ RACINE = Path(__file__).resolve().parent.parent
 PAQUET = "analyseur_logs"
 DATE_FIXE = (2020, 1, 1, 0, 0, 0)
 DROITS = 0o644 << 16
-POINT_D_ENTREE = '''import sys
+POINT_D_ENTREE = """import sys
 
 from analyseur_logs.cli import main
 
 if __name__ == "__main__":  # garde indispensable : un processus fils (spawn) réexécute ce fichier
     sys.exit(main())
-'''
+"""
 SHEBANG = b"#!/usr/bin/env python3\n"
 DOSSIER_STATIQUE = "statique"
 EXTENSIONS_STATIQUES = (".html", ".css", ".js")
@@ -103,24 +104,28 @@ def ecrire_livraison(dossier: Path, racine: Path = RACINE) -> List[Path]:
     pyz = dossier / ("sentinelle-%s.pyz" % version(racine))
     octets = construire_archive(pyz, racine)
     modules = dossier / "MODULES-STDLIB.txt"
-    modules.write_text("Modules de la bibliothèque standard importés par sentinelle %s :\n%s\n"
-                       % (version(racine), "\n".join(modules_stdlib(racine))), encoding="utf-8")
+    modules.write_text(
+        "Modules de la bibliothèque standard importés par sentinelle %s :\n%s\n"
+        % (version(racine), "\n".join(modules_stdlib(racine))),
+        encoding="utf-8",
+    )
     sommes = dossier / "SHA256SUMS"
-    sommes.write_text("".join("%s  %s\n" % (empreinte(f.read_bytes()), f.name) for f in (pyz, modules)),
-                      encoding="utf-8")
+    sommes.write_text(
+        "".join("%s  %s\n" % (empreinte(f.read_bytes()), f.name) for f in (pyz, modules)), encoding="utf-8"
+    )
     return [pyz, modules, sommes]
 
 
 # Dossier à copier tel quel sur la VM pour la fiche docs/essai-vm.md : (source dans le dépôt, nom dans le dossier).
 FICHIERS_ESSAI_VM = (
     ("profiles/trajectoires-exemple.json", "profils/trajectoires-exemple.json"),
-    ("profiles/trajectoires-enu.json", "profils/trajectoires-enu.json"),   # format réel des lignes (2026-12-22)
-    ("profiles/controle-exemple.json", "profils/essai.json"),   # copie : l'onglet Règles peut la modifier sans risque
+    ("profiles/trajectoires-enu.json", "profils/trajectoires-enu.json"),  # format réel des lignes (2026-12-22)
+    ("profiles/controle-exemple.json", "profils/essai.json"),  # copie : l'onglet Règles peut la modifier sans risque
     ("tests/fixtures/rafale.log", "logs/rafale.log"),
     ("tests/fixtures/sequence.log", "logs/sequence.log"),
     ("scripts/generer_scenario.py", "generer_scenario.py"),
     ("docs/essai-vm.md", "essai-vm.md"),
-    ("docs/guide-interface.md", "guide-interface.md"),   # mode d'emploi de la page, avec ses captures :
+    ("docs/guide-interface.md", "guide-interface.md"),  # mode d'emploi de la page, avec ses captures :
     ("docs/captures/recherche.png", "captures/recherche.png"),
     ("docs/captures/export.png", "captures/export.png"),
     ("docs/captures/anomalies.png", "captures/anomalies.png"),
@@ -144,8 +149,10 @@ def preparer_essai_vm(dossier: Path, pyz: Path, racine: Path = RACINE) -> List[P
         shutil.copyfile(str(racine / source), str(cible))
         copies.append(cible)
     sommes = dossier / "SHA256SUMS"
-    sommes.write_text("".join("%s  %s\n" % (empreinte(f.read_bytes()), f.relative_to(dossier).as_posix())
-                              for f in copies), encoding="utf-8")
+    sommes.write_text(
+        "".join("%s  %s\n" % (empreinte(f.read_bytes()), f.relative_to(dossier).as_posix()) for f in copies),
+        encoding="utf-8",
+    )
     return copies + [sommes]
 
 
@@ -171,8 +178,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parseur = argparse.ArgumentParser(description="Construit ou vérifie la livraison .pyz.")
     parseur.add_argument("--verifier", action="store_true", help="compare dist/SHA256SUMS aux fichiers de dist/")
     parseur.add_argument("--dossier", default=str(RACINE / "dist"), help="dossier de sortie (défaut : dist/)")
-    parseur.add_argument("--essai-vm", action="store_true",
-                         help="prépare aussi DOSSIER/essai-vm/ à copier sur la VM (docs/essai-vm.md)")
+    parseur.add_argument(
+        "--essai-vm", action="store_true", help="prépare aussi DOSSIER/essai-vm/ à copier sur la VM (docs/essai-vm.md)"
+    )
     args = parseur.parse_args(argv)
     dossier = Path(args.dossier)
     if args.verifier:

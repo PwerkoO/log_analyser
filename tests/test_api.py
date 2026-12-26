@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.api (routes JSON de l'interface) et du parcours complet par HTTP."""
+
 import datetime
 import http.client
 import json
@@ -26,8 +27,9 @@ SIMPLE = os.path.join(FIXTURES, "simple.log")
 class Base(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.api = Api({"HOME": self.tmp.name, "SENTINELLE_PROFILS": PROFILS},
-                       Reglages(processus=1, dossier=self.tmp.name))
+        self.api = Api(
+            {"HOME": self.tmp.name, "SENTINELLE_PROFILS": PROFILS}, Reglages(processus=1, dossier=self.tmp.name)
+        )
 
     def tearDown(self) -> None:
         self.assertTrue(self.api.fermer(10))
@@ -54,7 +56,7 @@ class TestRoutes(Base):
         self.assertIn("version", donnees)
         self.assertEqual(donnees["accueil"], self.tmp.name)
         self.assertIsNone(donnees["travail"])
-        self.assertEqual(donnees["avertissements"], [])   # Python 3.12 et dossier de profils : rien à dire
+        self.assertEqual(donnees["avertissements"], [])  # Python 3.12 et dossier de profils : rien à dire
 
     def test_etat_avertit_sans_profil(self) -> None:
         api = Api({"HOME": self.tmp.name}, Reglages(processus=1, dossier=self.tmp.name))
@@ -102,10 +104,12 @@ class TestRoutes(Base):
         os.mkdir(os.path.join(self.tmp.name, "zeta"))
         with open(os.path.join(self.tmp.name, "a.log"), "w") as f:
             f.write("x\n")
-        donnees = self.appeler("GET", "/api/dossier").donnees   # sans chemin : le dossier d'accueil
+        donnees = self.appeler("GET", "/api/dossier").donnees  # sans chemin : le dossier d'accueil
         self.assertEqual(donnees["chemin"], self.tmp.name)
-        self.assertEqual([(e["nom"], e["dossier"], e["taille"]) for e in donnees["elements"]],
-                         [("zeta", True, None), ("a.log", False, 2)])
+        self.assertEqual(
+            [(e["nom"], e["dossier"], e["taille"]) for e in donnees["elements"]],
+            [("zeta", True, None), ("a.log", False, 2)],
+        )
         self.assertEqual(donnees["parent"], os.path.dirname(self.tmp.name))
         self.assertIsNone(self.appeler("GET", "/api/dossier", chemin="/").donnees["parent"])
 
@@ -137,10 +141,13 @@ class TestRoutes(Base):
     def test_texte_de_progression(self) -> None:
         def lecture(ctx: Any) -> None:
             ctx.progression(Progression("lecture", 1, 2, 512, 2048))
+
         self.api.travaux.lancer("essai", lecture).join(5)
         etat = self.appeler("GET", "/api/travail").donnees["travail"]
-        self.assertTrue(etat["progression_texte"].startswith("lecture : 1/2 fichier(s), 512 o/2,0 Ko (25 %)"),
-                        etat["progression_texte"])
+        self.assertTrue(
+            etat["progression_texte"].startswith("lecture : 1/2 fichier(s), 512 o/2,0 Ko (25 %)"),
+            etat["progression_texte"],
+        )
         self.assertEqual(etat["pourcent"], 25)
         self.api.travaux.lancer("essai", lambda ctx: ctx.progression(Progression("fusion", fusionnes=7))).join(5)
         etat = self.appeler("GET", "/api/travail").donnees["travail"]
@@ -160,8 +167,10 @@ class TestRecherche(Base):
         self.assertEqual(resultat["colonnes"], ["date", "fichier:ligne", "level", "host"])
         self.assertIn("4 résultat(s)", resultat["bilan"][0])
         page = self.appeler("GET", "/api/resultats", debut=1, n=2).donnees
-        self.assertEqual([(l["index"], l["ligne"], l["fichier"]) for l in page["lignes"]],
-                         [(1, 5, "simple.log"), (2, 6, "simple.log")])
+        self.assertEqual(
+            [(l["index"], l["ligne"], l["fichier"]) for l in page["lignes"]],
+            [(1, 5, "simple.log"), (2, 6, "simple.log")],
+        )
         self.assertEqual(page["lignes"][0]["valeurs"], ["ERROR", "web-02"])
         self.assertEqual(self.appeler("GET", "/api/resultats/date", quand="2026-10-28 10:00:05").donnees, {"index": 2})
         self.assertEqual(self.appeler("GET", "/api/resultats/date", quand="hier").code, 400)
@@ -178,7 +187,7 @@ class TestRecherche(Base):
         self.rechercher()
         with mock.patch("analyseur_logs.api.LOT_EXPORT", 3):
             csv = b"".join(self.appeler("GET", "/api/export.csv").flux).decode("utf-8")
-        self.assertEqual(csv.count("\n"), 11)   # en-tête + 10 entrées, une seule fois
+        self.assertEqual(csv.count("\n"), 11)  # en-tête + 10 entrées, une seule fois
 
     def test_export_va_au_bout_si_une_recherche_le_remplace(self) -> None:
         self.rechercher()
@@ -186,11 +195,11 @@ class TestRecherche(Base):
         with mock.patch("analyseur_logs.api.LOT_EXPORT", 2):
             flux = self.appeler("GET", "/api/export.csv").flux
             morceaux = [next(flux), next(flux)]
-            self.rechercher(regex="ERROR")   # remplace le résultat pendant le téléchargement
-            self.assertTrue(os.path.exists(ancien.cahier.chemin))   # suppression différée
+            self.rechercher(regex="ERROR")  # remplace le résultat pendant le téléchargement
+            self.assertTrue(os.path.exists(ancien.cahier.chemin))  # suppression différée
             morceaux.extend(flux)
         self.assertEqual(b"".join(morceaux).decode("utf-8").count("\n"), 11)
-        self.assertFalse(os.path.exists(ancien.cahier.chemin))   # supprimé à la fin de l'export
+        self.assertFalse(os.path.exists(ancien.cahier.chemin))  # supprimé à la fin de l'export
         self.assertEqual(self.api.travaux.courant.resultat.total, 4)
 
     def test_export_abandonne_libere_le_resultat(self) -> None:
@@ -198,7 +207,7 @@ class TestRecherche(Base):
         ancien = self.api.travaux.courant.resultat
         flux = self.appeler("GET", "/api/export.csv").flux
         next(flux)
-        flux.close()   # téléchargement annulé dans Chrome : le serveur ferme le flux
+        flux.close()  # téléchargement annulé dans Chrome : le serveur ferme le flux
         self.rechercher(regex="ERROR")
         self.assertFalse(os.path.exists(ancien.cahier.chemin))
 
@@ -212,25 +221,37 @@ class TestRecherche(Base):
         self.assertEqual(reponse.donnees["chemin"], os.path.join(sortie, "recherche-2026-12-21-2327.csv"))
         with open(reponse.donnees["chemin"], "rb") as f:
             contenu = f.read()
-        self.assertEqual(contenu, b"".join(self.appeler("GET", "/api/export.csv").flux))   # même CSV
+        self.assertEqual(contenu, b"".join(self.appeler("GET", "/api/export.csv").flux))  # même CSV
         self.assertEqual(reponse.donnees["octets"], len(contenu))
         # Même minute : jamais par-dessus ; nom choisi, extension ajoutée.
-        self.assertTrue(self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": sortie})
-                        .donnees["chemin"].endswith("recherche-2026-12-21-2327-2.csv"))
-        self.assertTrue(self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": sortie, "nom": "erreurs"})
-                        .donnees["chemin"].endswith("erreurs.csv"))
+        self.assertTrue(
+            self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": sortie})
+            .donnees["chemin"]
+            .endswith("recherche-2026-12-21-2327-2.csv")
+        )
+        self.assertTrue(
+            self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": sortie, "nom": "erreurs"})
+            .donnees["chemin"]
+            .endswith("erreurs.csv")
+        )
 
     def test_exporter_refus(self) -> None:
-        self.assertEqual(self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": self.tmp.name}).code, 409)
+        self.assertEqual(
+            self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": self.tmp.name}).code, 409
+        )
         self.rechercher()
-        for corps, code in (({"quoi": "autre", "dossier": self.tmp.name}, 400),
-                            ({"quoi": "recherche"}, 400),
-                            ({"quoi": "recherche", "dossier": os.path.join(self.tmp.name, "absent")}, 400),
-                            ({"quoi": "recherche", "dossier": self.tmp.name, "nom": "../x"}, 400),
-                            ([], 400)):
+        for corps, code in (
+            ({"quoi": "autre", "dossier": self.tmp.name}, 400),
+            ({"quoi": "recherche"}, 400),
+            ({"quoi": "recherche", "dossier": os.path.join(self.tmp.name, "absent")}, 400),
+            ({"quoi": "recherche", "dossier": self.tmp.name, "nom": "../x"}, 400),
+            ([], 400),
+        ):
             reponse = self.appeler("POST", "/api/exporter", corps)
             self.assertEqual(reponse.code, code, (corps, reponse.donnees))
-        reponse = self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": os.path.join(self.tmp.name, "absent")})
+        reponse = self.appeler(
+            "POST", "/api/exporter", {"quoi": "recherche", "dossier": os.path.join(self.tmp.name, "absent")}
+        )
         self.assertIn("dossier introuvable", reponse.donnees["message"])
         # Le résultat n'est pas retenu par un export refusé : une nouvelle recherche le supprime.
         ancien = self.api.travaux.courant.resultat
@@ -256,11 +277,13 @@ class TestRecherche(Base):
                 raise OSError(28, "No space left on device")
 
         with mock.patch("analyseur_logs.export_fichier.os.fdopen", Plein):
-            reponse = self.appeler("POST", "/api/exporter", {"quoi": "recherche", "dossier": self.tmp.name, "nom": "plein"})
+            reponse = self.appeler(
+                "POST", "/api/exporter", {"quoi": "recherche", "dossier": self.tmp.name, "nom": "plein"}
+            )
         self.assertEqual(reponse.code, 400, reponse.donnees)
         self.assertIn("écriture interrompue", reponse.donnees["message"])
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "plein.csv")))
-        self.rechercher(regex="ERROR")   # la lecture a été rendue : l'ancien cahier est supprimé
+        self.rechercher(regex="ERROR")  # la lecture a été rendue : l'ancien cahier est supprimé
         self.assertFalse(os.path.exists(ancien.cahier.chemin))
 
     def test_comptage(self) -> None:
@@ -284,7 +307,7 @@ class TestRecherche(Base):
         for travail in (tout, une, deux):
             self.assertEqual(travail["statut"], "termine", travail)
         total = lambda t: t["resultat"]["total"]
-        self.assertLessEqual(total(une), total(deux))   # deux règles : l'une OU l'autre
+        self.assertLessEqual(total(une), total(deux))  # deux règles : l'une OU l'autre
         self.assertLess(total(deux), total(tout))
         self.assertGreater(total(une), 0)
         self.assertEqual(une["resultat"]["colonnes"], ["date", "fichier:ligne", "level", "host"])
@@ -297,7 +320,9 @@ class TestRecherche(Base):
     def test_occupe_et_annulation(self) -> None:
         bloque = threading.Event()
         with mock.patch("analyseur_logs.api.tache_recherche", side_effect=lambda f, r, ctx: bloque.wait(5)):
-            self.assertEqual(self.appeler("POST", "/api/recherche", {"profile": "exemple", "files": [SIMPLE]}).code, 202)
+            self.assertEqual(
+                self.appeler("POST", "/api/recherche", {"profile": "exemple", "files": [SIMPLE]}).code, 202
+            )
             reponse = self.appeler("POST", "/api/recherche", {"profile": "exemple", "files": [SIMPLE]})
             self.assertEqual(reponse.code, 409)
             self.assertIn("annulez", reponse.donnees["message"])
@@ -311,13 +336,21 @@ class TestTrajectoires(Base):
     TRAJ = os.path.join(FIXTURES, "trajectoires")
 
     def lancer(self, **formulaire: Any) -> Reponse:
-        return self.appeler("POST", "/api/trajectoires", dict({
-            "profile": os.path.join(PROFILS, "trajectoires-exemple.json"),
-            "files": [os.path.join(self.TRAJ, "*.log")]}, **formulaire))
+        return self.appeler(
+            "POST",
+            "/api/trajectoires",
+            dict(
+                {
+                    "profile": os.path.join(PROFILS, "trajectoires-exemple.json"),
+                    "files": [os.path.join(self.TRAJ, "*.log")],
+                },
+                **formulaire,
+            ),
+        )
 
     def test_parcours(self) -> None:
         self.assertEqual(self.appeler("GET", "/api/scene").code, 409)
-        reponse = self.lancer(regex="ignoré")   # les champs propres à la recherche sont ignorés
+        reponse = self.lancer(regex="ignoré")  # les champs propres à la recherche sont ignorés
         self.assertEqual(reponse.code, 202, reponse.donnees)
         self.api.travaux.courant.join(10)
         travail = self.appeler("GET", "/api/travail").donnees["travail"]
@@ -327,7 +360,7 @@ class TestTrajectoires(Base):
         scene = self.appeler("GET", "/api/scene").donnees
         self.assertEqual([e["nom"] for e in scene["entites"]], ["OBJ-1", "OBJ-2", "OBJ-3"])
         self.assertEqual(scene["noms_fichiers"], ["a.log", "b.log"])
-        self.assertEqual(self.appeler("GET", "/api/resultats").code, 409)   # pas une recherche
+        self.assertEqual(self.appeler("GET", "/api/resultats").code, 409)  # pas une recherche
 
     def test_periode(self) -> None:
         self.lancer(**{"from": "2026-10-28 08:00:03"})
@@ -366,8 +399,9 @@ class TestHttp(unittest.TestCase):
         self.assertTrue(self.serveur.api.fermer(10))
         self.tmp.cleanup()
 
-    def requete(self, methode: str, chemin: str, corps: Optional[bytes] = None,
-                en_tetes: Optional[Dict[str, str]] = None) -> Tuple[Any, bytes]:
+    def requete(
+        self, methode: str, chemin: str, corps: Optional[bytes] = None, en_tetes: Optional[Dict[str, str]] = None
+    ) -> Tuple[Any, bytes]:
         connexion = http.client.HTTPConnection("127.0.0.1", self.serveur.port, timeout=10)
         try:
             entetes = {"Cookie": getattr(self, "cookie", "")}
@@ -382,7 +416,9 @@ class TestHttp(unittest.TestCase):
             connexion.close()
 
     def json(self, methode: str, chemin: str, donnees: Any = None) -> Tuple[int, Any]:
-        reponse, corps = self.requete(methode, chemin, json.dumps(donnees).encode("utf-8") if methode == "POST" else None)
+        reponse, corps = self.requete(
+            methode, chemin, json.dumps(donnees).encode("utf-8") if methode == "POST" else None
+        )
         return reponse.status, json.loads(corps.decode("utf-8"))
 
     def test_parcours(self) -> None:

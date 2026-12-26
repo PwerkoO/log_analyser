@@ -14,6 +14,7 @@ pas de tas.
 Mémoire : au plus `max_pending` A en attente ; le plus ancien est retiré, et compté dans
 `debordements`, quand il faut faire de la place.
 """
+
 from collections import OrderedDict, deque
 from typing import Any, Deque, Dict, Iterator, Optional, Tuple
 
@@ -31,7 +32,7 @@ class Sequence:
         self.within = microsecondes_de(regle.within)
         self.max_pending = regle.max_pending
         self.debordements = 0
-        self.then_seuls = 0      # B sans A en attente
+        self.then_seuls = 0  # B sans A en attente
         self._attente = OrderedDict()  # type: OrderedDict[Entree, Tuple[Any, ...]]   # A -> clé, par ordre d'échéance
         self._par_cle = {}  # type: Dict[Tuple[Any, ...], Deque[Entree]]             # clé -> A en attente (FIFO)
 
@@ -70,8 +71,9 @@ class Sequence:
                 if not file:
                     del self._par_cle[cle]
                 if not self.manque:
-                    detection = Detection(self.regle.name, self.regle.index, SUIVI, a[0], t, cle,
-                                          (a, (t, fichier, lineno)))
+                    detection = Detection(
+                        self.regle.name, self.regle.index, SUIVI, a[0], t, cle, (a, (t, fichier, lineno))
+                    )
             else:
                 self.then_seuls += 1
         if role & ROLE_FIRST:
@@ -89,6 +91,6 @@ class Sequence:
 
     def _retirer_de_la_file(self, a: Entree, cle: Tuple[Any, ...]) -> None:
         file = self._par_cle[cle]
-        file.popleft()   # le plus ancien A de la clé est aussi le plus ancien de la file
+        file.popleft()  # le plus ancien A de la clé est aussi le plus ancien de la file
         if not file:
             del self._par_cle[cle]

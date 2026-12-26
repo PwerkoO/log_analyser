@@ -13,15 +13,18 @@ L'analyse lit l'arbre de `re` (`re._parser`) ; toute surprise
 (version différente, motif très profond) donne « pas de risque connu » : la vérification ne doit jamais
 empêcher de charger un profil.
 """
+
 from typing import Any, Optional
 
 try:
     from re import _parser as _arbre  # type: ignore[attr-defined]
-except ImportError:   # module privé de `re` : absent ou renommé dans un autre Python, l'outil doit se charger
+except ImportError:  # module privé de `re` : absent ou renommé dans un autre Python, l'outil doit se charger
     _arbre = None
 
-IMBRIQUES = ("quantificateurs imbriqués (une répétition non bornée dans un groupe lui-même répété) : "
-             "risque de lenteur extrême sur certaines lignes")
+IMBRIQUES = (
+    "quantificateurs imbriqués (une répétition non bornée dans un groupe lui-même répété) : "
+    "risque de lenteur extrême sur certaines lignes"
+)
 
 
 def risque_redos(motif: str, flags: int = 0) -> Optional[str]:
@@ -31,7 +34,7 @@ def risque_redos(motif: str, flags: int = 0) -> Optional[str]:
     try:
         arbre = _arbre.parse(motif, flags)
         return _chercher(arbre)
-    except Exception:   # version de Python différente, RecursionError... : jamais d'erreur à cause de ce contrôle
+    except Exception:  # version de Python différente, RecursionError... : jamais d'erreur à cause de ce contrôle
         return None
 
 

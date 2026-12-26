@@ -16,6 +16,7 @@ compteurs du moteur : les champs visibles sont ceux de fin de pipeline. Une entr
 valide ne peut pas être placée dans le temps : elle n'est pas retenue, mais comptée dans
 `Statistiques.sans_date`. Une entrée au niveau invalide, mais à la date valide, est retenue.
 """
+
 import datetime
 import heapq
 from dataclasses import dataclass
@@ -26,20 +27,21 @@ from analyseur_logs.matchers import compiler
 from analyseur_logs.moteur import Evenement, Sortie, horodatage_de, microsecondes
 from analyseur_logs.parser import LONGUEUR_EXTRAIT, Entree, Statistiques
 
-CHAMP_PAR_DEFAUT = "_line"   # sans champ demandé ni préréglage du profil : première ligne de l'entrée
+CHAMP_PAR_DEFAUT = "_line"  # sans champ demandé ni préréglage du profil : première ligne de l'entrée
 Etape = Callable[[Entree], bool]
 
 
 @dataclass(frozen=True)
 class DemandeRecherche:
     """Critère brut d'une recherche (CLI ou interface), avant validation contre un profil."""
-    match: Optional[Dict[str, Any]] = None   # nœud de matcher (JSON décodé)
-    regles: Tuple[str, ...] = ()             # noms de règles d'entrée, en OU
-    champs: Tuple[str, ...] = ()             # champs affichés ; vide : préréglage du profil, sinon première ligne
-    depuis: Optional[int] = None             # microsecondes depuis 1970, borne incluse
-    jusqua: Optional[int] = None             # microsecondes depuis 1970, borne exclue
-    limite: Optional[int] = None             # chaque fichier ne garde que ses `limite` plus anciens résultats
-    compter: bool = False                    # seul le nombre de résultats compte : rien n'est gardé, trié ni écrit
+
+    match: Optional[Dict[str, Any]] = None  # nœud de matcher (JSON décodé)
+    regles: Tuple[str, ...] = ()  # noms de règles d'entrée, en OU
+    champs: Tuple[str, ...] = ()  # champs affichés ; vide : préréglage du profil, sinon première ligne
+    depuis: Optional[int] = None  # microsecondes depuis 1970, borne incluse
+    jusqua: Optional[int] = None  # microsecondes depuis 1970, borne exclue
+    limite: Optional[int] = None  # chaque fichier ne garde que ses `limite` plus anciens résultats
+    compter: bool = False  # seul le nombre de résultats compte : rien n'est gardé, trié ni écrit
 
     def donnees(self) -> Dict[str, Any]:
         """Objet à valider par `config.valider_selection`."""
@@ -55,10 +57,10 @@ class DemandeRecherche:
 
 @dataclass(frozen=True)
 class Trouvaille:
-    t: int                           # microsecondes depuis 1970
-    fichier: int                     # index du fichier dans l'analyse
-    lineno: int                      # première ligne de l'entrée
-    valeurs: Tuple[Any, ...]         # une par champ affiché (None si absent ou invalide) ; dates en datetime
+    t: int  # microsecondes depuis 1970
+    fichier: int  # index du fichier dans l'analyse
+    lineno: int  # première ligne de l'entrée
+    valeurs: Tuple[Any, ...]  # une par champ affiché (None si absent ou invalide) ; dates en datetime
 
     @property
     def horodatage(self) -> datetime.datetime:
@@ -71,10 +73,17 @@ class Recherche:
     def __init__(self, profil: Profil, demande: DemandeRecherche) -> None:
         self.demande = demande
         if profil.timestamp_field is None:
-            raise ErreurConfig("recherche", [ErreurValidation(
-                "(profil)", "la recherche classe les résultats par date : le profil doit avoir un "
-                "timestamp_field (groupe « date » typé date, ou clé timestamp_field)")])
-        self.selection = valider_selection(profil, demande.donnees(), "recherche")   # ErreurConfig
+            raise ErreurConfig(
+                "recherche",
+                [
+                    ErreurValidation(
+                        "(profil)",
+                        "la recherche classe les résultats par date : le profil doit avoir un "
+                        "timestamp_field (groupe « date » typé date, ou clé timestamp_field)",
+                    )
+                ],
+            )
+        self.selection = valider_selection(profil, demande.donnees(), "recherche")  # ErreurConfig
         self.index_regle = len(profil.rules)
         self.champs = self.selection.champs or (CHAMP_PAR_DEFAUT,)
         self.types = tuple(profil.champs[nom].type.nom for nom in self.champs)
@@ -86,8 +95,7 @@ class Recherche:
 
     # -- côté moteur
 
-    def etape(self, stats: Statistiques, sortie: Sortie, fichier: int,
-              temps: Callable[[Entree], int]) -> Etape:
+    def etape(self, stats: Statistiques, sortie: Sortie, fichier: int, temps: Callable[[Entree], int]) -> Etape:
         """Étape de collecte d'un fichier (voir `moteur.Moteur`, paramètre `collecte`)."""
         predicat, index = self.predicat, self.index_regle
         lecteurs = self.lecteurs()
@@ -105,7 +113,8 @@ class Recherche:
                 return False
             sortie((t, fichier, e.lineno, index, 0, tuple([lire(e) for lire in lecteurs])))
             stats.evenements += 1
-            return False   # une recherche ne compte pas comme une sélection de règle
+            return False  # une recherche ne compte pas comme une sélection de règle
+
         return collecter
 
     # -- côté affichage
@@ -113,8 +122,9 @@ class Recherche:
     def decoder(self, evenement: Evenement) -> Trouvaille:
         """Événement de recherche -> `Trouvaille` (les dates redeviennent des `datetime`)."""
         cle = evenement[5]
-        valeurs = tuple([horodatage_de(v) if type_ == "date" and v is not None else v
-                         for v, type_ in zip(cle, self.types)])
+        valeurs = tuple(
+            [horodatage_de(v) if type_ == "date" and v is not None else v for v, type_ in zip(cle, self.types)]
+        )
         return Trouvaille(evenement[0], evenement[1], evenement[2], valeurs)
 
 
@@ -131,7 +141,7 @@ class Limiteur:
         self._tas = []  # type: List[Tuple[Tuple[int, int, int], Evenement]]   # clés négées : racine = le plus récent
 
     def ajouter(self, evenement: Evenement) -> None:
-        cle = (-evenement[0], -evenement[1], -evenement[2])   # unique : l'événement n'est jamais comparé
+        cle = (-evenement[0], -evenement[1], -evenement[2])  # unique : l'événement n'est jamais comparé
         if len(self._tas) < self.n:
             heapq.heappush(self._tas, (cle, evenement))
         elif cle > self._tas[0][0]:
@@ -165,13 +175,17 @@ def _lecteur(nom: str, type_: str) -> Callable[[Entree], Any]:
     if nom == "_lineno":
         return lambda e: e.lineno
     if type_ == "date":
+
         def date(e: Entree) -> Optional[int]:
             v = e.champs.get(nom)
             return None if v is None else microsecondes(v)
+
         return date
     if type_ == "str":
+
         def texte(e: Entree) -> Optional[str]:
             v = e.champs.get(nom)
             return None if v is None else v[:LONGUEUR_EXTRAIT]
+
         return texte
     return lambda e: e.champs.get(nom)

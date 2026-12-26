@@ -1,4 +1,5 @@
 """Exécution de règles sur plusieurs fichiers : compteurs fusionnés, séquentiel = parallèle, exclusions."""
+
 import json
 import os
 import shutil
@@ -26,8 +27,9 @@ class TestExecutionOrdre(unittest.TestCase):
         return chemin
 
     def lancer(self, chemins: List[str], demande: DemandeExecution, processus: int) -> Any:
-        with Analyse(chemins, json.dumps(profil_json()), "p.json", Reglages(processus=processus),
-                     execution=demande) as a:
+        with Analyse(
+            chemins, json.dumps(profil_json()), "p.json", Reglages(processus=processus), execution=demande
+        ) as a:
             a.lire()
             return a.retenues, [e for e in a.evenements()]
 
@@ -56,7 +58,9 @@ class TestExecutionOrdre(unittest.TestCase):
     def test_compter_sans_regle_multi(self) -> None:
         for processus in (1, 2):
             with self.subTest(processus=processus):
-                retenues, evenements = self.lancer(self.fichiers(), DemandeExecution(("erreurs",), compter=True), processus)
+                retenues, evenements = self.lancer(
+                    self.fichiers(), DemandeExecution(("erreurs",), compter=True), processus
+                )
                 self.assertEqual(retenues.par_regle, {"erreurs": 4})
                 self.assertEqual(evenements, [])
 
@@ -68,12 +72,21 @@ class TestExecutionOrdre(unittest.TestCase):
 
     def test_exclusif_avec_les_autres_demandes(self) -> None:
         demande = DemandeExecution(("erreurs",))
-        for autre in ({"recherche": DemandeRecherche()}, {"stats": DemandeStats(DemandeRecherche(), None)},
-                      {"preanalyse": DemandePreanalyse()}):
+        for autre in (
+            {"recherche": DemandeRecherche()},
+            {"stats": DemandeStats(DemandeRecherche(), None)},
+            {"preanalyse": DemandePreanalyse()},
+        ):
             with self.subTest(autre=list(autre)):
                 with self.assertRaises(ValueError):
-                    Analyse(self.fichiers(), json.dumps(profil_json()), "p.json", Reglages(processus=1),
-                            execution=demande, **autre)
+                    Analyse(
+                        self.fichiers(),
+                        json.dumps(profil_json()),
+                        "p.json",
+                        Reglages(processus=1),
+                        execution=demande,
+                        **autre,
+                    )
 
 
 if __name__ == "__main__":

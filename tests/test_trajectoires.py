@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.trajectoires : réduction des positions et scène lue dans les logs fictifs."""
+
 import datetime
 import json
 import math
@@ -51,14 +52,14 @@ class TestReduction(unittest.TestCase):
             self.assertLessEqual(r.gardes, 200)
         gardes = r.points()
         self.assertLessEqual(len(gardes), 200)
-        self.assertTrue(set(gardes) <= set(tous))                         # jamais de point inventé
+        self.assertTrue(set(gardes) <= set(tous))  # jamais de point inventé
         self.assertEqual([p[0] for p in gardes], sorted(p[0] for p in gardes))
-        self.assertEqual((gardes[0], gardes[-1]), (tous[0], tous[-1]))    # premier et dernier gardés
+        self.assertEqual((gardes[0], gardes[-1]), (tous[0], tous[-1]))  # premier et dernier gardés
 
     def test_extremes_gardes(self) -> None:
         r = Reduction(64)
         for i in range(10000):
-            x = 1000.0 if i == 4321 else 0.0      # pic isolé : il doit survivre à la réduction
+            x = 1000.0 if i == 4321 else 0.0  # pic isolé : il doit survivre à la réduction
             z = -50.0 if i == 777 else 1.0
             r.ajouter(point(i * 250000, x=x, z=z))
         xs, zs = [p[1] for p in r.points()], [p[3] for p in r.points()]
@@ -72,12 +73,12 @@ class TestReduction(unittest.TestCase):
         segments = [p[6] for p in r.points()]
         self.assertEqual(sorted(set(segments)), [1, 2])
         debut_2 = [p for p in r.points() if p[6] == 2][0]
-        self.assertEqual(debut_2[1], 2500)                                # premier point après la coupure
+        self.assertEqual(debut_2[1], 2500)  # premier point après la coupure
 
     def test_trop_de_segments(self) -> None:
         r = Reduction(8)
         for i in range(30):
-            r.ajouter(point(i * 1000000, segment=i))   # chaque position est un segment : rien ne fusionne
+            r.ajouter(point(i * 1000000, segment=i))  # chaque position est un segment : rien ne fusionne
         self.assertEqual(len(r.points()), 30)
 
     def test_max_points_trop_petit(self) -> None:
@@ -97,7 +98,7 @@ class TestScene(unittest.TestCase):
             self.assertEqual((e.positions, e.segments), (att["positions"], att["segments"]), e.nom)
             self.assertEqual((e.debut, e.fin), (micro(att["debut"]), micro(att["fin"])), e.nom)
             points = e.reduction.points()
-            self.assertEqual(len(points), e.positions)   # peu de points : rien n'est réduit
+            self.assertEqual(len(points), e.positions)  # peu de points : rien n'est réduit
             self.assertEqual([p[0] for p in points], sorted(p[0] for p in points))
         self.assertEqual(s.positions_incompletes, ATTENTES["positions_incompletes"])
 
@@ -111,14 +112,14 @@ class TestScene(unittest.TestCase):
         obj1 = [e for e in self.scene.entites if e.nom == "OBJ-1"][0]
         self.assertEqual([p[6] for p in obj1.reduction.points()], [1, 1, 1, 1, 1, 2, 2])
         self.assertAlmostEqual(obj1.portee, math.hypot(31, 5))
-        self.assertEqual(obj1.reduction.points()[-1][4:6], (FICHIERS.index(FICHIERS[1]), 7))   # fichier b, ligne 7
+        self.assertEqual(obj1.reduction.points()[-1][4:6], (FICHIERS.index(FICHIERS[1]), 7))  # fichier b, ligne 7
 
     def test_cones(self) -> None:
         s = self.scene
         self.assertEqual([(c.t, c.type) for c in s.cones], [(micro(h), ty) for h, ty in ATTENTES["cones"]])
         self.assertEqual(s.cones_incomplets, ATTENTES["cones_incomplets"])
         self.assertEqual([ty[0] for ty in s.types_cones], ATTENTES["types_cones"])
-        self.assertEqual(s.types_cones[2], ("balayage", "balayage", None))   # type absent du profil : sans couleur
+        self.assertEqual(s.types_cones[2], ("balayage", "balayage", None))  # type absent du profil : sans couleur
         balayage = s.cones[2]
         self.assertEqual((balayage.az1, balayage.az2, balayage.el1, balayage.el2), (350.0, 20.0, 0.0, 5.0))
         self.assertEqual((s.portee_cones, s.affichage_cones, s.unite), (300.0, 1.0, "km"))
@@ -150,7 +151,7 @@ class TestOptions(unittest.TestCase):
         s = analyser(FICHIERS, json.dumps(profil), PROFIL, UN)[0]
         self.assertEqual((s.cones, s.portee_cones), ([], None))
         obj2 = [e for e in s.entites if e.nom == "OBJ-2"][0]
-        self.assertEqual(obj2.positions, 3)                 # la ligne sans z compte : z n'est pas lu
+        self.assertEqual(obj2.positions, 3)  # la ligne sans z compte : z n'est pas lu
         self.assertEqual({p[3] for p in obj2.reduction.points()}, {0.0})
         self.assertEqual(s.positions_incompletes, 1)
 
@@ -175,8 +176,10 @@ class TestOptions(unittest.TestCase):
     def test_parallele(self) -> None:
         sequentiel = analyser(FICHIERS, lire_profil(), PROFIL, UN)[0]
         parallele = analyser(FICHIERS, lire_profil(), PROFIL, Reglages(processus=2))[0]
-        self.assertEqual([(e.nom, e.reduction.points()) for e in parallele.entites],
-                         [(e.nom, e.reduction.points()) for e in sequentiel.entites])
+        self.assertEqual(
+            [(e.nom, e.reduction.points()) for e in parallele.entites],
+            [(e.nom, e.reduction.points()) for e in sequentiel.entites],
+        )
         self.assertEqual(parallele.cones, sequentiel.cones)
 
 

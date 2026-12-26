@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.actions : exécution de `extract`, absence, invalides, bout en bout."""
+
 import dataclasses
 import datetime
 import os
@@ -22,13 +23,18 @@ START = r"^(?P<message>.*)$"
 
 def profil_de(regles: List[Dict[str, Any]], start: str = START) -> Profil:
     """Profil dont les règles sont des règles `extract` (`regles` = leurs `fields`)."""
-    return valider_profil({
-        "version": 1,
-        "name": "t",
-        "start_line": start,
-        "rules": [{"name": "r%d" % i, "match": {"field": "_raw", "exists": True},
-                   "action": "extract", "fields": f} for i, f in enumerate(regles)],
-    }, "t")
+    return valider_profil(
+        {
+            "version": 1,
+            "name": "t",
+            "start_line": start,
+            "rules": [
+                {"name": "r%d" % i, "match": {"field": "_raw", "exists": True}, "action": "extract", "fields": f}
+                for i, f in enumerate(regles)
+            ],
+        },
+        "t",
+    )
 
 
 def executeur(champs: Dict[str, Any], invalides: Optional[Dict[str, int]] = None) -> Any:
@@ -37,11 +43,24 @@ def executeur(champs: Dict[str, Any], invalides: Optional[Dict[str, int]] = None
     return compiler_action(p.regles_entree[0], {} if invalides is None else invalides)
 
 
-def entree(champs: Optional[Dict[str, Any]] = None, lignes: Optional[List[str]] = None,
-           tronquee: bool = False, nb_lignes: Optional[int] = None) -> Entree:
+def entree(
+    champs: Optional[Dict[str, Any]] = None,
+    lignes: Optional[List[str]] = None,
+    tronquee: bool = False,
+    nb_lignes: Optional[int] = None,
+) -> Entree:
     lignes = ["ligne"] if lignes is None else lignes
-    return Entree("t", 1, lignes, len(lignes) if nb_lignes is None else nb_lignes, tronquee,
-                  dict(champs or {}), None, False, False)
+    return Entree(
+        "t",
+        1,
+        lignes,
+        len(lignes) if nb_lignes is None else nb_lignes,
+        tronquee,
+        dict(champs or {}),
+        None,
+        False,
+        False,
+    )
 
 
 def extrait(champs: Dict[str, Any], e: Entree) -> Dict[str, int]:
@@ -62,14 +81,20 @@ class TestRegistre(unittest.TestCase):
         self.assertEqual(set(EXECUTEURS), set(config.ACTIONS))
 
     def test_pas_d_action_donne_none(self) -> None:
-        p = valider_profil({"version": 1, "name": "t", "start_line": START,
-                            "rules": [{"name": "r", "match": {"field": "_raw", "exists": True}}]}, "t")
+        p = valider_profil(
+            {
+                "version": 1,
+                "name": "t",
+                "start_line": START,
+                "rules": [{"name": "r", "match": {"field": "_raw", "exists": True}}],
+            },
+            "t",
+        )
         self.assertIsNone(p.regles_entree[0].action)
         self.assertIsNone(compiler_action(p.regles_entree[0], {}))
 
     def test_action_sans_executeur(self) -> None:
-        regle = dataclasses.replace(profil_de([{"a": champ("message", "(.+)")}]).regles_entree[0],
-                                    action="inconnue")
+        regle = dataclasses.replace(profil_de([{"a": champ("message", "(.+)")}]).regles_entree[0], action="inconnue")
         with self.assertRaises(ValueError) as ctx:
             compiler_action(regle, {})
         self.assertIn("inconnue", str(ctx.exception))
@@ -178,19 +203,43 @@ class TestAbsence(unittest.TestCase):
         self.assertEqual(e.champs["a"], 5)
 
     def test_source_absente(self) -> None:
-        p = valider_profil({"version": 1, "name": "t", "start_line": r"^(?P<message>.*?)(?P<autre>)$",
-                            "rules": [{"name": "r", "match": {"field": "_raw", "exists": True},
-                                       "action": "extract",
-                                       "fields": {"a": champ("autre", r"(.*)")}}]}, "t")
+        p = valider_profil(
+            {
+                "version": 1,
+                "name": "t",
+                "start_line": r"^(?P<message>.*?)(?P<autre>)$",
+                "rules": [
+                    {
+                        "name": "r",
+                        "match": {"field": "_raw", "exists": True},
+                        "action": "extract",
+                        "fields": {"a": champ("autre", r"(.*)")},
+                    }
+                ],
+            },
+            "t",
+        )
         e = entree({"message": "x=1"})  # pas de clé « autre »
         compiler_action(p.regles_entree[0], {})(e)
         self.assertNotIn("a", e.champs)
 
     def test_source_none(self) -> None:
-        p = valider_profil({"version": 1, "name": "t", "start_line": r"^(?P<message>.*?)(?P<autre>)$",
-                            "rules": [{"name": "r", "match": {"field": "_raw", "exists": True},
-                                       "action": "extract",
-                                       "fields": {"a": champ("autre", r"(.*)")}}]}, "t")
+        p = valider_profil(
+            {
+                "version": 1,
+                "name": "t",
+                "start_line": r"^(?P<message>.*?)(?P<autre>)$",
+                "rules": [
+                    {
+                        "name": "r",
+                        "match": {"field": "_raw", "exists": True},
+                        "action": "extract",
+                        "fields": {"a": champ("autre", r"(.*)")},
+                    }
+                ],
+            },
+            "t",
+        )
         e = entree({"autre": None})
         inv = {}  # type: Dict[str, int]
         compiler_action(p.regles_entree[0], inv)(e)
@@ -249,10 +298,15 @@ class TestPlusieursChamps(unittest.TestCase):
 
     def test_plusieurs_champs(self) -> None:
         e = entree({"message": "x=1 y=2.5 z=abc"})
-        inv = extrait({"x": champ("message", r"x=(\d)", "int"),
-                       "y": champ("message", r"y=(\S+)", "float"),
-                       "z": champ("message", r"z=(\S+)", "int"),
-                       "w": champ("message", r"w=(\S+)")}, e)
+        inv = extrait(
+            {
+                "x": champ("message", r"x=(\d)", "int"),
+                "y": champ("message", r"y=(\S+)", "float"),
+                "z": champ("message", r"z=(\S+)", "int"),
+                "w": champ("message", r"w=(\S+)"),
+            },
+            e,
+        )
         self.assertEqual(e.champs, {"message": "x=1 y=2.5 z=abc", "x": 1, "y": 2.5, "z": None})
         self.assertEqual(inv, {"z": 1})
 
@@ -266,8 +320,7 @@ class TestPlusieursChamps(unittest.TestCase):
         self.assertEqual(inv, {"a": 3})
 
     def test_deux_regles_meme_nom(self) -> None:
-        p = profil_de([{"a": champ("message", r"x=(\S+)", "int")},
-                       {"a": champ("message", r"y=(\S+)", "int")}])
+        p = profil_de([{"a": champ("message", r"x=(\S+)", "int")}, {"a": champ("message", r"y=(\S+)", "int")}])
         inv = {}  # type: Dict[str, int]
         f1, f2 = [compiler_action(r, inv) for r in p.regles_entree]
         # une correspondance écrase
@@ -288,8 +341,7 @@ class TestPlusieursChamps(unittest.TestCase):
         self.assertEqual(inv, {"a": 1})
 
     def test_ordre_regle_suivante_voit_le_champ_extrait(self) -> None:
-        p = profil_de([{"brut": champ("message", r"x=(\S+)")},
-                       {"n": champ("brut", r"(\d+)", "int")}])
+        p = profil_de([{"brut": champ("message", r"x=(\S+)")}, {"n": champ("brut", r"(\d+)", "int")}])
         f1, f2 = [compiler_action(r, {}) for r in p.regles_entree]
         e = entree({"message": "x=42"})
         f1(e)
@@ -304,8 +356,7 @@ class TestPlusieursChamps(unittest.TestCase):
 
 class TestInvalidesPartages(unittest.TestCase):
     def test_meme_dict_que_statistiques(self) -> None:
-        p = profil_de([{"n": champ("message", r"n=(\S+)", "int")}],
-                      start=r"^(?P<message>.*)$")
+        p = profil_de([{"n": champ("message", r"n=(\S+)", "int")}], start=r"^(?P<message>.*)$")
         stats = Statistiques("t")
         stats.invalides["debut"] = 4  # compteur d'un groupe de start_line
         f = compiler_action(p.regles_entree[0], stats.invalides)
@@ -352,21 +403,21 @@ class TestFichiers(unittest.TestCase):
         self.assertEqual(par_ligne[1]["code"], 200)
         self.assertAlmostEqual(par_ligne[1]["duree"], 0.12)
         self.assertEqual(par_ligne[1]["cpu"], 0.5)
-        self.assertIsNone(par_ligne[2]["code"])          # code=abc
+        self.assertIsNone(par_ligne[2]["code"])  # code=abc
         self.assertEqual(par_ligne[3]["code"], -1)
-        self.assertNotIn("code", par_ligne[4])            # code= : pas de correspondance
-        self.assertIsNone(par_ligne[5]["duree"])          # 12x4ms
-        self.assertNotIn("duree", par_ligne[6])           # duree=750 sans ms
-        self.assertIsNone(par_ligne[7]["cpu"])            # cpu=1.5 avec décimale ","
-        self.assertIsNone(par_ligne[8]["cpu"])            # cpu=abc
-        self.assertIsNone(par_ligne[9]["duree"])          # duree=abcms
+        self.assertNotIn("code", par_ligne[4])  # code= : pas de correspondance
+        self.assertIsNone(par_ligne[5]["duree"])  # 12x4ms
+        self.assertNotIn("duree", par_ligne[6])  # duree=750 sans ms
+        self.assertIsNone(par_ligne[7]["cpu"])  # cpu=1.5 avec décimale ","
+        self.assertIsNone(par_ligne[8]["cpu"])  # cpu=abc
+        self.assertIsNone(par_ligne[9]["duree"])  # duree=abcms
         self.assertEqual(par_ligne[10]["code"], 99999999999999999999)
         self.assertAlmostEqual(par_ligne[11]["duree"], 0.0015)
 
     def test_entree_geante_tronquee_extrait_la_duree(self) -> None:
         entrees, _ = self.lire("entree_geante.log")
         tronquees = [e for e in entrees if e.tronquee]
-        self.assertEqual(len(tronquees), 3)   # dont l'entrée dont la ligne dépasse max_line_length
+        self.assertEqual(len(tronquees), 3)  # dont l'entrée dont la ligne dépasse max_line_length
         avec_duree = [e for e in entrees if "duree" in e.champs]
         self.assertEqual(len(avec_duree), 1)
         self.assertTrue(avec_duree[0].tronquee)

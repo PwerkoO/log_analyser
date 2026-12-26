@@ -1,29 +1,45 @@
 """Tests de la section `preanalyse` du profil (analyseur_logs.config)."""
+
 import datetime
 import json
 import unittest
 from typing import Any, Dict, List
 
-from analyseur_logs.config import (ErreurConfig, RegleEntree, RegleFenetre, RegleSequence,
-                                   charger_profil_texte)
+from analyseur_logs.config import ErreurConfig, RegleEntree, RegleFenetre, RegleSequence, charger_profil_texte
 
-START = (r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] "
-         r"(?P<host>\S+) (?P<message>.*)$")
+START = (
+    r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] "
+    r"(?P<host>\S+) (?P<message>.*)$"
+)
 
 
 def base() -> Dict[str, Any]:
     return {
-        "version": 1, "name": "test", "start_line": START,
-        "fields": {"date": {"type": "date"}}, "date_format": "%Y-%m-%d %H:%M:%S",
+        "version": 1,
+        "name": "test",
+        "start_line": START,
+        "fields": {"date": {"type": "date"}},
+        "date_format": "%Y-%m-%d %H:%M:%S",
         "levels": ["INFO", "ERROR"],
         "rules": [
             {"name": "erreurs", "match": {"field": "level", "equals": "ERROR"}},
-            {"name": "rafale", "kind": "window", "match": {"field": "level", "equals": "ERROR"},
-             "count": 3, "within": "1min", "group_by": ["host"]},
-            {"name": "sans-reponse", "kind": "sequence", "mode": "missing",
-             "first": {"field": "message", "starts_with": "REQ"},
-             "then": {"field": "message", "starts_with": "RESP"},
-             "correlate": [], "within": "30s"},
+            {
+                "name": "rafale",
+                "kind": "window",
+                "match": {"field": "level", "equals": "ERROR"},
+                "count": 3,
+                "within": "1min",
+                "group_by": ["host"],
+            },
+            {
+                "name": "sans-reponse",
+                "kind": "sequence",
+                "mode": "missing",
+                "first": {"field": "message", "starts_with": "REQ"},
+                "then": {"field": "message", "starts_with": "RESP"},
+                "correlate": [],
+                "within": "30s",
+            },
         ],
     }
 
@@ -54,13 +70,22 @@ class TestPreanalyseValide(unittest.TestCase):
         self.assertIsNone(charger(None).preanalyse)
 
     def test_controles_et_defauts(self) -> None:
-        p = charger({"checks": [
-            {"name": "a", "kind": "forbidden", "match": {"regex": "Exception"}, "description": "texte"},
-            {"name": "b", "kind": "forbidden", "rule": "rafale", "max": 2},
-            {"name": "c", "kind": "required", "rule": "sans-reponse", "min": 3},
-            {"name": "d", "kind": "required", "rule": "erreurs"},
-            {"name": "e", "kind": "required", "match": {"field": "level", "equals": "INFO"}, "max_gap": "10min"},
-        ]}).preanalyse
+        p = charger(
+            {
+                "checks": [
+                    {"name": "a", "kind": "forbidden", "match": {"regex": "Exception"}, "description": "texte"},
+                    {"name": "b", "kind": "forbidden", "rule": "rafale", "max": 2},
+                    {"name": "c", "kind": "required", "rule": "sans-reponse", "min": 3},
+                    {"name": "d", "kind": "required", "rule": "erreurs"},
+                    {
+                        "name": "e",
+                        "kind": "required",
+                        "match": {"field": "level", "equals": "INFO"},
+                        "max_gap": "10min",
+                    },
+                ]
+            }
+        ).preanalyse
         self.assertEqual(p.max_details, 10)
         a, b, c, d, e = p.controles
         self.assertEqual((a.seuil, a.description, a.regle), (0, "texte", None))
@@ -79,8 +104,14 @@ class TestPreanalyseValide(unittest.TestCase):
 
     def test_champ_extrait_visible(self) -> None:
         d = base()
-        d["rules"].append({"name": "x", "match": {"field": "message", "contains": "id="}, "action": "extract",
-                           "fields": {"code": {"source": "message", "regex": "code=(?P<v>\\d+)", "type": "int"}}})
+        d["rules"].append(
+            {
+                "name": "x",
+                "match": {"field": "message", "contains": "id="},
+                "action": "extract",
+                "fields": {"code": {"source": "message", "regex": "code=(?P<v>\\d+)", "type": "int"}},
+            }
+        )
         p = charger({"checks": [{"name": "c", "kind": "forbidden", "match": {"field": "code", "gte": 500}}]}, d)
         self.assertEqual(p.preanalyse.controles[0].match.champ, "code")
 
@@ -101,8 +132,12 @@ class TestPreanalyseErreurs(unittest.TestCase):
 
     def test_max_details_invalide(self) -> None:
         for v in (0, "3", True, 1.5):
-            self.assertTrue(any(x.startswith("preanalyse.max_details") for x in
-                                erreurs({"max_details": v, "checks": [controle()]})), v)
+            self.assertTrue(
+                any(
+                    x.startswith("preanalyse.max_details") for x in erreurs({"max_details": v, "checks": [controle()]})
+                ),
+                v,
+            )
 
     def test_controle_pas_un_objet(self) -> None:
         self.assertEqual(erreurs({"checks": [3]}), ["preanalyse.checks[0] : objet attendu"])
@@ -114,8 +149,7 @@ class TestPreanalyseErreurs(unittest.TestCase):
         self.assertTrue(any("indiquer « rule »" in x for x in e))
 
     def test_nom_vide_ou_double(self) -> None:
-        self.assertIn("preanalyse.checks[0].name : texte non vide attendu",
-                      erreurs({"checks": [controle(name=" ")]}))
+        self.assertIn("preanalyse.checks[0].name : texte non vide attendu", erreurs({"checks": [controle(name=" ")]}))
         e = erreurs({"checks": [controle(), controle()]})
         self.assertIn("preanalyse.checks[1].name : nom déjà pris par preanalyse.checks[0]", e)
 
@@ -142,21 +176,27 @@ class TestPreanalyseErreurs(unittest.TestCase):
         self.assertIn("preanalyse.checks[0].match.field : champ inconnu « nope »", e[0])
 
     def test_min_max_selon_le_kind(self) -> None:
-        self.assertIn("preanalyse.checks[0].min : réservé aux contrôles « required »",
-                      erreurs({"checks": [controle(min=1)]}))
-        self.assertIn("preanalyse.checks[0].max : réservé aux contrôles « forbidden »",
-                      erreurs({"checks": [controle(kind="required", max=1)]}))
+        self.assertIn(
+            "preanalyse.checks[0].min : réservé aux contrôles « required »", erreurs({"checks": [controle(min=1)]})
+        )
+        self.assertIn(
+            "preanalyse.checks[0].max : réservé aux contrôles « forbidden »",
+            erreurs({"checks": [controle(kind="required", max=1)]}),
+        )
 
     def test_bornes_des_seuils(self) -> None:
         self.assertEqual(charger({"checks": [controle(max=0)]}).preanalyse.controles[0].seuil, 0)
         self.assertTrue(erreurs({"checks": [controle(max=-1)]})[0].startswith("preanalyse.checks[0].max"))
-        self.assertTrue(erreurs({"checks": [controle(kind="required", min=0)]})[0]
-                        .startswith("preanalyse.checks[0].min"))
+        self.assertTrue(
+            erreurs({"checks": [controle(kind="required", min=0)]})[0].startswith("preanalyse.checks[0].min")
+        )
         self.assertTrue(erreurs({"checks": [controle(max=True)]})[0].startswith("preanalyse.checks[0].max"))
 
     def test_max_gap(self) -> None:
-        self.assertIn("preanalyse.checks[0].max_gap : réservé aux contrôles « required »",
-                      erreurs({"checks": [controle(max_gap="1min")]}))
+        self.assertIn(
+            "preanalyse.checks[0].max_gap : réservé aux contrôles « required »",
+            erreurs({"checks": [controle(max_gap="1min")]}),
+        )
         e = erreurs({"checks": [controle(kind="required", rule="rafale", max_gap="1min")]})[0]
         self.assertTrue(e.startswith("preanalyse.checks[0].max_gap : ne s'applique pas"), e)
         e = erreurs({"checks": [controle(kind="required", max_gap="0s")]})[0]

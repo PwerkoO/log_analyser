@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.preanalyse et verification : constats, silences, verdicts."""
+
 import datetime
 import json
 import unittest
@@ -8,12 +9,23 @@ from typing import Any, Dict, List, Optional
 from analyseur_logs.config import charger_profil_texte
 from analyseur_logs.moteur import Moteur, microsecondes
 from analyseur_logs.parser import Statistiques, lire_entrees
-from analyseur_logs.preanalyse import (INCERTAIN, KO, OK, CalculPreanalyse, Constats, DemandePreanalyse,
-                                       Trou, Verdict, resume)
+from analyseur_logs.preanalyse import (
+    INCERTAIN,
+    KO,
+    OK,
+    CalculPreanalyse,
+    Constats,
+    DemandePreanalyse,
+    Trou,
+    Verdict,
+    resume,
+)
 from analyseur_logs.verification import Verificateur, periode_effective
 
-START = (r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] "
-         r"(?P<host>\S+) (?P<message>.*)$")
+START = (
+    r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] "
+    r"(?P<host>\S+) (?P<message>.*)$"
+)
 MIN = 60 * 1_000_000
 
 
@@ -27,19 +39,41 @@ def instant(minute: int, seconde: int = 0) -> int:
 
 def profil_json(controles: List[Dict[str, Any]], **extra: Any) -> Dict[str, Any]:
     d = {
-        "version": 1, "name": "test", "start_line": START,
-        "fields": {"date": {"type": "date"}}, "date_format": "%Y-%m-%d %H:%M:%S",
+        "version": 1,
+        "name": "test",
+        "start_line": START,
+        "fields": {"date": {"type": "date"}},
+        "date_format": "%Y-%m-%d %H:%M:%S",
         "levels": ["INFO", "ERROR"],
         "rules": [
             {"name": "erreurs", "match": {"field": "level", "equals": "ERROR"}},
-            {"name": "rafale", "kind": "window", "match": {"field": "level", "equals": "ERROR"},
-             "count": 3, "within": "1min", "group_by": ["host"], "max_groups": 1},
-            {"name": "sans-reponse", "kind": "sequence", "mode": "missing",
-             "first": {"field": "message", "starts_with": "REQ"},
-             "then": {"field": "message", "starts_with": "RESP"}, "correlate": [], "within": "30s"},
-            {"name": "repondu", "kind": "sequence", "mode": "followed_by",
-             "first": {"field": "message", "starts_with": "REQ"},
-             "then": {"field": "message", "starts_with": "RESP"}, "correlate": [], "within": "30s"},
+            {
+                "name": "rafale",
+                "kind": "window",
+                "match": {"field": "level", "equals": "ERROR"},
+                "count": 3,
+                "within": "1min",
+                "group_by": ["host"],
+                "max_groups": 1,
+            },
+            {
+                "name": "sans-reponse",
+                "kind": "sequence",
+                "mode": "missing",
+                "first": {"field": "message", "starts_with": "REQ"},
+                "then": {"field": "message", "starts_with": "RESP"},
+                "correlate": [],
+                "within": "30s",
+            },
+            {
+                "name": "repondu",
+                "kind": "sequence",
+                "mode": "followed_by",
+                "first": {"field": "message", "starts_with": "REQ"},
+                "then": {"field": "message", "starts_with": "RESP"},
+                "correlate": [],
+                "within": "30s",
+            },
         ],
         "preanalyse": {"checks": controles},
     }  # type: Dict[str, Any]
@@ -47,16 +81,23 @@ def profil_json(controles: List[Dict[str, Any]], **extra: Any) -> Dict[str, Any]
     return d
 
 
-def verifier(controles: List[Dict[str, Any]], lignes: List[str], demande: Optional[DemandePreanalyse] = None,
-             **extra: Any) -> List[Verdict]:
+def verifier(
+    controles: List[Dict[str, Any]], lignes: List[str], demande: Optional[DemandePreanalyse] = None, **extra: Any
+) -> List[Verdict]:
     demande = demande or DemandePreanalyse()
     profil = charger_profil_texte(json.dumps(profil_json(controles, **extra)), "p.json")
     calcul = CalculPreanalyse(profil, demande)
     constats = calcul.nouveaux_constats()
     evenements = []  # type: List[Any]
     stats = Statistiques("mem")
-    moteur = Moteur(profil, stats, evenements.append, collecte=calcul.collecte(constats), filtre=calcul.filtre(),
-                    observateurs=calcul.observateurs(constats, evenements.append, 0, stats))
+    moteur = Moteur(
+        profil,
+        stats,
+        evenements.append,
+        collecte=calcul.collecte(constats),
+        filtre=calcul.filtre(),
+        observateurs=calcul.observateurs(constats, evenements.append, 0, stats),
+    )
     moteur.consommer(lire_entrees(profil, lignes, stats))
     evenements.sort(key=lambda e: (e[0], e[1], e[2], e[3]))
     analyse = SimpleNamespace(complet=True, resultats=[SimpleNamespace(stats=stats)])
@@ -93,7 +134,7 @@ class TestTrou(unittest.TestCase):
         trou.evenement(5 * MIN, 0, 1)
         trou.terminer(30 * MIN)
         self.assertEqual(trou.nombre, 1)
-        (duree, de, a), = trou.plus_longs()
+        ((duree, de, a),) = trou.plus_longs()
         self.assertEqual((duree, de[0], a), (25 * MIN, 5 * MIN, (30 * MIN, None, None)))
 
     def test_debut_trop_loin_du_premier_evenement(self) -> None:
@@ -138,6 +179,7 @@ class TestConstats(unittest.TestCase):
                 c.par_controle["a"].compte += 1
                 c.par_controle["a"].cas.ajouter((n, 0, n, 0, 0, ("x",)))
             return c
+
         un, deux = constats([5, 1, 9]), constats([2, 7])
         ab = Constats(["a"], 3)
         ab.fusionner(un)
@@ -152,8 +194,12 @@ class TestConstats(unittest.TestCase):
 
 class TestControlesSurEntrees(unittest.TestCase):
     def test_interdit_match_en_ligne(self) -> None:
-        lignes = [ligne(0, message="ok"), ligne(1, message="java.io.IOException: x"),
-                  ligne(2, message="Erreur Foo"), ligne(3, message="java.lang.NullPointerException")]
+        lignes = [
+            ligne(0, message="ok"),
+            ligne(1, message="java.io.IOException: x"),
+            ligne(2, message="Erreur Foo"),
+            ligne(3, message="java.lang.NullPointerException"),
+        ]
         (v,) = verifier([interdit(match={"field": "message", "regex": r"\w+(Exception|Error)\b"})], lignes)
         self.assertEqual((v.statut, v.nombre), (KO, 2))
         self.assertEqual([c[2] for c in v.cas], [2, 4])
@@ -161,15 +207,21 @@ class TestControlesSurEntrees(unittest.TestCase):
 
     def test_interdit_ok_et_tolerance(self) -> None:
         lignes = [ligne(0, niveau="ERROR"), ligne(1, niveau="ERROR"), ligne(2)]
-        ok, ko, tolere = verifier([interdit("ok", match={"field": "message", "equals": "absent"}),
-                                   interdit("ko", rule="erreurs"), interdit("tolere", rule="erreurs", max=2)], lignes)
+        ok, ko, tolere = verifier(
+            [
+                interdit("ok", match={"field": "message", "equals": "absent"}),
+                interdit("ko", rule="erreurs"),
+                interdit("tolere", rule="erreurs", max=2),
+            ],
+            lignes,
+        )
         self.assertEqual([(v.statut, v.nombre) for v in (ok, ko, tolere)], [(OK, 0), (KO, 2), (OK, 2)])
 
     def test_cas_listes_bornes_et_reste(self) -> None:
         lignes = [ligne(i, niveau="ERROR", host="h%d" % i) for i in range(8)]
         (v,) = verifier([interdit(rule="erreurs")], lignes, DemandePreanalyse(details=3))
         self.assertEqual((v.nombre, len(v.cas), v.reste), (8, 3, 5))
-        self.assertEqual([c[2] for c in v.cas], [1, 2, 3])   # les plus anciens
+        self.assertEqual([c[2] for c in v.cas], [1, 2, 3])  # les plus anciens
 
     def test_attendu_min(self) -> None:
         lignes = [ligne(0, niveau="ERROR"), ligne(1)]
@@ -189,7 +241,7 @@ class TestControlesSurEntrees(unittest.TestCase):
         lignes = [ligne(0, message="Erreur"), "java.lang.IllegalStateException: boom", "\tat a.B.c(B.java:1)"]
         (v,) = verifier([interdit(match={"field": "_raw", "regex": r"IllegalStateException"})], lignes)
         self.assertEqual((v.statut, v.nombre), (KO, 1))
-        self.assertEqual(v.cas[0][3], ligne(0, message="Erreur"))   # seule la première ligne est affichée
+        self.assertEqual(v.cas[0][3], ligne(0, message="Erreur"))  # seule la première ligne est affichée
 
     def test_entree_sans_date_comptee_et_non_listee(self) -> None:
         lignes = ["2026-02-30 10:00:00 [ERROR] h1 x", ligne(1, niveau="ERROR")]
@@ -197,15 +249,22 @@ class TestControlesSurEntrees(unittest.TestCase):
         self.assertEqual((v.nombre, v.sans_date, len(v.cas), v.reste), (2, 1, 1, 0))
 
     def test_periode_exclut_dehors_et_sans_date(self) -> None:
-        lignes = [ligne(0, niveau="ERROR"), ligne(5, niveau="ERROR"), ligne(9, niveau="ERROR"),
-                  "2026-02-30 10:00:00 [ERROR] h1 x"]
+        lignes = [
+            ligne(0, niveau="ERROR"),
+            ligne(5, niveau="ERROR"),
+            ligne(9, niveau="ERROR"),
+            "2026-02-30 10:00:00 [ERROR] h1 x",
+        ]
         demande = DemandePreanalyse(depuis=instant(3), jusqua=instant(9))
         (v,) = verifier([interdit(rule="erreurs")], lignes, demande, unmatched="ignore")
         self.assertEqual((v.nombre, v.sans_date), (1, 0))
 
     def test_retenus(self) -> None:
-        verdicts = verifier([interdit("a", rule="erreurs"), interdit("b", rule="erreurs")], [ligne(0)],
-                            DemandePreanalyse(retenus=("b",)))
+        verdicts = verifier(
+            [interdit("a", rule="erreurs"), interdit("b", rule="erreurs")],
+            [ligne(0)],
+            DemandePreanalyse(retenus=("b",)),
+        )
         self.assertEqual([v.controle.name for v in verdicts], ["b"])
 
 
@@ -257,7 +316,7 @@ class TestSilences(unittest.TestCase):
         lignes = [ligne(0), ligne(5), ligne(30), ligne(35)]
         (v,) = verifier([self.controle()], lignes)
         self.assertEqual((v.statut, v.nombre, v.trous), (KO, 4, 1))
-        (duree, de, a), = v.plus_longs
+        ((duree, de, a),) = v.plus_longs
         self.assertEqual((duree, de[0], a[0]), (25 * MIN, instant(5), instant(30)))
 
     def test_ecart_exactement_egal_permis(self) -> None:
@@ -295,18 +354,23 @@ class TestSilences(unittest.TestCase):
 
     def test_plusieurs_silences_independants(self) -> None:
         lignes = [ligne(0), ligne(1, niveau="ERROR"), ligne(2), ligne(30, niveau="ERROR")]
-        info, erreurs = verifier([self.controle(),
-                                  attendu("e", match={"field": "level", "equals": "ERROR"}, max_gap="10min")], lignes)
-        self.assertEqual((info.trous, erreurs.trous), (1, 1))   # INFO : 2 -> 30 (fin) ; ERROR : 1 -> 30 ok, 0 -> 1 ok, 30 -> fin 0
+        info, erreurs = verifier(
+            [self.controle(), attendu("e", match={"field": "level", "equals": "ERROR"}, max_gap="10min")], lignes
+        )
+        self.assertEqual(
+            (info.trous, erreurs.trous), (1, 1)
+        )  # INFO : 2 -> 30 (fin) ; ERROR : 1 -> 30 ok, 0 -> 1 ok, 30 -> fin 0
 
     def test_fichier_vide_sans_bornes(self) -> None:
         (v,) = verifier([self.controle()], [])
-        self.assertEqual((v.statut, v.trous), (KO, 0))   # KO car aucune occurrence (min 1) ; aucun silence mesurable
+        self.assertEqual((v.statut, v.trous), (KO, 0))  # KO car aucune occurrence (min 1) ; aucun silence mesurable
 
 
 class TestResume(unittest.TestCase):
     def test_resume(self) -> None:
-        verdicts = verifier([interdit("a", rule="erreurs"), interdit("b", rule="erreurs", max=5)], [ligne(0, niveau="ERROR")])
+        verdicts = verifier(
+            [interdit("a", rule="erreurs"), interdit("b", rule="erreurs", max=5)], [ligne(0, niveau="ERROR")]
+        )
         self.assertEqual(resume(verdicts), (1, 1, 0))
 
 

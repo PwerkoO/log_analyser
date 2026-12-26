@@ -11,13 +11,14 @@ Menaces visées (le serveur écoute sur `127.0.0.1` d'une VM partagée) :
 La clé n'apparaît jamais dans une URL : Chrome reçoit un **jeton d'ouverture** à usage unique
 (`/ouvrir?jeton=...`) que le serveur échange contre le cookie, puis redirige vers `/`.
 """
+
 import hmac
 import secrets
 from typing import Dict, List, Mapping, Optional, Tuple
 
 NOM_COOKIE = "analyseur_cle"
 CHEMIN_OUVERTURE = "/ouvrir"
-TAILLE_MAX_CORPS = 1024 * 1024   # corps d'une requête POST de l'interface (JSON), en octets
+TAILLE_MAX_CORPS = 1024 * 1024  # corps d'une requête POST de l'interface (JSON), en octets
 
 # Fichiers de `statique/` servis tels quels : liste blanche (nom -> type MIME), rien d'autre n'est lu.
 STATIQUES = {
@@ -31,16 +32,18 @@ STATIQUES = {
     "accueil.js": "text/javascript; charset=utf-8",
 }  # type: Dict[str, str]
 
-POLITIQUE_CONTENU = "; ".join((
-    "default-src 'none'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "img-src 'self' data:",
-    "connect-src 'self'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-))
+POLITIQUE_CONTENU = "; ".join(
+    (
+        "default-src 'none'",
+        "script-src 'self'",
+        "style-src 'self'",
+        "img-src 'self' data:",
+        "connect-src 'self'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    )
+)
 
 EN_TETES_SECURITE = (
     ("Content-Security-Policy", POLITIQUE_CONTENU),
@@ -76,7 +79,7 @@ def chemin_statique(chemin: str) -> Optional[str]:
     prefixe = "/statique/"
     if not chemin.startswith(prefixe):
         return None
-    nom = chemin[len(prefixe):]
+    nom = chemin[len(prefixe) :]
     return nom if nom in STATIQUES else None
 
 
@@ -104,7 +107,7 @@ class Gardien(object):
             raise ValueError("port invalide : %r" % port)
         self.port = port
         self.cle = cle if cle is not None else nouvelle_cle()
-        self._jeton = jeton if jeton is not None else nouvelle_cle()   # type: Optional[str]
+        self._jeton = jeton if jeton is not None else nouvelle_cle()  # type: Optional[str]
         self.hotes = ("127.0.0.1:%d" % port, "localhost:%d" % port)
         self.origines = tuple("http://" + h for h in self.hotes)
 
@@ -153,7 +156,7 @@ class Gardien(object):
         if methode in METHODES_SURES:
             if origine is not None and origine not in self.origines:
                 return Refus(403, "origine refusée")
-        elif origine not in self.origines:   # POST : l'origine est obligatoire
+        elif origine not in self.origines:  # POST : l'origine est obligatoire
             return Refus(403, "origine refusée")
         if chemin == CHEMIN_OUVERTURE and methode == "GET":
             return None
@@ -162,8 +165,9 @@ class Gardien(object):
         return None
 
 
-def en_tetes_reponse(type_contenu: str, longueur: int, autres: Optional[List[Tuple[str, str]]] = None
-                     ) -> List[Tuple[str, str]]:
+def en_tetes_reponse(
+    type_contenu: str, longueur: int, autres: Optional[List[Tuple[str, str]]] = None
+) -> List[Tuple[str, str]]:
     """En-têtes d'une réponse : type, longueur, sécurité, puis `autres` (cookie, redirection...)."""
     resultat = [("Content-Type", type_contenu), ("Content-Length", str(longueur))]
     resultat.extend(EN_TETES_SECURITE)

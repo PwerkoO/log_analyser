@@ -5,6 +5,7 @@ d'édition, même invalide, se raconte quand même. Une forme inattendue est ren
 d'exception. Le rendu est un arbre de phrases `{"texte": str, "enfants": [...]}` que la page insère par
 `textContent` (aucun HTML ici).
 """
+
 import json
 from typing import Any, Dict, List, Optional
 
@@ -27,7 +28,7 @@ LIBELLES_OPERATEURS = {
     "lt": "<",
     "lte": "≤",
 }
-assert set(LIBELLES_OPERATEURS) == set(OPERATEURS_FEUILLE)   # parité avec la grammaire
+assert set(LIBELLES_OPERATEURS) == set(OPERATEURS_FEUILLE)  # parité avec la grammaire
 
 
 def phrase(texte: str, enfants: Optional[List[Phrase]] = None) -> Phrase:
@@ -52,7 +53,7 @@ def cible(champ: Any) -> str:
 def valeur_texte(valeur: Any) -> str:
     """Littéral d'une condition : texte entre guillemets français, nombre ou durée tels quels."""
     if valeur is None:
-        return "?"   # clé absente (règle en cours d'écriture)
+        return "?"  # clé absente (règle en cours d'écriture)
     if isinstance(valeur, str):
         return "« %s »" % valeur
     if isinstance(valeur, bool):
@@ -117,7 +118,11 @@ def champ_extrait_en_clair(nom: str, definition: Any) -> Phrase:
     elif type_ == "float" and definition.get("decimal") == ",":
         precision += ", virgule décimale"
     texte = "« %s » (%s) lu dans %s avec la regex « %s »" % (
-        nom, precision, cible(definition.get("source")), definition.get("regex", ""))
+        nom,
+        precision,
+        cible(definition.get("source")),
+        definition.get("regex", ""),
+    )
     return phrase(texte)
 
 
@@ -130,15 +135,21 @@ def regle_en_clair(regle: Any) -> Phrase:
     kind = regle.get("kind", "entry")
     if kind == "window":
         par = " par %s" % _liste_noms(regle["group_by"]) if regle.get("group_by") else ""
-        titre = "Fenêtre %s : au moins %s entrées en %s%s" % (nom, valeur_texte(regle.get("count")),
-                                                            _duree(regle.get("within")), par)
+        titre = "Fenêtre %s : au moins %s entrées en %s%s" % (
+            nom,
+            valeur_texte(regle.get("count")),
+            _duree(regle.get("within")),
+            par,
+        )
         return phrase(titre, [phrase("entrées comptées :", [noeud_en_clair(regle.get("match"))])])
     if kind == "sequence":
         lien = "sans" if regle.get("mode") == "missing" else "suivi de"
         par = ", corrélés par %s" % _liste_noms(regle["correlate"]) if regle.get("correlate") else ""
         titre = "Séquence %s : A %s B dans %s%s" % (nom, lien, _duree(regle.get("within")), par)
-        return phrase(titre, [phrase("A :", [noeud_en_clair(regle.get("first"))]),
-                              phrase("B :", [noeud_en_clair(regle.get("then"))])])
+        return phrase(
+            titre,
+            [phrase("A :", [noeud_en_clair(regle.get("first"))]), phrase("B :", [noeud_en_clair(regle.get("then"))])],
+        )
     if kind != "entry":
         return phrase("Règle %s de type inconnu %s" % (nom, _brut(kind)))
     enfants = [phrase("retient les entrées où :", [noeud_en_clair(regle.get("match"))])]
@@ -151,6 +162,7 @@ def regle_en_clair(regle: Any) -> Phrase:
 
 
 # ---------------------------------------------------------------- résumé compact (cartes de l'onglet Règles)
+
 
 def noeud_en_ligne(noeud: Any, imbrique: bool = False) -> str:
     """Un matcher en une seule ligne : « et » / « ou » / « pas », parenthèses pour un groupe dans un groupe."""
@@ -186,8 +198,13 @@ def resume_en_clair(regle: Any) -> Dict[str, Any]:
     kind = regle.get("kind", "entry")
     if kind == "window":
         par = " par %s" % _liste_noms(regle["group_by"]) if regle.get("group_by") else ""
-        lignes.append({"libelle": "seuil", "texte": "au moins %s entrées en %s%s" % (
-            valeur_texte(regle.get("count")), _duree(regle.get("within")), par)})
+        lignes.append(
+            {
+                "libelle": "seuil",
+                "texte": "au moins %s entrées en %s%s"
+                % (valeur_texte(regle.get("count")), _duree(regle.get("within")), par),
+            }
+        )
         lignes.append({"libelle": "compte", "texte": noeud_en_ligne(regle.get("match"))})
     elif kind == "sequence":
         manque = regle.get("mode") == "missing"

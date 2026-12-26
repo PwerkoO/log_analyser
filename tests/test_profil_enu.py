@@ -1,4 +1,5 @@
 """Tests de profiles/trajectoires-enu.json sur les lignes réelles données par l'utilisateur (2026-12-22)."""
+
 import os
 import tempfile
 import unittest
@@ -27,7 +28,7 @@ LIGNES = [
 
 
 class TestProfilEnu(unittest.TestCase):
-    def lire(self, lignes, fin: str = "\n"):   # type: ignore[no-untyped-def]
+    def lire(self, lignes, fin: str = "\n"):  # type: ignore[no-untyped-def]
         with tempfile.TemporaryDirectory() as dossier:
             chemin = os.path.join(dossier, "a.log")
             with open(chemin, "w", encoding="utf-8", newline="") as f:
@@ -46,8 +47,12 @@ class TestProfilEnu(unittest.TestCase):
         # Le type est le mot devant « (elStart » : un onglet par valeur trouvée, sans liste à tenir.
         self.assertEqual([c.type for c in scene.cones], ["Pixel", "Beam1", "Beam-Large_2", "Beam2", "Beam3"])
         self.assertEqual([t[0] for t in scene.types_cones], ["Pixel", "Beam1", "Beam-Large_2", "Beam2", "Beam3"])
-        self.assertEqual((scene.cones[3].el1, scene.cones[3].el2, scene.cones[3].az1, scene.cones[3].az2), (1.5, 30.0, 200.0, 260.5))
-        self.assertEqual((scene.cones[4].el1, scene.cones[4].el2, scene.cones[4].az1, scene.cones[4].az2), (0.0, 5.0, 355.0, 10.0))
+        self.assertEqual(
+            (scene.cones[3].el1, scene.cones[3].el2, scene.cones[3].az1, scene.cones[3].az2), (1.5, 30.0, 200.0, 260.5)
+        )
+        self.assertEqual(
+            (scene.cones[4].el1, scene.cones[4].el2, scene.cones[4].az1, scene.cones[4].az2), (0.0, 5.0, 355.0, 10.0)
+        )
         # azStop manquant : cône incomplet, compté, jamais inventé.
         self.assertEqual(scene.cones_incomplets, 1)
         self.assertEqual((scene.unite, scene.portee_cones), ("m", 300000.0))

@@ -4,6 +4,7 @@
 La cible est Python 3.12.7 (VM), et le poste de développement utilise le même interpréteur (build autonome,
 voir CLAUDE.md) : la suite tourne sous l'interpréteur qui lance ce script, qui doit donc être un 3.12. Un autre
 interpréteur est refusé : un 3.13 ou 3.14 accepterait des API absentes de la cible sans rien dire."""
+
 import ast
 import compileall
 import os
@@ -23,9 +24,11 @@ def fichiers_python():
 
 def main() -> int:
     if sys.version_info[:2] != CIBLE:
-        print("check.py doit tourner sous Python %d.%d (la cible), pas %s : `python3` devrait désigner "
-              "~/opt/cpython-3.12.7/python/bin/python3 (voir CLAUDE.md)."
-              % (CIBLE + (".".join(str(n) for n in sys.version_info[:3]),)))
+        print(
+            "check.py doit tourner sous Python %d.%d (la cible), pas %s : `python3` devrait désigner "
+            "~/opt/cpython-3.12.7/python/bin/python3 (voir CLAUDE.md)."
+            % (CIBLE + (".".join(str(n) for n in sys.version_info[:3]),))
+        )
         return 1
     erreurs = 0
     for f in fichiers_python():

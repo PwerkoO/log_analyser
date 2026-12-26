@@ -4,6 +4,7 @@ Outil de développement (pas dans le paquet) : `scripts/essai_navigateur.py` s'e
 fenêtre. Aucun socket ni port : Chrome lit les commandes sur son descripteur 3 et écrit les réponses sur le 4,
 chaque message JSON étant terminé par un octet nul. On s'attache à une page en mode « flatten » (`sessionId`).
 """
+
 import base64
 import json
 import os
@@ -34,7 +35,7 @@ class ClientCdp:
 
     def __init__(self, ecriture: int, lecture: int, delai: float = 30.0) -> None:
         self.ecriture, self.lecture, self.delai = ecriture, lecture, delai
-        self.session = None   # type: Optional[str]
+        self.session = None  # type: Optional[str]
         self.exceptions = []  # type: List[str]   # erreurs JS non rattrapées de la page
         self.console = []  # type: List[str]      # console.error / console.warn de la page
         self._numero = 0
@@ -54,7 +55,7 @@ class ClientCdp:
     def _envoyer(self, message: Dict[str, Any]) -> None:
         donnees = encoder_message(message)
         while donnees:
-            donnees = donnees[os.write(self.ecriture, donnees):]
+            donnees = donnees[os.write(self.ecriture, donnees) :]
 
     def _suivant(self, fin: float) -> Dict[str, Any]:
         while not self._recus:
@@ -82,7 +83,7 @@ class ClientCdp:
     def appel(self, methode: str, session: bool = True, delai: Optional[float] = None, **params: Any) -> Dict[str, Any]:
         """Résultat de la commande `methode` (sur la page attachée si `session`) ; lève `ErreurCdp`."""
         self._numero += 1
-        message = {"id": self._numero, "method": methode, "params": params}   # type: Dict[str, Any]
+        message = {"id": self._numero, "method": methode, "params": params}  # type: Dict[str, Any]
         if session and self.session is not None:
             message["sessionId"] = self.session
         self._envoyer(message)
@@ -104,8 +105,9 @@ class ClientCdp:
         self.session = self.appel("Target.attachToTarget", session=False, targetId=cible, flatten=True)["sessionId"]
         self.appel("Runtime.enable")
         self.appel("Page.enable")
-        self.appel("Emulation.setDeviceMetricsOverride", width=largeur, height=hauteur, deviceScaleFactor=1,
-                   mobile=False)
+        self.appel(
+            "Emulation.setDeviceMetricsOverride", width=largeur, height=hauteur, deviceScaleFactor=1, mobile=False
+        )
 
     def naviguer(self, url: str, delai: float = 20.0) -> None:
         self.appel("Page.navigate", url=url)
@@ -113,12 +115,14 @@ class ClientCdp:
 
     def evaluer(self, expression: str, delai: Optional[float] = None) -> Any:
         """Valeur de `expression` (une promesse est attendue) ; une exception JS lève `ErreurCdp`."""
-        resultat = self.appel("Runtime.evaluate", delai=delai, expression=expression, awaitPromise=True,
-                              returnByValue=True)
+        resultat = self.appel(
+            "Runtime.evaluate", delai=delai, expression=expression, awaitPromise=True, returnByValue=True
+        )
         if "exceptionDetails" in resultat:
             details = resultat["exceptionDetails"]
-            raise ErreurCdp("exception JS : %s" % (details.get("exception", {}).get("description")
-                                                   or details.get("text", "?")))
+            raise ErreurCdp(
+                "exception JS : %s" % (details.get("exception", {}).get("description") or details.get("text", "?"))
+            )
         return resultat.get("result", {}).get("value")
 
     def attendre(self, expression: str, delai: float = 15.0, pas: float = 0.1) -> Any:
@@ -134,7 +138,7 @@ class ClientCdp:
 
     def capture(self, chemin: str, clip: Optional[Dict[str, float]] = None) -> int:
         """PNG de la page (ou du rectangle `clip` : x, y, width, height) ; rend la taille en octets."""
-        params = {"format": "png"}   # type: Dict[str, Any]
+        params = {"format": "png"}  # type: Dict[str, Any]
         if clip is not None:
             params["clip"] = dict(clip, scale=1)
         donnees = base64.b64decode(self.appel("Page.captureScreenshot", **params)["data"])

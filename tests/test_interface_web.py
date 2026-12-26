@@ -1,4 +1,5 @@
 """Tests de l'interface web locale : securite_web (pur), serveur (vrai serveur sur 127.0.0.1), navigateur, CLI."""
+
 import ast
 import contextlib
 import http.client
@@ -15,8 +16,15 @@ from unittest import mock
 
 from analyseur_logs import navigateur
 from analyseur_logs.cli import CODE_ECRITURE, CODE_INTERNE, CODE_OK, main
-from analyseur_logs.securite_web import (EN_TETES_SECURITE, NOM_COOKIE, STATIQUES, Gardien, chemin_statique,
-                                         en_tetes_reponse, lire_cookie)
+from analyseur_logs.securite_web import (
+    EN_TETES_SECURITE,
+    NOM_COOKIE,
+    STATIQUES,
+    Gardien,
+    chemin_statique,
+    en_tetes_reponse,
+    lire_cookie,
+)
 from analyseur_logs.serveur import ServeurLocal, StatiqueManquant, charger_statiques, lire_statique
 from analyseur_logs.signaux import ArretSignal
 
@@ -24,7 +32,7 @@ RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = os.path.join(RACINE, "src", "analyseur_logs")
 CLE = "cle-de-test"
 JETON = "jeton-de-test"
-SERVIR = ServeurLocal.serve_forever   # l'original, appelé par le faux de TestCommandeInterface
+SERVIR = ServeurLocal.serve_forever  # l'original, appelé par le faux de TestCommandeInterface
 
 
 class TestLireCookie(unittest.TestCase):
@@ -34,15 +42,22 @@ class TestLireCookie(unittest.TestCase):
         self.assertIsNone(lire_cookie(None))
         self.assertIsNone(lire_cookie(""))
         self.assertIsNone(lire_cookie("autre=1"))
-        self.assertIsNone(lire_cookie(NOM_COOKIE))   # sans « = »
-        self.assertEqual(lire_cookie("x%s=1; %s=bon" % (NOM_COOKIE, NOM_COOKIE)), "bon")   # nom exact
+        self.assertIsNone(lire_cookie(NOM_COOKIE))  # sans « = »
+        self.assertEqual(lire_cookie("x%s=1; %s=bon" % (NOM_COOKIE, NOM_COOKIE)), "bon")  # nom exact
 
 
 class TestStatiques(unittest.TestCase):
     def test_liste_blanche(self) -> None:
         self.assertEqual(chemin_statique("/statique/app.js"), "app.js")
-        for chemin in ("/statique/../serveur.py", "/statique/", "/statique/APP.JS", "/statique/app.js/",
-                       "/statique/sous/app.js", "/app.js", "/statique/%2e%2e/cli.py"):
+        for chemin in (
+            "/statique/../serveur.py",
+            "/statique/",
+            "/statique/APP.JS",
+            "/statique/app.js/",
+            "/statique/sous/app.js",
+            "/app.js",
+            "/statique/%2e%2e/cli.py",
+        ):
             self.assertIsNone(chemin_statique(chemin), chemin)
 
     def test_chaque_fichier_existe_et_se_lit(self) -> None:
@@ -55,7 +70,7 @@ class TestStatiques(unittest.TestCase):
         page = lire_statique("index.html").decode("utf-8")
         self.assertNotIn("<script>", page)
         self.assertNotIn("style=", page)
-        self.assertNotIn("http", page.replace('http-equiv', ''))
+        self.assertNotIn("http", page.replace("http-equiv", ""))
         script = lire_statique("app.js").decode("utf-8")
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, script)
@@ -71,6 +86,7 @@ class TestCoherencePage(unittest.TestCase):
 
     def test_chaque_identifiant_du_script_existe(self) -> None:
         import re
+
         ids = set(re.findall(r'id="([^"]+)"', self.page))
         for nom, script in self.scripts.items():
             utilises = set(re.findall(r'\$\("([^"]+)"\)', script))
@@ -81,14 +97,18 @@ class TestCoherencePage(unittest.TestCase):
 
     def test_champs_d_erreur_relies_aux_saisies(self) -> None:
         import re
+
         ids = set(re.findall(r'id="([^"]+)"', self.page))
         champs = set(re.findall(r'data-champ="([^"]+)"', self.page))
-        table = dict(re.findall(r'"?([a-z_]+)"?: "([a-z-]+)"', self.script.split("CHAMP_VERS_SAISIE = ")[1].split("};")[0]))
+        table = dict(
+            re.findall(r'"?([a-z_]+)"?: "([a-z-]+)"', self.script.split("CHAMP_VERS_SAISIE = ")[1].split("};")[0])
+        )
         self.assertEqual(champs - set(table), set())
         self.assertEqual(set(table.values()) - ids, set())
 
     def test_grille_garde_les_aides_vides(self) -> None:
         import re
+
         style = lire_statique("style.css").decode("utf-8")
         # Une aide vide retirée de la grille décalait tout le formulaire d'une colonne (essai du 2026-12-21).
         self.assertRegex(style, r"\.grille \.aide:empty\s*\{[^}]*display:\s*block")
@@ -101,24 +121,30 @@ class TestCoherencePage(unittest.TestCase):
     def test_formulaire_recherche_sans_noms_a_taper(self) -> None:
         # Règles et colonnes se choisissent dans des listes tirées du profil ; la condition JSON est repliée.
         self.assertRegex(self.page, r'<div id="regles" class="choix"')
-        self.assertNotIn('id="dans"', self.page)   # « Dans le champ » retiré : la regex porte sur toute l'entrée
+        self.assertNotIn('id="dans"', self.page)  # « Dans le champ » retiré : la regex porte sur toute l'entrée
         self.assertRegex(self.page, r'<select id="colonnes-ajout">')
-        self.assertRegex(self.page, r'<details id="avance"[^>]*>\s*<summary>Avancé</summary>\s*<div class="grille">\s*'
-                                    r'<label for="condition">')
+        self.assertRegex(
+            self.page,
+            r'<details id="avance"[^>]*>\s*<summary>Avancé</summary>\s*<div class="grille">\s*'
+            r'<label for="condition">',
+        )
         self.assertIn("rules: reglesCochees()", self.script)
         self.assertIn("fields: colonnesChoisies()", self.script)
         self.assertIn("p.regles_entree", self.script)
 
     def test_onglet_regles_branche(self) -> None:
         from analyseur_logs.config import OPERATEURS_FEUILLE
+
         regles = self.scripts["regles.js"]
         self.assertIn('data-onglet="regles"', self.page)
-        self.assertIn('var ONGLETS = ["accueil", "recherche", "anomalies", "preanalyse", "trajectoires", "regles"];', self.script)
-        self.assertIn('window.Regles.ouvrir(false)', self.script)
+        self.assertIn(
+            'var ONGLETS = ["accueil", "recherche", "anomalies", "preanalyse", "trajectoires", "regles"];', self.script
+        )
+        self.assertIn("window.Regles.ouvrir(false)", self.script)
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, regles)
         # Opérateurs, types et modèles viennent du catalogue du serveur : aucun nom de la grammaire en dur.
-        for op in OPERATEURS_FEUILLE + ("_raw", "str", "extract", "fields\""):
+        for op in OPERATEURS_FEUILLE + ("_raw", "str", "extract", 'fields"'):
             self.assertNotIn('"%s"' % op, regles, op)
         for route in ("/api/regles?profil=", "/api/regles/verifier", "/api/regles/enregistrer", "/api/regles/tester"):
             self.assertIn(route, regles)
@@ -126,40 +152,50 @@ class TestCoherencePage(unittest.TestCase):
     def test_onglet_anomalies_branche(self) -> None:
         ano = self.scripts["anomalies.js"]
         self.assertIn('data-onglet="anomalies"', self.page)
-        self.assertIn('ZONES', self.script)
+        self.assertIn("ZONES", self.script)
         self.assertIn('anomalies: { barre: "ano-barre"', self.script)
-        self.assertIn('window.Anomalies.montrer(travail)', self.script)   # fin du suivi commun (app.js)
+        self.assertIn("window.Anomalies.montrer(travail)", self.script)  # fin du suivi commun (app.js)
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, ano)
-        for route in ("/api/anomalies", "/api/anomalies/page?", "/api/anomalies/date?", "/api/anomalies/entree?",
-                      'quoi: "anomalies"'):   # export : panneau commun d'app.js (POST /api/exporter)
+        for route in (
+            "/api/anomalies",
+            "/api/anomalies/page?",
+            "/api/anomalies/date?",
+            "/api/anomalies/entree?",
+            'quoi: "anomalies"',
+        ):  # export : panneau commun d'app.js (POST /api/exporter)
             self.assertIn(route, ano + self.page)
         self.assertIn('"/api/exporter"', self.script)
-        self.assertNotIn("Regle", ano)   # types de règle : listes prêtes du serveur (regles_anomalies)
+        self.assertNotIn("Regle", ano)  # types de règle : listes prêtes du serveur (regles_anomalies)
 
     def test_onglet_preanalyse_branche(self) -> None:
         pa = self.scripts["preanalyse.js"]
         self.assertIn('data-onglet="preanalyse"', self.page)
         self.assertIn('preanalyse: { barre: "pa-barre"', self.script)
-        self.assertIn('window.Preanalyse.montrer(travail)', self.script)
+        self.assertIn("window.Preanalyse.montrer(travail)", self.script)
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, pa)
-        for route in ("/api/preanalyse", "/api/preanalyse/entree?", 'quoi: "preanalyse-csv"',
-                      'quoi: "preanalyse-html"'):
+        for route in (
+            "/api/preanalyse",
+            "/api/preanalyse/entree?",
+            'quoi: "preanalyse-csv"',
+            'quoi: "preanalyse-html"',
+        ):
             self.assertIn(route, pa + self.page)
-        self.assertNotIn("forbidden", pa)   # types de contrôle : textes prêts du serveur
+        self.assertNotIn("forbidden", pa)  # types de contrôle : textes prêts du serveur
 
     def test_onglet_accueil_branche(self) -> None:
         import re
+
         ac = self.scripts["accueil.js"]
         self.assertIn('data-onglet="accueil"', self.page)
         self.assertIn('<script src="/statique/accueil.js" defer></script>', self.page)
-        self.assertIn('"accueil"', self.script)              # liste des onglets d'app.js
-        self.assertIn("window.Accueil.noter(", self.script)   # fin du suivi commun (app.js)
+        self.assertIn('"accueil"', self.script)  # liste des onglets d'app.js
+        self.assertIn("window.Accueil.noter(", self.script)  # fin du suivi commun (app.js)
         self.assertIn('"/api/fichiers"', ac)
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, ac)
-        for nom in re.findall(r'data-aller="([a-z]+)"', self.page):   # raccourcis vers des onglets existants
+        for nom in re.findall(r'data-aller="([a-z]+)"', self.page):  # raccourcis vers des onglets existants
             self.assertIn('id="onglet-%s"' % nom, self.page)
 
     def test_bandeau_d_avertissements(self) -> None:
@@ -170,6 +206,7 @@ class TestCoherencePage(unittest.TestCase):
         # Serveur lancé avant une mise à jour : la page traduit son « introuvable » en « relancez l'interface ».
         from analyseur_logs.api import Api
         from analyseur_logs.ordre import Reglages
+
         with tempfile.TemporaryDirectory() as tmp:
             api = Api({"HOME": tmp}, Reglages(processus=1, dossier=tmp))
             try:
@@ -188,7 +225,7 @@ class TestCoherencePage(unittest.TestCase):
             self.assertNotIn('setAttribute("data-champ"', script, nom)
 
     def test_aucun_symbole_absent_des_polices_courantes(self) -> None:
-        for texte in [self.page] + list(self.scripts.values()):   # ⏸ s'affichait en carré vide sous WSL
+        for texte in [self.page] + list(self.scripts.values()):  # ⏸ s'affichait en carré vide sous WSL
             self.assertNotIn("\u23f8", texte)
 
     def test_barre_compacte_et_plein_ecran_branches(self) -> None:
@@ -214,16 +251,18 @@ class TestCoherencePage(unittest.TestCase):
 
     def test_curseur_de_temps_a_l_echelle_du_script(self) -> None:
         import re
+
         maximum = re.search(r'id="v3-temps"[^>]*max="(\d+)"', self.page).group(1)
         echelle = re.search(r"ECHELLE_TEMPS = (\d+)", self.scripts["trajectoires.js"]).group(1)
         self.assertEqual(maximum, echelle)
 
     def test_tampons_dessines_sont_remplis(self) -> None:
         import re
-        script = self.scripts["trajectoires.js"]   # un tampon lié puis dessiné sans bufferData ne trace rien
+
+        script = self.scripts["trajectoires.js"]  # un tampon lié puis dessiné sans bufferData ne trace rien
         for tampon in set(re.findall(r"bindBuffer\(gl\.ARRAY_BUFFER, tampons\.(\w+)", script)):
             liaisons = [m.end() for m in re.finditer(r"bindBuffer\(gl\.ARRAY_BUFFER, tampons\.%s\)" % tampon, script)]
-            self.assertTrue(any("bufferData(" in script[fin:fin + 600] for fin in liaisons), tampon)
+            self.assertTrue(any("bufferData(" in script[fin : fin + 600] for fin in liaisons), tampon)
 
     def test_delimiteurs_equilibres(self) -> None:
         for script in self.scripts.values():
@@ -231,6 +270,7 @@ class TestCoherencePage(unittest.TestCase):
 
     def verifier_delimiteurs(self, script: str) -> None:
         import re
+
         sans_commentaires = re.sub(r"//[^\n]*", "", script)
         sans_chaines = re.sub(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|/\^[^/\n]*/', '""', sans_commentaires)
         for ouvrant, fermant in ("()", "[]", "{}"):
@@ -242,8 +282,9 @@ class TestGardien(unittest.TestCase):
         self.g = Gardien(8765, cle=CLE, jeton=JETON)
         self.cookie = "%s=%s" % (NOM_COOKIE, CLE)
 
-    def en_tetes(self, host: Optional[str] = "127.0.0.1:8765", origin: Optional[str] = None,
-                 cookie: Optional[str] = "") -> Dict[str, Optional[str]]:
+    def en_tetes(
+        self, host: Optional[str] = "127.0.0.1:8765", origin: Optional[str] = None, cookie: Optional[str] = ""
+    ) -> Dict[str, Optional[str]]:
         return {"Host": host, "Origin": origin, "Cookie": self.cookie if cookie == "" else cookie}
 
     def test_admis(self) -> None:
@@ -251,7 +292,7 @@ class TestGardien(unittest.TestCase):
         self.assertIsNone(self.g.controler("GET", "/", self.en_tetes(host="localhost:8765")))
         self.assertIsNone(self.g.controler("POST", "/api/quitter", self.en_tetes(origin="http://127.0.0.1:8765")))
 
-    def test_hote_refuse(self) -> None:   # rebinding DNS : un autre nom pointé sur 127.0.0.1
+    def test_hote_refuse(self) -> None:  # rebinding DNS : un autre nom pointé sur 127.0.0.1
         for host in ("evil.example:8765", "127.0.0.1:8766", "127.0.0.1", None, ""):
             refus = self.g.controler("GET", "/", self.en_tetes(host=host))
             self.assertIsNotNone(refus, host)
@@ -259,10 +300,11 @@ class TestGardien(unittest.TestCase):
 
     def test_origine(self) -> None:
         self.assertEqual(self.g.controler("GET", "/", self.en_tetes(origin="http://evil.example")).code, 403)
-        self.assertEqual(self.g.controler("POST", "/api/quitter", self.en_tetes()).code, 403)   # POST sans Origin
+        self.assertEqual(self.g.controler("POST", "/api/quitter", self.en_tetes()).code, 403)  # POST sans Origin
         self.assertEqual(self.g.controler("POST", "/api/quitter", self.en_tetes(origin="null")).code, 403)
-        self.assertEqual(self.g.controler("POST", "/api/quitter",
-                                          self.en_tetes(origin="http://127.0.0.1:8766")).code, 403)
+        self.assertEqual(
+            self.g.controler("POST", "/api/quitter", self.en_tetes(origin="http://127.0.0.1:8766")).code, 403
+        )
 
     def test_cle(self) -> None:
         for cookie in (None, "%s=mauvaise" % NOM_COOKIE, "%s=" % NOM_COOKIE, "autre=%s" % CLE):
@@ -271,15 +313,16 @@ class TestGardien(unittest.TestCase):
     def test_ouverture_sans_cookie_mais_pas_en_post(self) -> None:
         self.assertIsNone(self.g.controler("GET", "/ouvrir", self.en_tetes(cookie=None)))
         self.assertEqual(self.g.controler("GET", "/ouvrir", self.en_tetes(host="evil:8765", cookie=None)).code, 421)
-        self.assertEqual(self.g.controler("POST", "/ouvrir", self.en_tetes(origin="http://127.0.0.1:8765",
-                                                                            cookie=None)).code, 403)
+        self.assertEqual(
+            self.g.controler("POST", "/ouvrir", self.en_tetes(origin="http://127.0.0.1:8765", cookie=None)).code, 403
+        )
 
     def test_jeton_a_usage_unique(self) -> None:
         self.assertIn("jeton=" + JETON, self.g.url_ouverture)
         self.assertFalse(self.g.echanger_jeton("faux"))
         self.assertFalse(self.g.echanger_jeton(""))
         self.assertFalse(self.g.echanger_jeton(None))
-        self.assertFalse(self.g.jeton_utilise)   # un essai faux ne consomme pas le jeton
+        self.assertFalse(self.g.jeton_utilise)  # un essai faux ne consomme pas le jeton
         self.assertTrue(self.g.echanger_jeton(JETON))
         self.assertTrue(self.g.jeton_utilise)
         self.assertFalse(self.g.echanger_jeton(JETON))
@@ -290,7 +333,7 @@ class TestGardien(unittest.TestCase):
         self.assertTrue(en_tete.startswith("%s=%s;" % (NOM_COOKIE, CLE)))
         for attribut in ("HttpOnly", "SameSite=Strict", "Path=/"):
             self.assertIn(attribut, en_tete)
-        self.assertNotIn("Expires", en_tete)   # cookie de session
+        self.assertNotIn("Expires", en_tete)  # cookie de session
 
     def test_cles_aleatoires_distinctes(self) -> None:
         a, b = Gardien(1), Gardien(1)
@@ -328,8 +371,9 @@ class TestServeur(unittest.TestCase):
         self.fil.join(5)
         self.serveur.server_close()
 
-    def requete(self, methode: str, chemin: str, en_tetes: Optional[Dict[str, str]] = None,
-                corps: Optional[bytes] = None) -> Tuple[http.client.HTTPResponse, bytes]:
+    def requete(
+        self, methode: str, chemin: str, en_tetes: Optional[Dict[str, str]] = None, corps: Optional[bytes] = None
+    ) -> Tuple[http.client.HTTPResponse, bytes]:
         connexion = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
             connexion.request(methode, chemin, body=corps, headers=en_tetes or {})
@@ -343,7 +387,7 @@ class TestServeur(unittest.TestCase):
         url = urllib.parse.urlsplit(self.serveur.gardien.url_ouverture)
         reponse, corps = self.requete("GET", url.path + "?" + url.query)
         self.assertEqual(reponse.status, 200)
-        self.assertIn(b'content="0;url=/"', corps)   # la page renvoie vers / depuis le serveur lui-même
+        self.assertIn(b'content="0;url=/"', corps)  # la page renvoie vers / depuis le serveur lui-même
         return reponse.getheader("Set-Cookie").split(";")[0]
 
     def test_statiques_lus_au_demarrage_seulement(self) -> None:
@@ -381,9 +425,9 @@ class TestServeur(unittest.TestCase):
         url = urllib.parse.urlsplit(self.serveur.gardien.url_ouverture)
         cookie = self.ouvrir()
         reponse, _ = self.requete("GET", url.path + "?" + url.query)
-        self.assertEqual(reponse.status, 403)   # sans cookie, le jeton déjà utilisé ne sert plus
+        self.assertEqual(reponse.status, 403)  # sans cookie, le jeton déjà utilisé ne sert plus
         reponse, _ = self.requete("GET", url.path + "?" + url.query, {"Cookie": cookie})
-        self.assertEqual(reponse.status, 200)   # page rechargée dans Chrome : déjà ouverte
+        self.assertEqual(reponse.status, 200)  # page rechargée dans Chrome : déjà ouverte
         self.assertIsNone(reponse.getheader("Set-Cookie"))
 
     def test_head_ne_consomme_pas_le_jeton(self) -> None:
@@ -397,20 +441,25 @@ class TestServeur(unittest.TestCase):
         jeton = urllib.parse.parse_qs(url.query)["jeton"][0]
         with self.assertLogs("analyseur_logs", level="DEBUG") as journal:
             self.ouvrir()
-            self.requete("GET", url.path + "?" + url.query)   # rejoué : refusé, journalisé
+            self.requete("GET", url.path + "?" + url.query)  # rejoué : refusé, journalisé
         self.assertTrue(journal.output)
         self.assertFalse([ligne for ligne in journal.output if jeton in ligne])
 
     def test_post_route_inconnue(self) -> None:
         cookie = self.ouvrir()
-        reponse, _ = self.requete("POST", "/api/inconnue",
-                                  {"Cookie": cookie, "Origin": "http://127.0.0.1:%d" % self.port}, b"{}")
+        reponse, _ = self.requete(
+            "POST", "/api/inconnue", {"Cookie": cookie, "Origin": "http://127.0.0.1:%d" % self.port}, b"{}"
+        )
         self.assertEqual(reponse.status, 404)
 
     def test_corps_decoupe_refuse(self) -> None:
         cookie = self.ouvrir()
-        reponse, _ = self.requete("POST", "/api/quitter", {"Cookie": cookie, "Origin": "http://127.0.0.1:%d" % self.port,
-                                                           "Transfer-Encoding": "chunked"}, b"2\r\n{}\r\n0\r\n\r\n")
+        reponse, _ = self.requete(
+            "POST",
+            "/api/quitter",
+            {"Cookie": cookie, "Origin": "http://127.0.0.1:%d" % self.port, "Transfer-Encoding": "chunked"},
+            b"2\r\n{}\r\n0\r\n\r\n",
+        )
         self.assertEqual(reponse.status, 411)
         self.assertFalse(self.serveur.arret_demande.is_set())
 
@@ -428,6 +477,7 @@ class TestServeur(unittest.TestCase):
 
     def test_delai_de_connexion(self) -> None:
         from analyseur_logs.serveur import Gestionnaire
+
         self.assertGreater(Gestionnaire.timeout, 0)
 
     def test_refus(self) -> None:
@@ -453,8 +503,9 @@ class TestServeur(unittest.TestCase):
         with mock.patch("analyseur_logs.serveur.TAILLE_MAX_CORPS", 10):
             reponse, _ = self.requete("POST", "/api/quitter", {"Cookie": cookie, "Origin": origine}, b"x" * 11)
         self.assertEqual(reponse.status, 413)
-        reponse, _ = self.requete("POST", "/api/quitter", {"Cookie": cookie, "Origin": origine,
-                                                           "Content-Length": "abc"})
+        reponse, _ = self.requete(
+            "POST", "/api/quitter", {"Cookie": cookie, "Origin": origine, "Content-Length": "abc"}
+        )
         self.assertEqual(reponse.status, 400)
         self.assertFalse(self.serveur.arret_demande.is_set())
 
@@ -470,8 +521,9 @@ class TestServeur(unittest.TestCase):
 
     def test_quitter(self) -> None:
         cookie = self.ouvrir()
-        reponse, corps = self.requete("POST", "/api/quitter",
-                                      {"Cookie": cookie, "Origin": "http://127.0.0.1:%d" % self.port}, b"{}")
+        reponse, corps = self.requete(
+            "POST", "/api/quitter", {"Cookie": cookie, "Origin": "http://127.0.0.1:%d" % self.port}, b"{}"
+        )
         self.assertEqual(reponse.status, 200)
         self.assertEqual(json.loads(corps.decode("utf-8")), {"arret": True})
         self.fil.join(5)
@@ -498,7 +550,7 @@ class TestNavigateur(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dossier:
             script = os.path.join(dossier, "chromium-browser")
             with open(script, "w") as f:
-                f.write("#!/bin/sh\n# wrapper Ubuntu\nexec /snap/bin/chromium \"$@\"\n")
+                f.write('#!/bin/sh\n# wrapper Ubuntu\nexec /snap/bin/chromium "$@"\n')
             normal = os.path.join(dossier, "google-chrome")
             with open(normal, "wb") as f:
                 f.write(b"\x7fELF binaire")
@@ -507,8 +559,9 @@ class TestNavigateur(unittest.TestCase):
             self.assertIsNone(navigateur.nom_snap(normal))
             self.assertIsNone(navigateur.nom_snap(os.path.join(dossier, "absent")))
             self.assertEqual(navigateur.dossier_snap(script, {"HOME": "/h"}), "/h/snap/chromium/common/analyseur-logs")
-            self.assertEqual(navigateur.dossier_profil({"HOME": "/h"}, script),
-                             "/h/snap/chromium/common/analyseur-logs/chrome")
+            self.assertEqual(
+                navigateur.dossier_profil({"HOME": "/h"}, script), "/h/snap/chromium/common/analyseur-logs/chrome"
+            )
             self.assertEqual(navigateur.dossier_profil({"HOME": "/h"}, normal), "/h/.cache/analyseur-logs/chrome")
             self.assertIsNone(navigateur.dossier_snap(None, {"HOME": "/h"}))
 
@@ -524,14 +577,14 @@ class TestNavigateur(unittest.TestCase):
 
     def test_page_ouverture_privee(self) -> None:
         with tempfile.TemporaryDirectory() as dossier:
-            url = "http://127.0.0.1:1/ouvrir?jeton=abc&x=\"<"
+            url = 'http://127.0.0.1:1/ouvrir?jeton=abc&x="<'
             chemin = navigateur.ecrire_page_ouverture(dossier, url)
             self.assertEqual(stat.S_IMODE(os.stat(chemin).st_mode), 0o600)
             with open(chemin, encoding="utf-8") as f:
                 page = f.read()
             self.assertIn("url=http://127.0.0.1:1/ouvrir?jeton=abc&amp;x=&quot;&lt;", page)
             self.assertTrue(navigateur.url_fichier(chemin).startswith("file:///"))
-            with self.assertRaises(FileExistsError):   # jamais réécrite par-dessus un fichier posé par un autre
+            with self.assertRaises(FileExistsError):  # jamais réécrite par-dessus un fichier posé par un autre
                 navigateur.ecrire_page_ouverture(dossier, url)
 
     def test_preparer_profil(self) -> None:
@@ -544,8 +597,10 @@ class TestNavigateur(unittest.TestCase):
                 navigateur.preparer_profil(profil)
 
     def test_jeton_jamais_dans_les_arguments(self) -> None:
-        with tempfile.TemporaryDirectory() as dossier, \
-                mock.patch("analyseur_logs.navigateur.subprocess.Popen") as popen:
+        with (
+            tempfile.TemporaryDirectory() as dossier,
+            mock.patch("analyseur_logs.navigateur.subprocess.Popen") as popen,
+        ):
             page = navigateur.ecrire_page_ouverture(dossier, "http://127.0.0.1:1/ouvrir?jeton=SECRET")
             navigateur.lancer_chrome("/bin/chrome", page, {"HOME": dossier})
         arguments = popen.call_args[0][0]
@@ -577,27 +632,35 @@ class TestNavigateur(unittest.TestCase):
         return chrome
 
     def test_ouvrir_lance_chrome_sur_une_page_locale(self) -> None:
-        with tempfile.TemporaryDirectory() as dossier, \
-                mock.patch("analyseur_logs.navigateur.subprocess.Popen") as popen, \
-                mock.patch("analyseur_logs.navigateur.tempfile.mkdtemp", return_value=os.path.join(dossier, "s")):
+        with (
+            tempfile.TemporaryDirectory() as dossier,
+            mock.patch("analyseur_logs.navigateur.subprocess.Popen") as popen,
+            mock.patch("analyseur_logs.navigateur.tempfile.mkdtemp", return_value=os.path.join(dossier, "s")),
+        ):
             os.mkdir(os.path.join(dossier, "s"), 0o700)
-            o = navigateur.ouvrir("http://127.0.0.1:1/ouvrir?jeton=SECRET", self._faux_chrome(dossier),
-                                  {"DISPLAY": ":0", "HOME": dossier})
+            o = navigateur.ouvrir(
+                "http://127.0.0.1:1/ouvrir?jeton=SECRET", self._faux_chrome(dossier), {"DISPLAY": ":0", "HOME": dossier}
+            )
             self.assertIsNone(o.raison)
             self.assertIs(o.processus, popen.return_value)
             self.assertEqual(o.session, os.path.join(dossier, "s"))
             self.assertTrue(os.path.isfile(os.path.join(o.session, navigateur.NOM_PAGE_OUVERTURE)))
 
     def test_ouvrir_echec_rend_la_session_a_nettoyer(self) -> None:
-        with tempfile.TemporaryDirectory() as dossier, \
-                mock.patch("analyseur_logs.navigateur.subprocess.Popen", side_effect=PermissionError(13, "Permission non accordée")), \
-                mock.patch("analyseur_logs.navigateur.tempfile.mkdtemp", return_value=os.path.join(dossier, "s")):
+        with (
+            tempfile.TemporaryDirectory() as dossier,
+            mock.patch(
+                "analyseur_logs.navigateur.subprocess.Popen", side_effect=PermissionError(13, "Permission non accordée")
+            ),
+            mock.patch("analyseur_logs.navigateur.tempfile.mkdtemp", return_value=os.path.join(dossier, "s")),
+        ):
             os.mkdir(os.path.join(dossier, "s"), 0o700)
-            o = navigateur.ouvrir("http://127.0.0.1:1/ouvrir?jeton=x", self._faux_chrome(dossier),
-                                  {"DISPLAY": ":0", "HOME": dossier})
+            o = navigateur.ouvrir(
+                "http://127.0.0.1:1/ouvrir?jeton=x", self._faux_chrome(dossier), {"DISPLAY": ":0", "HOME": dossier}
+            )
             self.assertEqual(o.raison, "Chrome n'a pas pu être lancé (Permission non accordée)")
             self.assertIsNone(o.processus)
-            self.assertEqual(o.session, os.path.join(dossier, "s"))   # créée : la CLI la supprime à l'arrêt
+            self.assertEqual(o.session, os.path.join(dossier, "s"))  # créée : la CLI la supprime à l'arrêt
 
     def test_affichage(self) -> None:
         self.assertIsNone(navigateur.raison_sans_affichage({"DISPLAY": "localhost:10.0"}))
@@ -609,8 +672,18 @@ class TestImportsReseau(unittest.TestCase):
     """Règle du projet : aucune connexion sortante ; seul serveur.py importe http.server et socketserver."""
 
     RESERVES_AU_SERVEUR = {"http.server", "socketserver"}
-    INTERDITS = {"socket", "http.client", "urllib.request", "ssl", "ftplib", "smtplib", "webbrowser", "tkinter",
-                 "xmlrpc", "asyncio"}
+    INTERDITS = {
+        "socket",
+        "http.client",
+        "urllib.request",
+        "ssl",
+        "ftplib",
+        "smtplib",
+        "webbrowser",
+        "tkinter",
+        "xmlrpc",
+        "asyncio",
+    }
 
     def modules_importes(self, chemin: str) -> set:
         with open(chemin, encoding="utf-8") as f:
@@ -641,7 +714,7 @@ class TestImportsReseau(unittest.TestCase):
         self.assertIn('ADRESSE = "127.0.0.1"', source)
         self.assertNotIn('"0.0.0.0"', source)
         self.assertNotIn("'0.0.0.0'", source)
-        self.assertNotIn('("", ', source)   # adresse vide = toutes les interfaces
+        self.assertNotIn('("", ', source)  # adresse vide = toutes les interfaces
 
 
 class TestChargerStatiques(unittest.TestCase):
@@ -659,8 +732,10 @@ class TestChargerStatiques(unittest.TestCase):
             serveur.server_close()
 
     def test_fichier_manquant_ne_prend_aucun_port(self) -> None:
-        with mock.patch("analyseur_logs.serveur.pkgutil.get_data", return_value=None), \
-                mock.patch("http.server.HTTPServer.__init__", side_effect=AssertionError("port ouvert")):
+        with (
+            mock.patch("analyseur_logs.serveur.pkgutil.get_data", return_value=None),
+            mock.patch("http.server.HTTPServer.__init__", side_effect=AssertionError("port ouvert")),
+        ):
             with self.assertRaises(StatiqueManquant) as e:
                 ServeurLocal(0)
         self.assertIn("installation incomplète", str(e.exception))
@@ -675,13 +750,16 @@ class TestCommandeInterface(unittest.TestCase):
         def servir(serveur: ServeurLocal, poll_interval: float = 0.5) -> None:
             vu["url"] = serveur.gardien.url_ouverture
             vu["reglages"] = serveur.api.reglages
-            serveur.demander_arret()   # arrêt immédiat, comme le bouton « Quitter »
+            serveur.demander_arret()  # arrêt immédiat, comme le bouton « Quitter »
             demarre.set()
             SERVIR(serveur, poll_interval=0.05)
 
-        with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch.object(ServeurLocal, "serve_forever", autospec=True, side_effect=servir), \
-                contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(ServeurLocal, "serve_forever", autospec=True, side_effect=servir),
+            contextlib.redirect_stdout(sortie),
+            contextlib.redirect_stderr(erreur),
+        ):
             code = main(argv)
         self.assertTrue(demarre.is_set())
         self.vu = vu
@@ -689,7 +767,9 @@ class TestCommandeInterface(unittest.TestCase):
 
     def test_sans_navigateur_affiche_l_url(self) -> None:
         env = {"PATH": "", "SENTINELLE_PROFILS": os.path.join(RACINE, "profiles")}
-        code, sortie, erreur = self.lancer(["interface", "--no-browser", "--port", "0"], env)   # port libre : l'habituel peut être pris par une interface ouverte
+        code, sortie, erreur = self.lancer(
+            ["interface", "--no-browser", "--port", "0"], env
+        )  # port libre : l'habituel peut être pris par une interface ouverte
         self.assertEqual(code, CODE_OK)
         self.assertEqual(sortie.strip(), self.vu["url"])
         self.assertIn("/ouvrir?jeton=", sortie)
@@ -698,31 +778,50 @@ class TestCommandeInterface(unittest.TestCase):
 
     def test_reglages_de_ressources_transmis_aux_analyses(self) -> None:
         with tempfile.TemporaryDirectory() as dossier:
-            code, _, _ = self.lancer(["interface", "--no-browser", "--port", "0", "--processes", "1", "--memory", "64M",
-                                      "--tmp-dir", dossier], {"PATH": ""})
+            code, _, _ = self.lancer(
+                [
+                    "interface",
+                    "--no-browser",
+                    "--port",
+                    "0",
+                    "--processes",
+                    "1",
+                    "--memory",
+                    "64M",
+                    "--tmp-dir",
+                    dossier,
+                ],
+                {"PATH": ""},
+            )
         self.assertEqual(code, CODE_OK)
         r = self.vu["reglages"]
         self.assertEqual((r.processus, r.memoire, r.dossier), (1, 64 << 20, dossier))
 
     def test_dossier_temporaire_introuvable_refuse_au_lancement(self) -> None:
         sortie, erreur = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, {"PATH": ""}, clear=True), \
-                mock.patch.object(ServeurLocal, "__init__", side_effect=AssertionError("aucun port pris")), \
-                contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
+        with (
+            mock.patch.dict(os.environ, {"PATH": ""}, clear=True),
+            mock.patch.object(ServeurLocal, "__init__", side_effect=AssertionError("aucun port pris")),
+            contextlib.redirect_stdout(sortie),
+            contextlib.redirect_stderr(erreur),
+        ):
             code = main(["interface", "--no-browser", "--tmp-dir", "/nulle/part"])
         self.assertEqual(code, CODE_ECRITURE)
         self.assertIn("--tmp-dir : dossier temporaire introuvable : /nulle/part", erreur.getvalue())
 
     def test_avertit_sans_dossier_de_profils(self) -> None:
         code, _, erreur = self.lancer(["interface", "--no-browser", "--port", "0"], {"PATH": ""})
-        self.assertEqual(code, CODE_OK)   # un avertissement n'empêche jamais de démarrer
+        self.assertEqual(code, CODE_OK)  # un avertissement n'empêche jamais de démarrer
         self.assertIn("attention : SENTINELLE_PROFILS n'est pas définie", erreur)
 
     def test_installation_incomplete(self) -> None:
         sortie, erreur = io.StringIO(), io.StringIO()
-        with mock.patch("analyseur_logs.serveur.pkgutil.get_data", return_value=None), \
-                mock.patch.dict(os.environ, {"PATH": ""}, clear=True), \
-                contextlib.redirect_stdout(sortie), contextlib.redirect_stderr(erreur):
+        with (
+            mock.patch("analyseur_logs.serveur.pkgutil.get_data", return_value=None),
+            mock.patch.dict(os.environ, {"PATH": ""}, clear=True),
+            contextlib.redirect_stdout(sortie),
+            contextlib.redirect_stderr(erreur),
+        ):
             code = main(["interface", "--no-browser", "--port", "0"])
         self.assertEqual(code, CODE_INTERNE)
         self.assertIn("installation incomplète : statique/", erreur.getvalue())
@@ -749,38 +848,50 @@ class TestCommandeInterface(unittest.TestCase):
             return processus
 
         processus = mock.Mock(**{"poll.return_value": None})
-        with mock.patch("analyseur_logs.navigateur.trouver_chrome", return_value="/bin/chrome"), \
-                mock.patch("analyseur_logs.navigateur.lancer_chrome", side_effect=lancer):
+        with (
+            mock.patch("analyseur_logs.navigateur.trouver_chrome", return_value="/bin/chrome"),
+            mock.patch("analyseur_logs.navigateur.lancer_chrome", side_effect=lancer),
+        ):
             code, sortie, erreur = self.lancer(["interface"], {"PATH": "", "DISPLAY": ":0"})
         self.assertEqual(code, CODE_OK)
-        self.assertEqual(sortie, "")   # l'URL à clé ne s'affiche pas quand Chrome l'a reçue
+        self.assertEqual(sortie, "")  # l'URL à clé ne s'affiche pas quand Chrome l'a reçue
         page, contenu = pages[0]
         self.assertIn(self.vu["url"], contenu)
-        self.assertFalse(os.path.exists(page))   # dossier de session supprimé à l'arrêt
-        processus.terminate.assert_called_once_with()   # la fenêtre ne survit pas au serveur
+        self.assertFalse(os.path.exists(page))  # dossier de session supprimé à l'arrêt
+        processus.terminate.assert_called_once_with()  # la fenêtre ne survit pas au serveur
 
     def test_chrome_ne_demarre_pas(self) -> None:
-        with mock.patch("analyseur_logs.navigateur.trouver_chrome", return_value="/bin/chrome"), \
-                mock.patch("analyseur_logs.navigateur.lancer_chrome", side_effect=OSError(13, "Permission denied")):
+        with (
+            mock.patch("analyseur_logs.navigateur.trouver_chrome", return_value="/bin/chrome"),
+            mock.patch("analyseur_logs.navigateur.lancer_chrome", side_effect=OSError(13, "Permission denied")),
+        ):
             code, sortie, erreur = self.lancer(["interface"], {"PATH": "", "DISPLAY": ":0"})
         self.assertIn("n'a pas pu être lancé", erreur)
         self.assertIn("/ouvrir?jeton=", sortie)
 
     def test_ctrl_c(self) -> None:
         erreur = io.StringIO()
-        with mock.patch.object(ServeurLocal, "serve_forever", side_effect=KeyboardInterrupt), \
-                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(erreur):
+        with (
+            mock.patch.object(ServeurLocal, "serve_forever", side_effect=KeyboardInterrupt),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(erreur),
+        ):
             code = main(["interface", "--no-browser"])
         self.assertEqual(code, 130)
         self.assertIn("interface arrêtée", erreur.getvalue())
 
     def test_signal_d_arret(self) -> None:
         import signal
+
         erreur = io.StringIO()
-        with mock.patch.object(ServeurLocal, "serve_forever", side_effect=ArretSignal(signal.SIGHUP)), \
-                mock.patch.object(ServeurLocal, "server_close", autospec=True,
-                                  side_effect=ServeurLocal.server_close) as fermer, \
-                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(erreur):
+        with (
+            mock.patch.object(ServeurLocal, "serve_forever", side_effect=ArretSignal(signal.SIGHUP)),
+            mock.patch.object(
+                ServeurLocal, "server_close", autospec=True, side_effect=ServeurLocal.server_close
+            ) as fermer,
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(erreur),
+        ):
             code = main(["interface", "--no-browser", "--port", "0"])
         self.assertEqual(code, 128 + signal.SIGHUP)
         self.assertIn("interface arrêtée (SIGHUP)", erreur.getvalue())
@@ -789,6 +900,7 @@ class TestCommandeInterface(unittest.TestCase):
 
     def test_port_habituel_puis_port_libre(self) -> None:
         from analyseur_logs.cli import PORT_INTERFACE
+
         ports = []
 
         def servir(serveur: ServeurLocal, poll_interval: float = 0.5) -> None:
@@ -798,9 +910,12 @@ class TestCommandeInterface(unittest.TestCase):
 
         def lancer() -> str:
             erreur = io.StringIO()
-            with mock.patch.dict(os.environ, {"PATH": ""}, clear=True), \
-                    mock.patch.object(ServeurLocal, "serve_forever", autospec=True, side_effect=servir), \
-                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(erreur):
+            with (
+                mock.patch.dict(os.environ, {"PATH": ""}, clear=True),
+                mock.patch.object(ServeurLocal, "serve_forever", autospec=True, side_effect=servir),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(erreur),
+            ):
                 self.assertEqual(main(["interface", "--no-browser"]), CODE_OK)
             return erreur.getvalue()
 
@@ -809,12 +924,12 @@ class TestCommandeInterface(unittest.TestCase):
         except OSError:
             self.skipTest("port %d déjà pris sur cette machine" % PORT_INTERFACE)
         try:
-            message = lancer()   # port habituel pris : un port libre, signalé
+            message = lancer()  # port habituel pris : un port libre, signalé
         finally:
             occupant.server_close()
         self.assertNotEqual(ports[-1], PORT_INTERFACE)
         self.assertIn("port %d déjà pris" % PORT_INTERFACE, message)
-        lancer()   # port libéré : le port habituel
+        lancer()  # port libéré : le port habituel
         self.assertEqual(ports[-1], PORT_INTERFACE)
 
     def test_port_occupe(self) -> None:

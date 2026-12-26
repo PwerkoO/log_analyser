@@ -9,6 +9,7 @@ fils, suppression du rapport à moitié écrit) ; `main` la traduit en code de s
 Les gestionnaires ne s'installent que dans le thread principal (`signal.signal` l'exige) : une
 interface graphique qui lance l'analyse dans un thread s'annule par son `threading.Event`, pas par signal.
 """
+
 import contextlib
 import signal
 import threading
@@ -63,7 +64,7 @@ def arret_sur_signal(signaux: Optional[Sequence[int]] = None) -> Iterator[None]:
             precedent = signal.getsignal(n)
             if precedent == signal.SIG_IGN:
                 continue
-            anciens[n] = signal.SIG_DFL if precedent is None else precedent   # None : posé hors de Python
+            anciens[n] = signal.SIG_DFL if precedent is None else precedent  # None : posé hors de Python
             signal.signal(n, gestionnaire)
         yield
     finally:

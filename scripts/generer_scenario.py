@@ -14,6 +14,7 @@ id, et une réponse « Beam result {id=…, result=1..7} » suit parfois sous 10
 orphelines) ; un cône « Pixel (elStart …) » sur quatre garde la forme actuelle, sans id ni réponse. Aléatoire à
 graine fixe : même commande, mêmes fichiers. Bibliothèque standard seulement ; les gros volumes vont hors du dépôt (`out/` est ignoré par git).
 """
+
 import argparse
 import datetime
 import math
@@ -24,7 +25,7 @@ from typing import List, Optional, Tuple
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEBUT = datetime.datetime(2026, 10, 28, 8, 0, 0)
-PAS = 0.25   # s entre deux positions d'une entité
+PAS = 0.25  # s entre deux positions d'une entité
 
 
 def lire_duree(texte: str) -> float:
@@ -36,7 +37,7 @@ def lire_duree(texte: str) -> float:
 
 
 FORMATS = ("exemple", "enu")
-TYPES_ENU = {"suivi": "Pixel", "recherche": "Beam1", "balayage": "Beam2"}   # cônes du format enu
+TYPES_ENU = {"suivi": "Pixel", "recherche": "Beam1", "balayage": "Beam2"}  # cônes du format enu
 PROFILS = {"exemple": "profiles/trajectoires-exemple.json", "enu": "profiles/trajectoires-enu.json"}
 
 
@@ -48,27 +49,52 @@ def horodatage(secondes: float, separateur: str = ".") -> str:
 def ligne_position(format_: str, t: float, fichier: int, numero: int, x: float, y: float, z: float) -> str:
     """Une position (km) écrite dans le format choisi : `enu` = format réel (Logback, mètres, A.B.C)."""
     if format_ == "enu":
-        return ("%s INFO  Entity EntitiId{siteId=SITE-%d, applicationId=radar, entityId=%d} is now at ENU position "
-                "x:%r, y:%r, z:%r" % (horodatage(t, ":"), fichier + 1, numero, round(x * 1000, 2), round(y * 1000, 2),
-                                      round(z * 1000, 2)))
+        return (
+            "%s INFO  Entity EntitiId{siteId=SITE-%d, applicationId=radar, entityId=%d} is now at ENU position "
+            "x:%r, y:%r, z:%r"
+            % (horodatage(t, ":"), fichier + 1, numero, round(x * 1000, 2), round(y * 1000, 2), round(z * 1000, 2))
+        )
     return "%s INFO  [radar-%d] POS id=OBJ-%03d x=%.3f y=%.3f z=%.3f" % (horodatage(t), fichier + 1, numero, x, y, z)
 
 
-def ligne_cone(format_: str, t: float, type_: str, az1: float, az2: float, el1: float, el2: float,
-               ident: Optional[int] = None) -> str:
-    if format_ == "enu" and ident is None:   # forme actuelle des logs : le type est le mot devant « (elStart »
+def ligne_cone(
+    format_: str, t: float, type_: str, az1: float, az2: float, el1: float, el2: float, ident: Optional[int] = None
+) -> str:
+    if format_ == "enu" and ident is None:  # forme actuelle des logs : le type est le mot devant « (elStart »
         return "%s INFO  %s (elStart %r, elStop %r, azStart %r, azStop %r)" % (
-            horodatage(t, ":"), TYPES_ENU[type_], round(el1, 2), round(el2, 2), round(az1, 2), round(az2, 2))
-    if format_ == "enu":   # forme proposée (2026-12-22) : « Cone played {type=…, elStart=…, …, id=…} »
+            horodatage(t, ":"),
+            TYPES_ENU[type_],
+            round(el1, 2),
+            round(el2, 2),
+            round(az1, 2),
+            round(az2, 2),
+        )
+    if format_ == "enu":  # forme proposée (2026-12-22) : « Cone played {type=…, elStart=…, …, id=…} »
         return "%s INFO  Cone played {type=%s, elStart=%r, elStop=%r, azStart=%r, azStop=%r, id=%d}" % (
-            horodatage(t, ":"), TYPES_ENU[type_], round(el1, 2), round(el2, 2), round(az1, 2), round(az2, 2), ident)
+            horodatage(t, ":"),
+            TYPES_ENU[type_],
+            round(el1, 2),
+            round(el2, 2),
+            round(az1, 2),
+            round(az2, 2),
+            ident,
+        )
     return "%s INFO  [conduite] joue le cone %s azimuth : %.1f -> %.1f elevation : %.1f -> %.1f" % (
-        horodatage(t), type_, az1, az2, el1, el2)
+        horodatage(t),
+        type_,
+        az1,
+        az2,
+        el1,
+        el2,
+    )
 
 
 # Réponses d'un cône (format enu) : probabilité de réponse et poids des résultats 1 à 7, par type.
-REPONSES = {"suivi": (0.85, (10, 5, 3, 1, 1, 1, 1)), "recherche": (0.5, (3, 4, 5, 3, 2, 1, 1)),
-            "balayage": (0.35, (1, 2, 3, 3, 2, 2, 3))}
+REPONSES = {
+    "suivi": (0.85, (10, 5, 3, 1, 1, 1, 1)),
+    "recherche": (0.5, (3, 4, 5, 3, 2, 1, 1)),
+    "balayage": (0.35, (1, 2, 3, 3, 2, 2, 3)),
+}
 PREMIER_ID = 1041
 
 
@@ -90,8 +116,9 @@ def azimut(x: float, y: float) -> float:
     return (math.degrees(math.atan2(x, y)) + 360.0) % 360.0
 
 
-def generer(duree: float, entites: int, graine: int,
-            format_: str = "exemple") -> Tuple[List[Tuple[float, int, str]], List[Tuple[float, str]], int]:
+def generer(
+    duree: float, entites: int, graine: int, format_: str = "exemple"
+) -> Tuple[List[Tuple[float, int, str]], List[Tuple[float, str]], int]:
     """(positions (t, fichier, ligne), cônes (t, ligne), nombre de positions) ; fichier 0 ou 1."""
     rng = random.Random(graine)
     n = int(duree / PAS) + 1
@@ -103,16 +130,16 @@ def generer(duree: float, entites: int, graine: int,
         cap, virage, vitesse = rng.uniform(0, 2 * math.pi), 0.0, rng.uniform(0.12, 0.28)
         z = rng.uniform(1.5, 10.5)
         z_cible = z
-        debut = int(rng.uniform(0, 0.15) * n) if rng.random() < 0.4 else 0                 # arrive en cours de route
-        fin = int(rng.uniform(0.8, 1.0) * n) if rng.random() < 0.3 else n                  # disparaît avant la fin
-        trou = (int(n * rng.uniform(0.3, 0.6)), int(40 / PAS)) if rng.random() < 0.3 else None   # silence de 40 s
+        debut = int(rng.uniform(0, 0.15) * n) if rng.random() < 0.4 else 0  # arrive en cours de route
+        fin = int(rng.uniform(0.8, 1.0) * n) if rng.random() < 0.3 else n  # disparaît avant la fin
+        trou = (int(n * rng.uniform(0.3, 0.6)), int(40 / PAS)) if rng.random() < 0.3 else None  # silence de 40 s
         fichier = i % 2
         piste = []  # type: List[Tuple[float, float, float]]
         for j in range(n):
             piste.append((x, y, z))
             virage += rng.gauss(0, 0.0015) - virage * 0.01
             virage = max(-0.03, min(0.03, virage))
-            if math.hypot(x, y) > 265:   # revient vers l'intérieur de la zone
+            if math.hypot(x, y) > 265:  # revient vers l'intérieur de la zone
                 vers_centre = math.atan2(-x, -y)
                 ecart = math.atan2(math.sin(vers_centre - cap), math.cos(vers_centre - cap))
                 virage = math.copysign(0.025, ecart)
@@ -128,12 +155,12 @@ def generer(duree: float, entites: int, graine: int,
             positions.append((t, fichier, ligne_position(format_, t, fichier, i + 1, x, y, z)))
         pistes.append(piste)
     cones = []  # type: List[Tuple[float, str]]
-    rng_reponses = random.Random(graine + 2)   # à part : les trajectoires et les cônes restent ceux d'avant
+    rng_reponses = random.Random(graine + 2)  # à part : les trajectoires et les cônes restent ceux d'avant
     numero = 0
     t = 2.0
     while t < duree - 1:
         tirage = rng.random()
-        if tirage < 0.6:   # suivi : pointé sur une entité
+        if tirage < 0.6:  # suivi : pointé sur une entité
             px, py, pz = pistes[rng.randrange(entites)][min(n - 1, int(t / PAS))]
             az, el, demi = azimut(px, py), math.degrees(math.atan2(pz, math.hypot(px, py))), rng.uniform(3, 9)
             type_, az1, az2 = "suivi", (az - demi) % 360, (az + demi) % 360
@@ -153,7 +180,7 @@ def generer(duree: float, entites: int, graine: int,
         cones.append((t, ligne_cone(format_, t, type_, az1, az2, el1, el2, ident)))
         numero += 1
         t += rng.uniform(2.5, 8.5)
-    if format_ == "enu" and duree > 60:   # réponses orphelines : id d'aucun cône
+    if format_ == "enu" and duree > 60:  # réponses orphelines : id d'aucun cône
         for t_orpheline, ident in ((duree * 0.07, 987), (duree * 0.63, 99999)):
             cones.append((t_orpheline, ligne_reponse(t_orpheline, ident, 4)))
     return positions, cones, len(positions)
@@ -167,9 +194,9 @@ def ecrire(dossier: str, duree: float, entites: int, graine: int, format_: str =
     for numero in (0, 1):
         lignes = [(t, l) for t, f, l in positions if f == numero]
         if numero == 0:
-            lignes += cones   # les cônes sont écrits par radar-1
+            lignes += cones  # les cônes sont écrits par radar-1
         lignes.sort(key=lambda e: e[0])
-        for k in range(1, len(lignes) - 1, 997):   # quelques lignes écrites en retard (désordre rattrapé par le tri)
+        for k in range(1, len(lignes) - 1, 997):  # quelques lignes écrites en retard (désordre rattrapé par le tri)
             if rng.random() < 0.5:
                 lignes[k], lignes[k + 1] = lignes[k + 1], lignes[k]
         chemin = os.path.join(dossier, "radar-%d.log" % (numero + 1))
@@ -182,13 +209,20 @@ def ecrire(dossier: str, duree: float, entites: int, graine: int, format_: str =
 
 def main(argv: Optional[List[str]] = None) -> int:
     parseur = argparse.ArgumentParser(description="Génère un scénario fictif de trajectoires et de cônes.")
-    parseur.add_argument("--dossier", default=os.path.join(RACINE, "out", "scenario"),
-                         help="dossier de sortie (défaut : out/scenario, ignoré par git)")
+    parseur.add_argument(
+        "--dossier",
+        default=os.path.join(RACINE, "out", "scenario"),
+        help="dossier de sortie (défaut : out/scenario, ignoré par git)",
+    )
     parseur.add_argument("--duree", default="10min", help="durée du scénario : 600, 90s, 10min, 8h (défaut 10min)")
     parseur.add_argument("--entites", type=int, default=6, help="nombre d'entités (défaut 6)")
     parseur.add_argument("--graine", type=int, default=20261028, help="graine de l'aléatoire (défaut fixe)")
-    parseur.add_argument("--format", choices=FORMATS, default="exemple",
-                         help="exemple : format inventé (km) ; enu : format réel des lignes (mètres, entités A.B.C)")
+    parseur.add_argument(
+        "--format",
+        choices=FORMATS,
+        default="exemple",
+        help="exemple : format inventé (km) ; enu : format réel des lignes (mètres, entités A.B.C)",
+    )
     args = parseur.parse_args(argv)
     duree = lire_duree(args.duree)
     if duree < 10 or args.entites < 1:

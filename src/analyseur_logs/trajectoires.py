@@ -17,6 +17,7 @@ Réponse d'un cône : la ligne de réponse qui porte le même id. Arrivée dans 
 tant que le cône est encore affiché (`display`), elle est rattachée mais marquée tardive ; sinon, ou si l'id n'est
 celui d'aucun cône en attente, elle est orpheline (comptée). Un cône sans réponse : « rien trouvé ».
 """
+
 from collections import deque
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Set, Tuple
@@ -27,11 +28,11 @@ from analyseur_logs.moteur import Evenement
 from analyseur_logs.ordre import Analyse, Bilan, Progression, Reglages, lire_sinon_avertir
 
 SOURCE = "trajectoires"
-LARGEUR_INITIALE = 1   # µs : au départ, chaque position a sa case
+LARGEUR_INITIALE = 1  # µs : au départ, chaque position a sa case
 
 # Une position gardée : (t en µs, x, y, z, fichier, ligne, segment)
 Point = Tuple[int, float, float, float, int, int, int]
-_PREMIER, _DERNIER = 0, 1   # rôles d'un point dans sa case ; puis min et max de x (2, 3), y (4, 5), z (6, 7)
+_PREMIER, _DERNIER = 0, 1  # rôles d'un point dans sa case ; puis min et max de x (2, 3), y (4, 5), z (6, 7)
 
 
 def _fusionner(a: List[Point], b: List[Point]) -> List[Point]:
@@ -73,7 +74,7 @@ class Reduction:
             self._gardes += 1
         while self._gardes > self.max_points:
             if not self._doubler():
-                break   # plus de segments que de points permis : rien ne fusionne plus
+                break  # plus de segments que de points permis : rien ne fusionne plus
 
     def _doubler(self) -> bool:
         """Double la largeur des cases (autant de fois qu'il faut) jusqu'à fusionner des cases voisines ; faux s'il
@@ -92,7 +93,7 @@ class Reduction:
                 self._cases = nouvelles
                 self._gardes = sum(_distincts(roles) for _, _, roles in nouvelles)
                 return True
-            self._cases = nouvelles   # numéros divisés par deux, aucune fusion : on double encore
+            self._cases = nouvelles  # numéros divisés par deux, aucune fusion : on double encore
         return False
 
     @property
@@ -109,16 +110,17 @@ class Reduction:
 
 # ------------------------------------------------------------------ scène
 
+
 @dataclass
 class Entite:
     nom: str
     reduction: Reduction
-    positions: int = 0               # positions lues (avant réduction)
-    segments: int = 0                # morceaux de trajectoire séparés par une coupure
-    debut: int = 0                   # µs
+    positions: int = 0  # positions lues (avant réduction)
+    segments: int = 0  # morceaux de trajectoire séparés par une coupure
+    debut: int = 0  # µs
     fin: int = 0
-    portee: float = 0.0              # plus grande distance horizontale à l'origine
-    dernier: Optional[int] = None    # µs de la dernière position
+    portee: float = 0.0  # plus grande distance horizontale à l'origine
+    dernier: Optional[int] = None  # µs de la dernière position
 
 
 @dataclass(frozen=True)
@@ -131,10 +133,10 @@ class Cone:
     el2: float
     fichier: int
     ligne: int
-    id: Optional[str] = None            # None : le cône n'a pas d'id (aucune réponse ne s'y rattache)
-    resultat: Optional[str] = None      # valeur de la réponse ; None : pas de réponse
-    delai: Optional[int] = None         # µs entre le cône et sa réponse
-    tardive: bool = False               # réponse arrivée après `within`
+    id: Optional[str] = None  # None : le cône n'a pas d'id (aucune réponse ne s'y rattache)
+    resultat: Optional[str] = None  # valeur de la réponse ; None : pas de réponse
+    delai: Optional[int] = None  # µs entre le cône et sa réponse
+    tardive: bool = False  # réponse arrivée après `within`
 
 
 @dataclass
@@ -144,20 +146,20 @@ class Scene:
     entites: List[Entite]
     cones: List[Cone]
     portee_cones: Optional[float]
-    affichage_cones: Optional[float]                       # secondes
-    types_cones: List[Tuple[str, str, Optional[str]]]      # (valeur, libellé, couleur) : ceux du profil, puis les autres
-    positions_incompletes: int = 0                         # coordonnée ou identifiant absent ou invalide
-    entites_ignorees: int = 0                              # au-delà de max_entities
-    positions_ignorees: int = 0                            # positions de ces entités
+    affichage_cones: Optional[float]  # secondes
+    types_cones: List[Tuple[str, str, Optional[str]]]  # (valeur, libellé, couleur) : ceux du profil, puis les autres
+    positions_incompletes: int = 0  # coordonnée ou identifiant absent ou invalide
+    entites_ignorees: int = 0  # au-delà de max_entities
+    positions_ignorees: int = 0  # positions de ces entités
     cones_incomplets: int = 0
-    cones_ignores: int = 0                                 # au-delà de max_cones
-    fenetre_resultats: Optional[float] = None              # secondes ; None : pas de section `results`
-    valeurs_resultats: List[Tuple[str, str, Optional[str]]] = field(default_factory=list)   # comme types_cones
-    sans_reponse: Tuple[str, Optional[str]] = ("", None)   # libellé et couleur de « pas de réponse »
-    reponses: int = 0                                      # réponses rattachées à un cône
+    cones_ignores: int = 0  # au-delà de max_cones
+    fenetre_resultats: Optional[float] = None  # secondes ; None : pas de section `results`
+    valeurs_resultats: List[Tuple[str, str, Optional[str]]] = field(default_factory=list)  # comme types_cones
+    sans_reponse: Tuple[str, Optional[str]] = ("", None)  # libellé et couleur de « pas de réponse »
+    reponses: int = 0  # réponses rattachées à un cône
     reponses_tardives: int = 0
-    reponses_orphelines: int = 0                           # id d'aucun cône en attente (ou cône déjà répondu)
-    reponses_incompletes: int = 0                          # id ou valeur absent ou invalide
+    reponses_orphelines: int = 0  # id d'aucun cône en attente (ou cône déjà répondu)
+    reponses_incompletes: int = 0  # id ou valeur absent ou invalide
     debut: Optional[int] = None
     fin: Optional[int] = None
     complet: bool = True
@@ -166,8 +168,15 @@ class Scene:
 class Collecteur:
     """Range le flux trié des événements des deux règles dans une `Scene`."""
 
-    def __init__(self, param: ParamTrajectoires, index_positions: int, index_cones: Optional[int],
-                 champs: Sequence[str], fichiers: Tuple[str, ...], index_resultats: Optional[int] = None) -> None:
+    def __init__(
+        self,
+        param: ParamTrajectoires,
+        index_positions: int,
+        index_cones: Optional[int],
+        champs: Sequence[str],
+        fichiers: Tuple[str, ...],
+        index_resultats: Optional[int] = None,
+    ) -> None:
         self.param = param
         self.index_positions = index_positions
         self.index_cones = index_cones
@@ -177,15 +186,29 @@ class Collecteur:
         self._pos = (tuple(rang[n] for n in p.entite), rang[p.x], rang[p.y], rang[p.z] if p.z is not None else None)
         self._separateur = p.separateur
         c = param.cones
-        self._cone = None if c is None else (rang[c.type] if c.type is not None else None, rang[c.azimut_debut],
-                                             rang[c.azimut_fin], rang[c.elevation_debut], rang[c.elevation_fin])
+        self._cone = (
+            None
+            if c is None
+            else (
+                rang[c.type] if c.type is not None else None,
+                rang[c.azimut_debut],
+                rang[c.azimut_fin],
+                rang[c.elevation_debut],
+                rang[c.elevation_fin],
+            )
+        )
         self._coupure = int(p.coupure.total_seconds() * 1000000) if p.coupure is not None else None
         self._entites = {}  # type: Dict[str, Entite]
         self._ignorees = set()  # type: Set[str]
-        self.scene = Scene(param.unite, fichiers, [], [],
-                           c.portee if c is not None else None,
-                           c.affichage.total_seconds() if c is not None else None,
-                           [(ty.cle, ty.libelle, ty.couleur) for ty in c.types] if c is not None else [])
+        self.scene = Scene(
+            param.unite,
+            fichiers,
+            [],
+            [],
+            c.portee if c is not None else None,
+            c.affichage.total_seconds() if c is not None else None,
+            [(ty.cle, ty.libelle, ty.couleur) for ty in c.types] if c is not None else [],
+        )
         self._types_vus = set(ty.cle for ty in c.types) if c is not None else set()  # type: Set[str]
         self._i_id = rang[c.id] if c is not None and c.id is not None else None
         r = c.resultats if c is not None else None
@@ -262,7 +285,7 @@ class Collecteur:
         ident = str(ident) if ident is not None else None
         self.scene.cones.append(Cone(t, cle, a1, a2, e1, e2, fichier, ligne, ident))
         if ident is not None and self._res is not None:
-            self._en_attente[ident] = len(self.scene.cones) - 1   # un id réutilisé : le cône le plus récent
+            self._en_attente[ident] = len(self.scene.cones) - 1  # un id réutilisé : le cône le plus récent
             self._file.append((t, ident, len(self.scene.cones) - 1))
 
     def _purger(self, t: int) -> None:
@@ -273,11 +296,11 @@ class Collecteur:
                 del self._en_attente[ident]
 
     def _reponse(self, t: int, valeurs: Tuple[Any, ...]) -> None:
-        i_id, i_val = self._res   # type: ignore[misc]
+        i_id, i_val = self._res  # type: ignore[misc]
         ident, valeur = valeurs[i_id], valeurs[i_val]
         s = self.scene
         if valeur is None and self.index_resultats == self.index_cones:
-            return   # règle partagée : une ligne de cône sans valeur n'est pas une réponse
+            return  # règle partagée : une ligne de cône sans valeur n'est pas une réponse
         if ident is None or valeur is None:
             s.reponses_incompletes += 1
             return
@@ -299,8 +322,14 @@ class Collecteur:
 
 def parametres(profil: Profil) -> ParamTrajectoires:
     if profil.trajectoires is None:
-        raise ErreurConfig(SOURCE, [ErreurValidation("(profil)", "ce profil n'a pas de section « trajectories » "
-                                                                  "(règle et champs des positions)")])
+        raise ErreurConfig(
+            SOURCE,
+            [
+                ErreurValidation(
+                    "(profil)", "ce profil n'a pas de section « trajectories » (règle et champs des positions)"
+                )
+            ],
+        )
     return profil.trajectoires
 
 
@@ -311,8 +340,12 @@ def demande(param: ParamTrajectoires, depuis: Optional[int] = None, jusqua: Opti
     champs = list(p.entite) + [p.x, p.y] + ([p.z] if p.z is not None else [])
     if c is not None:
         regles.append(c.regle)
-        champs += ([c.type] if c.type is not None else []) + [c.azimut_debut, c.azimut_fin, c.elevation_debut,
-                                                              c.elevation_fin]
+        champs += ([c.type] if c.type is not None else []) + [
+            c.azimut_debut,
+            c.azimut_fin,
+            c.elevation_debut,
+            c.elevation_fin,
+        ]
         champs += [c.id] if c.id is not None else []
         if c.resultats is not None:
             regles.append(c.resultats.regle)
@@ -320,28 +353,47 @@ def demande(param: ParamTrajectoires, depuis: Optional[int] = None, jusqua: Opti
     return DemandeExecution(tuple(dict.fromkeys(regles)), tuple(dict.fromkeys(champs)), depuis, jusqua)
 
 
-def analyser(fichiers: Sequence[str], texte_profil: str, source_profil: str, reglages: Reglages = Reglages(),
-             depuis: Optional[int] = None, jusqua: Optional[int] = None,
-             arret: Optional[Callable[[], bool]] = None,
-             progression: Optional[Callable[[Progression], None]] = None,
-             avertir: Optional[Callable[[str], None]] = None) -> Tuple[Scene, Bilan]:
+def analyser(
+    fichiers: Sequence[str],
+    texte_profil: str,
+    source_profil: str,
+    reglages: Reglages = Reglages(),
+    depuis: Optional[int] = None,
+    jusqua: Optional[int] = None,
+    arret: Optional[Callable[[], bool]] = None,
+    progression: Optional[Callable[[Progression], None]] = None,
+    avertir: Optional[Callable[[str], None]] = None,
+) -> Tuple[Scene, Bilan]:
     """Lit les fichiers et rend la scène (trajectoires réduites, cônes) et le bilan de lecture.
 
     Annulée (`arret`) : la scène contient ce qui a été rangé, marquée `complet = False`."""
-    from analyseur_logs.config import charger_profil_texte   # le profil est relu par `Analyse` ; ici, ses paramètres
+    from analyseur_logs.config import charger_profil_texte  # le profil est relu par `Analyse` ; ici, ses paramètres
+
     param = parametres(charger_profil_texte(texte_profil, source_profil))
     dem = demande(param, depuis, jusqua)
-    with Analyse(fichiers, texte_profil, source_profil, reglages, arret=arret, progression=progression,
-                 avertir=avertir, execution=dem) as a:
+    with Analyse(
+        fichiers,
+        texte_profil,
+        source_profil,
+        reglages,
+        arret=arret,
+        progression=progression,
+        avertir=avertir,
+        execution=dem,
+    ) as a:
         if a.calcul_execution is None:
             raise RuntimeError("analyse créée sans exécution de règles")
         index = {r.name: r.index for r in a.profil.rules}
         cones = param.cones
         resultats = cones.resultats if cones is not None else None
-        collecteur = Collecteur(param, index[param.positions.regle],
-                                index[cones.regle] if cones is not None else None,
-                                a.calcul_execution.champs, a.fichiers,
-                                index[resultats.regle] if resultats is not None else None)
+        collecteur = Collecteur(
+            param,
+            index[param.positions.regle],
+            index[cones.regle] if cones is not None else None,
+            a.calcul_execution.champs,
+            a.fichiers,
+            index[resultats.regle] if resultats is not None else None,
+        )
         bilan = lire_sinon_avertir(a, avertir)
         if bilan.complet:
             for evenement in a.evenements():

@@ -14,6 +14,7 @@ jamais comparés au tri.
   `int`, `float`, `str`, `tuple`, `None` ; les fichiers sont écrits et relus par le même
   interpréteur, dans un dossier privé de la session, jamais chargés de l'extérieur.
 """
+
 import heapq
 import itertools
 import marshal
@@ -29,11 +30,11 @@ from typing import Any, BinaryIO, Callable, Iterable, Iterator, List, Optional, 
 
 from analyseur_logs.moteur import Evenement
 
-BLOC = 4096                 # événements par bloc marshal (mémoire d'un lecteur de suite)
+BLOC = 4096  # événements par bloc marshal (mémoire d'un lecteur de suite)
 ENTETE = b"ALSUITE1"
 PREFIXE_SESSION = "analyseur-logs-"
 FICHIER_PID = "pid"
-AGE_SANS_PID = 86400.0      # un dossier sans fichier `pid` n'est purgé qu'après 24 h
+AGE_SANS_PID = 86400.0  # un dossier sans fichier `pid` n'est purgé qu'après 24 h
 ESPACE_LIBRE_MIN = 1 << 30  # en dessous, le dossier temporaire est signalé (1 Gio)
 SYSTEMES_EN_MEMOIRE = ("tmpfs", "ramfs")
 SYSTEMES_RESEAU = ("cifs", "smb3", "smbfs", "nfs", "nfs4", "9p", "drvfs", "afs", "ceph", "glusterfs")
@@ -53,9 +54,9 @@ class ErreurProcessus(ErreurTri):
 class Suite:
     chemin: str
     n: int
-    premier: CLE_TRI     # préfixe unique du premier et du dernier événement
+    premier: CLE_TRI  # préfixe unique du premier et du dernier événement
     dernier: CLE_TRI
-    octets: int = 0      # taille du fichier (journal : combien le tri a écrit sur disque)
+    octets: int = 0  # taille du fichier (journal : combien le tri a écrit sur disque)
 
 
 def _debut_processus(pid: int) -> Optional[int]:
@@ -63,7 +64,7 @@ def _debut_processus(pid: int) -> Optional[int]:
     try:
         with open("/proc/%d/stat" % pid, "r", encoding="ascii", errors="replace") as f:
             texte = f.read()
-        return int(texte[texte.rindex(")") + 2:].split()[19])
+        return int(texte[texte.rindex(")") + 2 :].split()[19])
     except (OSError, ValueError, IndexError):
         return None
 
@@ -75,7 +76,7 @@ def processus_vivant(pid: int, debut: Optional[int]) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
-        pass      # existe, mais appartient à quelqu'un d'autre
+        pass  # existe, mais appartient à quelqu'un d'autre
     except (OSError, OverflowError, ValueError):
         return False
     if debut is not None:
@@ -96,17 +97,20 @@ def _lire_pid(dossier: str) -> Optional[Tuple[int, Optional[int], str]]:
             lignes = f.read(512).split("\n")
         debut = int(lignes[1]) if lignes[1].strip() else None
         pid = int(lignes[0])
-        if pid <= 0:   # os.kill(0, 0) et os.kill(-1, 0) réussissent toujours : un tel pid ne prouve rien
+        if pid <= 0:  # os.kill(0, 0) et os.kill(-1, 0) réussissent toujours : un tel pid ne prouve rien
             raise ValueError(pid)
         return pid, debut, lignes[2]
     except (OSError, ValueError, IndexError):
         return None
 
 
-def purger_orphelins(dossier: Optional[str] = None, *, age_sans_pid: float = AGE_SANS_PID,
-                     maintenant: Optional[float] = None,
-                     vivant: Optional[Callable[[int, Optional[int]], bool]] = None
-                     ) -> Tuple[List[str], List[str]]:
+def purger_orphelins(
+    dossier: Optional[str] = None,
+    *,
+    age_sans_pid: float = AGE_SANS_PID,
+    maintenant: Optional[float] = None,
+    vivant: Optional[Callable[[int, Optional[int]], bool]] = None,
+) -> Tuple[List[str], List[str]]:
     """Supprime les dossiers `analyseur-logs-*` abandonnés par une analyse tuée (SIGKILL, coupure de session).
 
     Retourne (supprimés, non supprimables). Un dossier n'est touché que s'il est un vrai dossier (pas un
@@ -149,7 +153,7 @@ def type_de_montage(chemin_reel: str, texte_montages: str) -> Optional[str]:
 
     Le point de montage le plus long qui est un préfixe du chemin l'emporte ; les espaces d'un point de
     montage sont écrits `\\040`. `None` si rien ne correspond."""
-    meilleur, type_ = -1, None   # type: int, Optional[str]
+    meilleur, type_ = -1, None  # type: int, Optional[str]
     for ligne in texte_montages.splitlines():
         morceaux = ligne.split()
         if len(morceaux) < 3:
@@ -178,11 +182,15 @@ def diagnostiquer_dossier(chemin: str, montages: Optional[str] = None, libre: Op
     except (OSError, ValueError):
         systeme = None
     if systeme in SYSTEMES_EN_MEMOIRE:
-        avertissements.append("dossier temporaire en mémoire (%s) : le tri consomme de la RAM ; "
-                              "option --tmp-dir sur un disque local, de la commande ou de « sentinelle interface »" % systeme)
+        avertissements.append(
+            "dossier temporaire en mémoire (%s) : le tri consomme de la RAM ; "
+            "option --tmp-dir sur un disque local, de la commande ou de « sentinelle interface »" % systeme
+        )
     elif systeme is not None and (systeme in SYSTEMES_RESEAU or systeme.startswith("fuse")):
-        avertissements.append("dossier temporaire sur un partage réseau ou virtuel (%s) : lent et fragile ; "
-                              "option --tmp-dir sur un disque local, de la commande ou de « sentinelle interface »" % systeme)
+        avertissements.append(
+            "dossier temporaire sur un partage réseau ou virtuel (%s) : lent et fragile ; "
+            "option --tmp-dir sur un disque local, de la commande ou de « sentinelle interface »" % systeme
+        )
     if libre is None:
         try:
             libre = shutil.disk_usage(chemin).free
@@ -233,12 +241,14 @@ class DossierSession:
                 f.write("%d\n%s\n%s\n" % (os.getpid(), "" if debut is None else debut, _hote()))
             os.replace(chemin + ".tmp", chemin)
         except OSError:
-            pass   # sans fichier `pid`, la purge attend 24 h : on ne bloque pas l'analyse pour autant
+            pass  # sans fichier `pid`, la purge attend 24 h : on ne bloque pas l'analyse pour autant
 
     def nouveau(self, prefixe: str) -> str:
         """Chemin d'un nouveau fichier de suite (crée le dossier de session au besoin)."""
         chemin = self.preparer()
-        if not self._diagnostique:   # au premier fichier de suite seulement : une analyse sans débordement n'est pas gênée
+        if (
+            not self._diagnostique
+        ):  # au premier fichier de suite seulement : une analyse sans débordement n'est pas gênée
             self._diagnostique = True
             self.avertissements.extend(diagnostiquer_dossier(chemin))
         self._compteur += 1
@@ -252,12 +262,13 @@ class DossierSession:
             return None
         chemin, self._chemin = self._chemin, None
         premiere = []  # type: List[BaseException]
+
         def garder(fonction: Any, chemin_en_erreur: str, info: Any) -> None:
-            if not premiere:   # `onerror` reçoit (type, valeur, trace), `onexc` (valeur) : 3.12 a changé de nom
+            if not premiere:  # `onerror` reçoit (type, valeur, trace), `onexc` (valeur) : 3.12 a changé de nom
                 premiere.append(info[1] if isinstance(info, tuple) else info)
 
         if sys.version_info >= (3, 12):
-            shutil.rmtree(chemin, onexc=garder)   # type: ignore[call-arg]
+            shutil.rmtree(chemin, onexc=garder)  # type: ignore[call-arg]
         else:
             shutil.rmtree(chemin, onerror=garder)
         if not os.path.lexists(chemin):
@@ -289,7 +300,7 @@ class EcrivainSuite:
         self._dernier = evenements[-1][:4]  # type: ignore[assignment]
         try:
             for debut in range(0, len(evenements), BLOC):
-                marshal.dump(evenements[debut:debut + BLOC], self._f, 4)  # type: ignore[arg-type]
+                marshal.dump(evenements[debut : debut + BLOC], self._f, 4)  # type: ignore[arg-type]
         except OSError as e:  # disque plein notamment
             self.abandonner()
             raise ErreurTri("écriture impossible dans %s : %s" % (self.chemin, e))
@@ -337,8 +348,9 @@ def lire_suite(suite: Suite) -> Iterator[Evenement]:
             compte += len(bloc)
             yield from bloc
         if compte != suite.n:
-            raise ErreurTri("fichier temporaire abîmé : %s (%d événements lus sur %d)"
-                            % (suite.chemin, compte, suite.n))
+            raise ErreurTri(
+                "fichier temporaire abîmé : %s (%d événements lus sur %d)" % (suite.chemin, compte, suite.n)
+            )
     finally:
         f.close()
 
@@ -355,18 +367,23 @@ def _premier_non_inferieur(evenements: List[Evenement], borne: CLE_TRI) -> int:
     return bas
 
 
-CADENCE_ECHANTILLON = 256   # un événement sur 256 est mesuré (sys.getsizeof) : coût négligeable
-CAPACITE_PLANCHER = 1000    # le tampon adapté à la taille réelle ne descend jamais sous ce nombre d'événements
-OCTETS_ENTIER = 32          # un entier hors du cache des petits entiers
-OCTETS_CASE = 8             # la case de la liste qui contient l'événement
+CADENCE_ECHANTILLON = 256  # un événement sur 256 est mesuré (sys.getsizeof) : coût négligeable
+CAPACITE_PLANCHER = 1000  # le tampon adapté à la taille réelle ne descend jamais sous ce nombre d'événements
+OCTETS_ENTIER = 32  # un entier hors du cache des petits entiers
+OCTETS_CASE = 8  # la case de la liste qui contient l'événement
 
 
 def taille_evenement(evenement: Evenement) -> int:
     """Octets en mémoire d'un événement `(t, fichier, lineno, regle, role, cle)` : le tuple, ses deux grands
     entiers (`t`, `lineno`), sa clé et les valeurs de la clé, plus sa case dans la liste du tampon."""
     cle = evenement[5]
-    return (sys.getsizeof(evenement) + 2 * OCTETS_ENTIER + sys.getsizeof(cle)
-            + sum([sys.getsizeof(v) for v in cle]) + OCTETS_CASE)
+    return (
+        sys.getsizeof(evenement)
+        + 2 * OCTETS_ENTIER
+        + sys.getsizeof(cle)
+        + sum([sys.getsizeof(v) for v in cle])
+        + OCTETS_CASE
+    )
 
 
 class TrieurFichier:
@@ -382,8 +399,9 @@ class TrieurFichier:
     `CAPACITE_PLANCHER` événements) ; il ne grandit jamais au-delà de `capacite`.
     """
 
-    def __init__(self, capacite: int, session: DossierSession, fichier: int,
-                 budget_octets: Optional[int] = None) -> None:
+    def __init__(
+        self, capacite: int, session: DossierSession, fichier: int, budget_octets: Optional[int] = None
+    ) -> None:
         self._capacite = max(capacite, 2)
         self._nominale = self._capacite
         self._budget = budget_octets
@@ -474,6 +492,7 @@ class TrieurFichier:
 
 # ------------------------------------------------------------------- fusion
 
+
 @dataclass
 class _Source:
     premier: CLE_TRI
@@ -505,8 +524,9 @@ def _ecrire_flux(flux: Iterable[Evenement], ecrivain: EcrivainSuite) -> Suite:
     return ecrivain.fermer()
 
 
-def fusionner(suites: Sequence[Suite], memoire: Sequence[List[Evenement]], session: DossierSession,
-              fusion_max: int = 64) -> Iterator[Evenement]:
+def fusionner(
+    suites: Sequence[Suite], memoire: Sequence[List[Evenement]], session: DossierSession, fusion_max: int = 64
+) -> Iterator[Evenement]:
     """Flux unique trié des suites et des listes triées en mémoire.
 
     Sources aux intervalles disjoints (rotation de logs ordinaire) : simple concaténation, sans
@@ -531,8 +551,7 @@ def fusionner(suites: Sequence[Suite], memoire: Sequence[List[Evenement]], sessi
                         os.remove(s.suite.chemin)
                     except OSError:
                         pass
-            sources.append(_Source(nouvelle.premier, nouvelle.dernier,
-                                   (lambda n=nouvelle: lire_suite(n)), nouvelle))
+            sources.append(_Source(nouvelle.premier, nouvelle.dernier, (lambda n=nouvelle: lire_suite(n)), nouvelle))
         if not sources:
             return
         if len(sources) == 1:

@@ -5,6 +5,7 @@ dossier courant, le profil lu et le bilan ; la date est injectable (et `SOURCE_D
 rapports reproductibles à l'octet près). Les logs analysés sont décrits par chemin absolu, taille et date de
 modification, sans empreinte (elle coûterait une lecture de plus sur plusieurs Go).
 """
+
 import datetime
 import os
 import platform
@@ -18,19 +19,19 @@ from analyseur_logs.aide import PROG
 
 @dataclass(frozen=True)
 class FichierLu:
-    chemin: str                  # absolu
-    octets: int                  # taille à l'ouverture (fstat)
-    modifie: Optional[str]       # « 2026-10-30T23:59:58 », heure locale du fichier ; None si inconnue
+    chemin: str  # absolu
+    octets: int  # taille à l'ouverture (fstat)
+    modifie: Optional[str]  # « 2026-10-30T23:59:58 », heure locale du fichier ; None si inconnue
 
 
 @dataclass(frozen=True)
 class Provenance:
-    outil: str                   # « sentinelle 0.9.0 »
-    python: str                  # « 3.12.7 »
-    genere_le: str               # ISO 8601 avec décalage
-    dossier: str                 # dossier courant : la commande est relative à lui
+    outil: str  # « sentinelle 0.9.0 »
+    python: str  # « 3.12.7 »
+    genere_le: str  # ISO 8601 avec décalage
+    dossier: str  # dossier courant : la commande est relative à lui
     commande: str
-    profil: str                  # chemin donné
+    profil: str  # chemin donné
     profil_sha256: str
     grammaire: int
     fichiers: Tuple[FichierLu, ...]
@@ -40,8 +41,7 @@ class Provenance:
         return sum(f.octets for f in self.fichiers)
 
 
-def date_generation(maintenant: Optional[datetime.datetime] = None,
-                    environ: Optional[Mapping[str, str]] = None) -> str:
+def date_generation(maintenant: Optional[datetime.datetime] = None, environ: Optional[Mapping[str, str]] = None) -> str:
     """Date de génération en ISO 8601 avec décalage horaire (secondes).
 
     `SOURCE_DATE_EPOCH` (secondes depuis 1970, convention des builds reproductibles) l'emporte et donne
@@ -75,11 +75,24 @@ def date_modification(nanosecondes: Optional[int]) -> Optional[str]:
         return None
 
 
-def construire_provenance(argv: Sequence[str], dossier: str, profil: str, profil_sha256: str, grammaire: int,
-                          fichiers: Sequence[Tuple[str, int, Optional[int]]], genere_le: str) -> Provenance:
+def construire_provenance(
+    argv: Sequence[str],
+    dossier: str,
+    profil: str,
+    profil_sha256: str,
+    grammaire: int,
+    fichiers: Sequence[Tuple[str, int, Optional[int]]],
+    genere_le: str,
+) -> Provenance:
     """`fichiers` : (chemin absolu, octets, date de modification en nanosecondes ou None) dans l'ordre de lecture."""
     return Provenance(
-        outil="%s %s" % (PROG, __version__), python=platform.python_version(), genere_le=genere_le,
-        dossier=dossier, commande=ligne_commande(argv), profil=profil, profil_sha256=profil_sha256,
+        outil="%s %s" % (PROG, __version__),
+        python=platform.python_version(),
+        genere_le=genere_le,
+        dossier=dossier,
+        commande=ligne_commande(argv),
+        profil=profil,
+        profil_sha256=profil_sha256,
         grammaire=grammaire,
-        fichiers=tuple(FichierLu(chemin, octets, date_modification(modifie)) for chemin, octets, modifie in fichiers))
+        fichiers=tuple(FichierLu(chemin, octets, date_modification(modifie)) for chemin, octets, modifie in fichiers),
+    )

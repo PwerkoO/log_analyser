@@ -1,10 +1,20 @@
 """Tests de analyseur_logs.demandes : critère de recherche partagé par la CLI et le formulaire de l'interface."""
+
 import unittest
 
 from analyseur_logs.config import ErreurConfig, ErreurValidation
-from analyseur_logs.demandes import (NOMS_CLI, NOMS_FORMULAIRE, SOURCE_FORMULAIRE, bornes_periode, critere,
-                                     formulaire_fichiers,
-                                     demande_recherche, formulaire_recherche, lire_date, traduire_chemins)
+from analyseur_logs.demandes import (
+    NOMS_CLI,
+    NOMS_FORMULAIRE,
+    SOURCE_FORMULAIRE,
+    bornes_periode,
+    critere,
+    formulaire_fichiers,
+    demande_recherche,
+    formulaire_recherche,
+    lire_date,
+    traduire_chemins,
+)
 
 
 def chemins(erreur: ErreurConfig) -> list:
@@ -17,11 +27,13 @@ class TestCritere(unittest.TestCase):
 
     def test_regex_seule_et_options(self) -> None:
         self.assertEqual(critere("ERR", True, None), {"regex": "ERR", "ignore_case": True})
-        self.assertEqual(critere("ERR", False, None), {"regex": "ERR"})   # toujours tout le texte de l'entrée
+        self.assertEqual(critere("ERR", False, None), {"regex": "ERR"})  # toujours tout le texte de l'entrée
 
     def test_regex_et_match_en_et(self) -> None:
-        self.assertEqual(critere("x", False, '{"field": "code", "gte": 500}'),
-                         {"all": [{"regex": "x"}, {"field": "code", "gte": 500}]})
+        self.assertEqual(
+            critere("x", False, '{"field": "code", "gte": 500}'),
+            {"all": [{"regex": "x"}, {"field": "code", "gte": 500}]},
+        )
 
     def test_casse_sans_regex(self) -> None:
         with self.assertRaises(ErreurConfig) as e:
@@ -43,7 +55,7 @@ class TestCritere(unittest.TestCase):
 class TestDates(unittest.TestCase):
     def test_formes(self) -> None:
         self.assertEqual(lire_date("2026-10-28", "x"), lire_date("2026-10-28 00:00:00", "x"))
-        self.assertEqual(lire_date("2026-10-28T00:00:00.5", "x") % 10 ** 6, 500000)
+        self.assertEqual(lire_date("2026-10-28T00:00:00.5", "x") % 10**6, 500000)
 
     def test_invalides(self) -> None:
         for texte in ("", "2026-13-01", "2026-02-30", "28/10/2026", "2026-10-28 24:00"):
@@ -72,7 +84,7 @@ class TestDemande(unittest.TestCase):
 class TestTraduireChemins(unittest.TestCase):
     def traduire(self, chemin: str, match: bool, regex: bool, noms: object = NOMS_FORMULAIRE) -> str:
         erreur = ErreurConfig("recherche", [ErreurValidation(chemin, "m")])
-        return traduire_chemins(erreur, noms, match, regex).erreurs[0].chemin   # type: ignore[arg-type]
+        return traduire_chemins(erreur, noms, match, regex).erreurs[0].chemin  # type: ignore[arg-type]
 
     def test_cas(self) -> None:
         self.assertEqual(self.traduire("rules[1]", False, False), "rules[1]")
@@ -96,9 +108,20 @@ class TestFormulaire(unittest.TestCase):
         self.assertIsNone(f.limite)
 
     def test_complet(self) -> None:
-        f = formulaire_recherche(dict(self.BASE, regex="ERR", ignore_case=True,
-                                      match='{"field": "code", "gte": 500}', rules="a, b", fields=["level", ""],
-                                      to="2026-10-28 12:00", limit=10, count=True, recursive=True))
+        f = formulaire_recherche(
+            dict(
+                self.BASE,
+                regex="ERR",
+                ignore_case=True,
+                match='{"field": "code", "gte": 500}',
+                rules="a, b",
+                fields=["level", ""],
+                to="2026-10-28 12:00",
+                limit=10,
+                count=True,
+                recursive=True,
+            )
+        )
         self.assertEqual(f.demande.regles, ("a", "b"))
         self.assertEqual(f.demande.champs, ("level",))
         self.assertEqual(f.demande.limite, 11)
@@ -125,7 +148,7 @@ class TestFormulaire(unittest.TestCase):
     def test_erreur_du_critere(self) -> None:
         with self.assertRaises(ErreurConfig) as e:
             formulaire_recherche(dict(self.BASE, match="{", to="hier"))
-        self.assertEqual(chemins(e.exception), ["match"])   # le critère s'arrête à la première erreur
+        self.assertEqual(chemins(e.exception), ["match"])  # le critère s'arrête à la première erreur
 
     def test_pas_un_objet(self) -> None:
         for donnees in (None, [], "x"):

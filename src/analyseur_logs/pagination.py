@@ -14,6 +14,7 @@ rien garder de plus en mémoire que l'index.
   `lot` enregistrements, et à `terminer`). Le lecteur ne lit jamais au-delà de `publies()`.
 - Écrivain : un seul thread. Lecteurs : n'importe quel thread (chacun ouvre son propre descripteur).
 """
+
 import bisect
 import marshal
 import os
@@ -23,7 +24,7 @@ from typing import Any, BinaryIO, Callable, List, Optional
 
 from analyseur_logs.suites import ErreurTri
 
-PAS_INDEX = 1000      # un point d'index tous les 1000 enregistrements
+PAS_INDEX = 1000  # un point d'index tous les 1000 enregistrements
 LOT_PUBLICATION = 256  # enregistrements entre deux publications (flush)
 
 
@@ -34,8 +35,9 @@ class Cahier:
     Les dates doivent arriver dans l'ordre croissant (le flux d'`Analyse` l'est).
     """
 
-    def __init__(self, chemin: str, cle: Callable[[Any], int] = itemgetter(0), pas: int = PAS_INDEX,
-                 lot: int = LOT_PUBLICATION) -> None:
+    def __init__(
+        self, chemin: str, cle: Callable[[Any], int] = itemgetter(0), pas: int = PAS_INDEX, lot: int = LOT_PUBLICATION
+    ) -> None:
         if pas < 1 or lot < 1:
             raise ValueError("pas et lot doivent être positifs")
         self.chemin = chemin
@@ -43,11 +45,11 @@ class Cahier:
         self._pas = pas
         self._lot = lot
         self._octets = []  # type: List[int]   # position du premier enregistrement de chaque bloc
-        self._dates = []   # type: List[int]   # date de ce premier enregistrement
+        self._dates = []  # type: List[int]   # date de ce premier enregistrement
         self._ecrits = 0
         self._publies = 0
         self._termine = False
-        self._verrou = threading.Lock()   # protège seulement fermeture / suppression, pas les lectures
+        self._verrou = threading.Lock()  # protège seulement fermeture / suppression, pas les lectures
         try:
             self._f = open(chemin, "wb")  # type: Optional[BinaryIO]
         except OSError as e:
@@ -69,7 +71,7 @@ class Cahier:
             if self._ecrits % self._lot == 0:
                 f.flush()
                 self._publies = self._ecrits
-        except (OSError, ValueError) as e:   # disque plein, valeur non sérialisable
+        except (OSError, ValueError) as e:  # disque plein, valeur non sérialisable
             raise ErreurTri("écriture du cahier de résultats impossible : %s" % (getattr(e, "strerror", None) or e))
 
     def terminer(self) -> None:
@@ -119,8 +121,8 @@ class Cahier:
         publies = self._publies
         if publies == 0:
             return 0
-        blocs = (publies - 1) // self._pas + 1   # blocs dont le premier enregistrement est publié
-        k = max(bisect.bisect_left(self._dates, t, 0, blocs) - 1, 0)   # dernier bloc commençant avant t
+        blocs = (publies - 1) // self._pas + 1  # blocs dont le premier enregistrement est publié
+        k = max(bisect.bisect_left(self._dates, t, 0, blocs) - 1, 0)  # dernier bloc commençant avant t
         rang = k * self._pas
         try:
             with open(self.chemin, "rb") as f:
@@ -145,4 +147,4 @@ class Cahier:
             except FileNotFoundError:
                 pass
             except OSError:
-                pass   # partage qui ne répond plus : le dossier de session sera purgé au lancement suivant
+                pass  # partage qui ne répond plus : le dossier de session sera purgé au lancement suivant

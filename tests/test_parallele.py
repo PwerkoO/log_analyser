@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.parallele : lecture en processus, identique au mode séquentiel (peu de tests : spawn est lent)."""
+
 import glob
 import json
 import multiprocessing
@@ -69,8 +70,12 @@ class TestParallele(unittest.TestCase):
             return bilan, list(a.evenements()), a
 
     def trois(self) -> List[str]:
-        return [self.copie("a.log", "rafale.log"), self.copie("b.log", "sequence.log"),
-                self.copie("c.log", "simple.log"), self.copie("d.log", "multilignes.log")]
+        return [
+            self.copie("a.log", "rafale.log"),
+            self.copie("b.log", "sequence.log"),
+            self.copie("c.log", "simple.log"),
+            self.copie("d.log", "multilignes.log"),
+        ]
 
     def test_identique_au_mode_sequentiel(self) -> None:
         chemins = self.trois()
@@ -87,14 +92,16 @@ class TestParallele(unittest.TestCase):
 
     def test_recherche_identique_au_mode_sequentiel(self) -> None:
         chemins = self.trois()
-        demande = DemandeRecherche(match={"field": "level", "equals": "ERROR"}, champs=("level", "host", "date"),
-                                   limite=3)
+        demande = DemandeRecherche(
+            match={"field": "level", "equals": "ERROR"}, champs=("level", "host", "date"), limite=3
+        )
         resultats = []  # type: List[Any]
         for processus in (1, 2):
             dossier = tempfile.mkdtemp(dir=self.tmp.name)
             self.addCleanup(shutil.rmtree, dossier, True)
-            with Analyse(chemins, self.texte, "exemple", Reglages(processus=processus, dossier=dossier),
-                         recherche=demande) as a:
+            with Analyse(
+                chemins, self.texte, "exemple", Reglages(processus=processus, dossier=dossier), recherche=demande
+            ) as a:
                 bilan = a.lire()
                 resultats.append((list(a.trouvailles()), bilan.total))
         (flux_s, total_s), (flux_p, total_p) = resultats
@@ -104,20 +111,33 @@ class TestParallele(unittest.TestCase):
 
     def test_stats_identiques_au_mode_sequentiel(self) -> None:
         chemins = self.trois()
-        demande = DemandeStats(DemandeRecherche(), {"count_by": ["level", "host"], "summary": ["duree"], "by": "1h",
-                                                    "max_keys": 3, "top": 3})   # petit plafond : fusion Misra-Gries
+        demande = DemandeStats(
+            DemandeRecherche(),
+            {"count_by": ["level", "host"], "summary": ["duree"], "by": "1h", "max_keys": 3, "top": 3},
+        )  # petit plafond : fusion Misra-Gries
         resultats = []  # type: List[Any]
         for processus in (1, 2):
             dossier = tempfile.mkdtemp(dir=self.tmp.name)
             self.addCleanup(shutil.rmtree, dossier, True)
-            with Analyse(chemins, self.texte, "exemple", Reglages(processus=processus, dossier=dossier),
-                         stats=demande) as a:
+            with Analyse(
+                chemins, self.texte, "exemple", Reglages(processus=processus, dossier=dossier), stats=demande
+            ) as a:
                 bilan = a.lire()
                 g = bilan.agregat
-                resultats.append((g.entrees, g.sans_date, g.frequences["host"].compteurs, g.frequences["host"].erreur_max,
-                                  g.frequences["level"].compteurs, g.resumes["duree"].n, g.resumes["duree"].somme,
-                                  g.serie.cases, bilan.total.entrees))
-            self.assertEqual(os.listdir(dossier), [])   # rien écrit sur disque, dossier de session supprimé
+                resultats.append(
+                    (
+                        g.entrees,
+                        g.sans_date,
+                        g.frequences["host"].compteurs,
+                        g.frequences["host"].erreur_max,
+                        g.frequences["level"].compteurs,
+                        g.resumes["duree"].n,
+                        g.resumes["duree"].somme,
+                        g.serie.cases,
+                        bilan.total.entrees,
+                    )
+                )
+            self.assertEqual(os.listdir(dossier), [])  # rien écrit sur disque, dossier de session supprimé
         self.assertEqual(resultats[0], resultats[1])
         self.assertGreater(resultats[0][0], 0)
 
@@ -130,8 +150,11 @@ class TestParallele(unittest.TestCase):
         self.assertEqual(bilan_p.total, bilan_s.total)
 
     def test_erreur_du_plus_petit_numero(self) -> None:
-        chemins = [self.copie("a.log", "simple.log"), self.copie("b.log", "orphelines.log"),
-                   self.copie("c.log", "orphelines.log")]
+        chemins = [
+            self.copie("a.log", "simple.log"),
+            self.copie("b.log", "orphelines.log"),
+            self.copie("c.log", "orphelines.log"),
+        ]
         strict = json.dumps(dict(json.loads(self.texte), unmatched="strict"))
         erreurs = []  # type: List[ArretStrict]
         for processus in (1, 2):
@@ -149,8 +172,9 @@ class TestParallele(unittest.TestCase):
     def test_annulation_avant_demarrage(self) -> None:
         chemins = self.trois()
         with mock.patch.object(parallele, "_lancer", side_effect=AssertionError("processus lancé")):
-            with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
-                         arret=lambda: True) as a:
+            with Analyse(
+                chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name), arret=lambda: True
+            ) as a:
                 bilan = a.lire()
                 self.assertFalse(bilan.complet)
                 self.assertEqual(a.resultats, [])
@@ -173,11 +197,12 @@ class TestParallele(unittest.TestCase):
             for ouvrier in multiprocessing.active_children():
                 if ouvrier.pid not in tues:
                     tues.append(ouvrier.pid)
-                    ouvrier.kill()   # comme l'OOM-killer
+                    ouvrier.kill()  # comme l'OOM-killer
 
         chemins = self.trois()
-        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
-                     progression=progression) as a:
+        with Analyse(
+            chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name), progression=progression
+        ) as a:
             with self.assertRaises(ErreurProcessus) as ctx:
                 a.lire()
         self.assertIn("démarrage", str(ctx.exception))
@@ -190,8 +215,9 @@ class TestParallele(unittest.TestCase):
         recues = []  # type: List[Any]
         dossier = tempfile.mkdtemp(dir=self.tmp.name)
         self.addCleanup(shutil.rmtree, dossier, True)
-        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=dossier),
-                     progression=recues.append) as a:
+        with Analyse(
+            chemins, self.texte, "exemple", Reglages(processus=2, dossier=dossier), progression=recues.append
+        ) as a:
             a.lire()
         lectures = [p for p in recues if p.phase == "lecture"]
         self.assertTrue(lectures)
@@ -201,28 +227,42 @@ class TestParallele(unittest.TestCase):
 
     def test_notifier_utilise_la_taille_de_tous_les_fichiers(self) -> None:
         recues = []  # type: List[Any]
-        faux = types.SimpleNamespace(suit_la_progression=True, fichiers=["a", "b", "c"], octets_total=lambda: 300,
-                                     notifier=recues.append)
-        parallele._notifier(faux, {0: (10, 100, 1, 2)}, 0)   # type: ignore[arg-type]
+        faux = types.SimpleNamespace(
+            suit_la_progression=True, fichiers=["a", "b", "c"], octets_total=lambda: 300, notifier=recues.append
+        )
+        parallele._notifier(faux, {0: (10, 100, 1, 2)}, 0)  # type: ignore[arg-type]
         self.assertEqual((recues[0].octets_lus, recues[0].octets_total, recues[0].fichiers_total), (10, 300, 3))
-        parallele._notifier(faux, {0: (400, 400, 1, 2)}, 1)   # type: ignore[arg-type]
-        self.assertEqual(recues[1].octets_total, 300)   # total figé au départ : le texte le corrige si un fichier a grossi
+        parallele._notifier(faux, {0: (400, 400, 1, 2)}, 1)  # type: ignore[arg-type]
+        self.assertEqual(
+            recues[1].octets_total, 300
+        )  # total figé au départ : le texte le corrige si un fichier a grossi
 
     def test_notifier_sans_suivi_ne_calcule_rien(self) -> None:
         def interdit() -> int:
             raise AssertionError("octets_total ne doit pas être appelé")
+
         faux = types.SimpleNamespace(suit_la_progression=False, fichiers=[], octets_total=interdit)
-        parallele._notifier(faux, {}, 0)   # type: ignore[arg-type]
+        parallele._notifier(faux, {}, 0)  # type: ignore[arg-type]
 
     def test_compter_en_parallele_sans_dossier_temporaire(self) -> None:
         chemins = self.trois()[:2]
-        dossier = tempfile.mkdtemp()   # hors de self.tmp, que verifier_rien_laisse inspecte
+        dossier = tempfile.mkdtemp()  # hors de self.tmp, que verifier_rien_laisse inspecte
         self.addCleanup(shutil.rmtree, dossier, True)
-        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, memoire=1, dossier=dossier),
-                     recherche=DemandeRecherche()) as a:
+        with Analyse(
+            chemins,
+            self.texte,
+            "exemple",
+            Reglages(processus=2, memoire=1, dossier=dossier),
+            recherche=DemandeRecherche(),
+        ) as a:
             attendu = a.lire().evenements
-        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, memoire=1, dossier=dossier),
-                     recherche=DemandeRecherche(compter=True)) as a:
+        with Analyse(
+            chemins,
+            self.texte,
+            "exemple",
+            Reglages(processus=2, memoire=1, dossier=dossier),
+            recherche=DemandeRecherche(compter=True),
+        ) as a:
             bilan = a.lire()
             self.assertEqual(bilan.evenements, attendu)
             self.assertFalse(a.session.cree)
@@ -267,7 +307,7 @@ class TestParallele(unittest.TestCase):
     def test_erreur_non_transportable_remplacee(self) -> None:
         class Illisible(Exception):
             def __init__(self, a: int, b: int) -> None:
-                super().__init__("seul message")   # args != (a, b) : pickle.loads échoue
+                super().__init__("seul message")  # args != (a, b) : pickle.loads échoue
 
         transporte = parallele._transportable(Illisible(1, 2))
         self.assertIsInstance(transporte, ErreurTri)
@@ -281,26 +321,26 @@ class TestParallele(unittest.TestCase):
         for nom in ("a.log", "b.log"):
             chemin = os.path.join(self.tmp.name, nom)
             os.mkfifo(chemin)
-            fds.append(os.open(chemin, os.O_RDWR))   # un écrivain existe : pas de fin de fichier
+            fds.append(os.open(chemin, os.O_RDWR))  # un écrivain existe : pas de fin de fichier
             chemins.append(chemin)
         self.addCleanup(lambda: [os.close(fd) for fd in fds])
         appels = {"n": 0}
 
         def arret() -> bool:
             appels["n"] += 1
-            return appels["n"] > 8   # laisse les fils démarrer et se bloquer
+            return appels["n"] > 8  # laisse les fils démarrer et se bloquer
 
         debut = time.monotonic()
-        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
-                     arret=arret) as a:
+        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name), arret=arret) as a:
             resultats = parallele.executer(a, 2, delai_grace=0.5, delai_kill=1.0)
         self.assertLess(time.monotonic() - debut, 15)
         self.assertEqual(resultats, [])
         self.assertEqual(multiprocessing.active_children(), [])
 
     def test_annulation_en_cours_de_lecture(self) -> None:
-        lignes = "".join("2026-10-28 10:%02d:%02d [INFO] web-01 message %d\n" % (i // 60 % 60, i % 60, i)
-                         for i in range(20000))
+        lignes = "".join(
+            "2026-10-28 10:%02d:%02d [INFO] web-01 message %d\n" % (i // 60 % 60, i % 60, i) for i in range(20000)
+        )
         chemins = []
         for nom in ("a.log", "b.log"):
             chemin = os.path.join(self.tmp.name, nom)
@@ -311,10 +351,9 @@ class TestParallele(unittest.TestCase):
 
         def arret() -> bool:
             appels["n"] += 1
-            return appels["n"] > 1   # vrai dès le premier test de la boucle d'attente du parent
+            return appels["n"] > 1  # vrai dès le premier test de la boucle d'attente du parent
 
-        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name),
-                     arret=arret) as a:
+        with Analyse(chemins, self.texte, "exemple", Reglages(processus=2, dossier=self.tmp.name), arret=arret) as a:
             bilan = a.lire()
             self.assertFalse(bilan.complet)
             self.assertFalse(a.complet)
@@ -325,7 +364,7 @@ class TestParallele(unittest.TestCase):
 class FauxProcessus:
     def __init__(self, pid: int, mort_a: str) -> None:
         self.pid = pid
-        self._mort_a = mort_a   # "terminate", "kill" ou "jamais"
+        self._mort_a = mort_a  # "terminate", "kill" ou "jamais"
         self.vivant = True
         self.appels = []  # type: List[str]
 
@@ -370,7 +409,7 @@ class TestArreter(unittest.TestCase):
         o = FauxProcessus(1, "terminate")
         survivants, vidages = self.arreter([o])
         self.assertEqual((survivants, o.appels), ([], ["terminate"]))
-        self.assertGreater(vidages, 1)   # les files sont lues pendant l'attente
+        self.assertGreater(vidages, 1)  # les files sont lues pendant l'attente
 
     def test_escalade_vers_kill(self) -> None:
         o = FauxProcessus(2, "kill")
@@ -386,15 +425,27 @@ class TestArreter(unittest.TestCase):
             temps[0] += 0.1
             return temps[0]
 
-        parallele._arreter([o], lambda: avant.__setitem__(0, avant[0] + 1), 1.0, 1.0, horloge,
-                           lambda: apres.__setitem__(0, apres[0] + 1))
+        parallele._arreter(
+            [o],
+            lambda: avant.__setitem__(0, avant[0] + 1),
+            1.0,
+            1.0,
+            horloge,
+            lambda: apres.__setitem__(0, apres[0] + 1),
+        )
         self.assertGreater(avant[0], 0)
         o.appels.clear()
         # `vider` (file des résultats) n'est jamais rappelée une fois terminate() envoyé
         vues = []  # type: List[str]
         o2 = FauxProcessus(2, "kill")
-        parallele._arreter([o2], lambda: vues.append("vider:" + ",".join(o2.appels)), 0.3, 0.3, horloge,
-                           lambda: vues.append("apres:" + ",".join(o2.appels)))
+        parallele._arreter(
+            [o2],
+            lambda: vues.append("vider:" + ",".join(o2.appels)),
+            0.3,
+            0.3,
+            horloge,
+            lambda: vues.append("apres:" + ",".join(o2.appels)),
+        )
         self.assertTrue(all(v == "vider:" for v in vues if v.startswith("vider")), vues)
         self.assertTrue(any(v.startswith("apres:terminate") for v in vues), vues)
 

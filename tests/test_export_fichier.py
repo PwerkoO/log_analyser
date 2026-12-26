@@ -1,12 +1,12 @@
 """Tests de analyseur_logs.export_fichier (export écrit dans un dossier choisi, sans écraser)."""
+
 import datetime
 import os
 import tempfile
 import unittest
 from typing import Iterator
 
-from analyseur_logs.export_fichier import (ErreurExport, ecrire_sans_ecraser, nom_horodate, valider_dossier,
-                                           valider_nom)
+from analyseur_logs.export_fichier import ErreurExport, ecrire_sans_ecraser, nom_horodate, valider_dossier, valider_nom
 
 QUAND = datetime.datetime(2026, 12, 21, 23, 27, 59)
 
@@ -60,6 +60,7 @@ class TestEcrire(unittest.TestCase):
         def morceaux() -> Iterator[bytes]:
             yield b"debut"
             raise RuntimeError("résultat remplacé")
+
         with self.assertRaises(RuntimeError):
             ecrire_sans_ecraser(self.dossier, "r", "csv", morceaux())
         self.assertEqual(os.listdir(self.dossier), [])
@@ -68,6 +69,7 @@ class TestEcrire(unittest.TestCase):
         def morceaux() -> Iterator[bytes]:
             yield b"debut"
             raise OSError(28, "No space left on device")
+
         with self.assertRaises(ErreurExport) as e:
             ecrire_sans_ecraser(self.dossier, "r", "csv", morceaux())
         self.assertIn("écriture interrompue", str(e.exception))
@@ -76,8 +78,11 @@ class TestEcrire(unittest.TestCase):
     def test_dossiers_refuses(self) -> None:
         fichier = os.path.join(self.dossier, "f.txt")
         open(fichier, "w").close()
-        for dossier, message in (("", "vide"), (os.path.join(self.dossier, "absent"), "introuvable"),
-                                 (fichier, "pas un dossier")):
+        for dossier, message in (
+            ("", "vide"),
+            (os.path.join(self.dossier, "absent"), "introuvable"),
+            (fichier, "pas un dossier"),
+        ):
             with self.assertRaises(ErreurExport) as e:
                 valider_dossier(dossier)
             self.assertIn(message, str(e.exception))

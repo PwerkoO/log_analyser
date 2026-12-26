@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.parser : découpage en entrées, non reconnus, fichiers."""
+
 import collections
 import copy
 import datetime
@@ -14,8 +15,15 @@ from typing import Any, Dict, List, Optional
 
 from analyseur_logs import parser as parser_module
 from analyseur_logs.config import Profil, charger_profil, valider_profil
-from analyseur_logs.parser import (ArretStrict, Entree, ErreurLecture, Statistiques, envelopper,
-                                   lire_entrees, lire_fichier)
+from analyseur_logs.parser import (
+    ArretStrict,
+    Entree,
+    ErreurLecture,
+    Statistiques,
+    envelopper,
+    lire_entrees,
+    lire_fichier,
+)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
@@ -23,8 +31,10 @@ EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
 FEFF = "﻿"
 REMPLACEMENT = "�"
 
-START = (r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\](?: code=(?P<code>\S+))? "
-         r"(?P<message>.*)$")
+START = (
+    r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\](?: code=(?P<code>\S+))? "
+    r"(?P<message>.*)$"
+)
 
 
 def donnees(**surcharge: Any) -> Dict[str, Any]:
@@ -168,8 +178,7 @@ class TestBancFixtures(unittest.TestCase):
                 erreur = ctx.exception
                 self.assertEqual(erreur.ligne, arret["ligne"])
                 self.assertEqual(erreur.source, nom)
-                self.assertTrue(str(erreur).startswith("%s:%d : " % (nom, arret["ligne"])),
-                                str(erreur))
+                self.assertTrue(str(erreur).startswith("%s:%d : " % (nom, arret["ligne"])), str(erreur))
                 self.assertNotIn("Traceback", str(erreur))
                 self.assertIn(erreur.raison, ("orpheline", "date", "niveau"))
                 self.assertLessEqual(len(erreur.extrait), 200)
@@ -249,8 +258,7 @@ class TestDecoupage(unittest.TestCase):
 
     def test_avec_et_sans_fin_de_ligne(self) -> None:
         entrees, stats = lire(profil(), [horo(1) + "\n", horo(2) + "\r\n", horo(3), "suite"])
-        self.assertEqual([e.lignes for e in entrees],
-                         [[horo(1)], [horo(2)], [horo(3), "suite"]])
+        self.assertEqual([e.lignes for e in entrees], [[horo(1)], [horo(2)], [horo(3), "suite"]])
         self.assertEqual(stats.lignes, 4)
         self.assertEqual(stats.entrees, 3)
 
@@ -345,8 +353,9 @@ class TestValeursEtValidite(unittest.TestCase):
         self.assertEqual(entrees[0].champs["code"], 42)
 
     def test_champ_type_invalide_hors_horodatage(self) -> None:
-        entrees, stats = lire(profil(), ["2026-01-01 10:00:00 [INFO] code=abc m",
-                                         "2026-01-01 10:00:01 [INFO] code=1_0 m"])
+        entrees, stats = lire(
+            profil(), ["2026-01-01 10:00:00 [INFO] code=abc m", "2026-01-01 10:00:01 [INFO] code=1_0 m"]
+        )
         self.assertEqual([e.champs["code"] for e in entrees], [None, None])
         self.assertEqual(stats.invalides, {"code": 2})
         self.assertEqual(sum(stats.non_reconnus.values()), 0)
@@ -354,8 +363,11 @@ class TestValeursEtValidite(unittest.TestCase):
         self.assertTrue(all(e.pour_multi for e in entrees))
 
     def test_timestamp_absent_groupe_optionnel(self) -> None:
-        p = profil(start_line=r"^(?:(?P<date>\d{4}-\d{2}-\d{2}) )?\[(?P<level>\w+)\] (?P<message>.*)$",
-                   fields={"date": {"type": "date"}}, date_format="%Y-%m-%d")
+        p = profil(
+            start_line=r"^(?:(?P<date>\d{4}-\d{2}-\d{2}) )?\[(?P<level>\w+)\] (?P<message>.*)$",
+            fields={"date": {"type": "date"}},
+            date_format="%Y-%m-%d",
+        )
         entrees, stats = lire(p, ["[INFO] sans date", "2026-01-02 [INFO] avec"])
         self.assertEqual(len(entrees), 2)
         self.assertTrue(entrees[0].date_invalide)
@@ -474,7 +486,9 @@ class TestHorodatageMax(unittest.TestCase):
         self.assertIsNone(self.maximum(["2026-02-30 10:00:00 [INFO] x"]))
 
     def test_date_invalide_ignoree(self) -> None:
-        self.assertEqual(self.maximum([horo(2), "2026-13-01 10:00:09 [INFO] x"]), datetime.datetime(2026, 1, 1, 10, 0, 2))
+        self.assertEqual(
+            self.maximum([horo(2), "2026-13-01 10:00:09 [INFO] x"]), datetime.datetime(2026, 1, 1, 10, 0, 2)
+        )
 
     def test_derniere_entree_sans_fin_de_ligne_comptee(self) -> None:
         self.assertEqual(self.maximum([horo(2), horo(7)]), datetime.datetime(2026, 1, 1, 10, 0, 7))
@@ -492,7 +506,9 @@ class TestHorodatageMin(unittest.TestCase):
         self.assertIsNone(self.minimum(["2026-02-30 10:00:00 [INFO] x"]))
 
     def test_date_invalide_ignoree(self) -> None:
-        self.assertEqual(self.minimum(["2026-13-01 10:00:00 [INFO] x", horo(4)]), datetime.datetime(2026, 1, 1, 10, 0, 4))
+        self.assertEqual(
+            self.minimum(["2026-13-01 10:00:00 [INFO] x", horo(4)]), datetime.datetime(2026, 1, 1, 10, 0, 4)
+        )
 
     def test_derniere_entree_sans_fin_de_ligne_comptee(self) -> None:
         self.assertEqual(self.minimum([horo(7), horo(2)]), datetime.datetime(2026, 1, 1, 10, 0, 2))
@@ -538,21 +554,26 @@ class TestMessagesNonReconnus(unittest.TestCase):
         self.assertIn("2026-13-01 10:00:00", detail)
 
     def test_horodatage_absent_detail(self) -> None:
-        p = profil(start_line=r"^(?:(?P<date>\d{4}-\d{2}-\d{2}) )?\[(?P<level>\w+)\] (?P<message>.*)$",
-                   fields={"date": {"type": "date"}}, date_format="%Y-%m-%d")
+        p = profil(
+            start_line=r"^(?:(?P<date>\d{4}-\d{2}-\d{2}) )?\[(?P<level>\w+)\] (?P<message>.*)$",
+            fields={"date": {"type": "date"}},
+            date_format="%Y-%m-%d",
+        )
         _, stats = lire(p, ["[INFO] sans date"])
         detail = stats.elements[0].detail
         self.assertIn("horodatage absent", detail)
         self.assertNotIn("«", detail)
-        self.assertNotIn("\"\"", detail)
+        self.assertNotIn('""', detail)
 
     def test_niveau_hors_levels_detail(self) -> None:
         _, stats = lire(profil(), [horo(1, "DEBUG")])
         self.assertIn("niveau « DEBUG » absent de levels", stats.elements[0].detail)
 
     def test_niveau_non_capture_detail(self) -> None:
-        p = profil(start_line=r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?: \[(?P<level>\w+)\])? (?P<message>.*)$",
-                   fields={"date": {"type": "date"}})
+        p = profil(
+            start_line=r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})(?: \[(?P<level>\w+)\])? (?P<message>.*)$",
+            fields={"date": {"type": "date"}},
+        )
         entrees, stats = lire(p, ["2026-01-01 10:00:00 sans niveau"])
         self.assertTrue(entrees[0].niveau_invalide)
         self.assertEqual(stats.elements[0].raison, "niveau")
@@ -583,7 +604,8 @@ class TestStrictCoherence(unittest.TestCase):
     def test_date_invalide_compteurs(self) -> None:
         p = profil(unmatched="strict")
         produites, stats, erreur = self.lire_jusqu_a_l_arret(
-            p, [horo(1), horo(2), "2026-13-01 10:00:00 [INFO] x", horo(3)])
+            p, [horo(1), horo(2), "2026-13-01 10:00:00 [INFO] x", horo(3)]
+        )
         self.assertEqual(len(produites), 2)
         self.assertEqual(erreur.raison, "date")
         self.assertEqual(stats.entrees, 3)
@@ -649,8 +671,7 @@ class TestFlux(unittest.TestCase):
         appels = []  # type: List[int]
         stats = Statistiques("t")
         p = profil(unmatched="ignore")
-        flux = lire_entrees(p, (horo(i % 60) for i in range(140000)), stats,
-                            lambda: appels.append(stats.lignes))
+        flux = lire_entrees(p, (horo(i % 60) for i in range(140000)), stats, lambda: appels.append(stats.lignes))
         collections.deque(flux, maxlen=0)
         self.assertEqual(appels, [65536, 131072])
         self.assertEqual(stats.lignes, 140000)
@@ -689,8 +710,7 @@ class TestFichiers(unittest.TestCase):
 
     def test_bom_utf8_retire(self) -> None:
         octets = b"\xef\xbb\xbf" + (horo(1) + "\n").encode("utf-8")
-        entrees = list(lire_entrees(profil(), envelopper(io.BytesIO(octets), profil()),
-                                    Statistiques("t")))
+        entrees = list(lire_entrees(profil(), envelopper(io.BytesIO(octets), profil()), Statistiques("t")))
         self.assertEqual(len(entrees), 1)
         self.assertEqual(entrees[0].lignes, [horo(1)])
         self.assertEqual(entrees[0].lineno, 1)
@@ -783,8 +803,7 @@ class TestFichiers(unittest.TestCase):
         appels = []  # type: List[int]
         stats = Statistiques("t")
         with mock.patch.object(parser_module, "CADENCE_SUIVI", 4):
-            list(lire_entrees(profil(), [horo(i % 60) for i in range(20)], stats,
-                              lambda: appels.append(stats.lignes)))
+            list(lire_entrees(profil(), [horo(i % 60) for i in range(20)], stats, lambda: appels.append(stats.lignes)))
         self.assertEqual(appels, [4, 8, 12, 16, 20])
 
     @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "root ignore les droits")
@@ -868,7 +887,7 @@ class TestLignesBornees(unittest.TestCase):
     def test_ligne_geante_coupee_numerotation_intacte(self) -> None:
         texte = horo(1) + "\n" + "x" * 3_000_000 + "\n" + "suite\n" + horo(2) + "\n" + horo(3)
         entrees, stats = self.lire(texte, max_line_length=100)
-        self.assertEqual([e.lineno for e in entrees], [1, 4, 5])   # comme grep -n
+        self.assertEqual([e.lineno for e in entrees], [1, 4, 5])  # comme grep -n
         self.assertEqual(stats.lignes, 5)
         self.assertEqual(stats.lignes_coupees, 1)
         self.assertEqual(entrees[0].lignes, [horo(1), "x" * 100, "suite"])
@@ -920,10 +939,11 @@ class TestLignesBornees(unittest.TestCase):
         self.assertEqual((stats.lignes_coupees, entrees[0].lignes[1]), (0, "é" * 40))
 
     def test_max_entry_length_tronque_une_seule_fois(self) -> None:
-        corps = "".join("l%02d%s\n" % (i, "-" * 16) for i in range(20))   # 20 lignes de 19 caractères
-        entrees, stats = self.lire(horo(1) + "\n" + corps + horo(2) + "\n",
-                                   max_line_length=40, max_entry_length=len(horo(1)) + 19 * 3)
-        self.assertEqual(len(entrees[0].lignes), 4)           # première ligne + 3 lignes de suite
+        corps = "".join("l%02d%s\n" % (i, "-" * 16) for i in range(20))  # 20 lignes de 19 caractères
+        entrees, stats = self.lire(
+            horo(1) + "\n" + corps + horo(2) + "\n", max_line_length=40, max_entry_length=len(horo(1)) + 19 * 3
+        )
+        self.assertEqual(len(entrees[0].lignes), 4)  # première ligne + 3 lignes de suite
         self.assertEqual(entrees[0].nb_lignes, 21)
         self.assertTrue(entrees[0].tronquee)
         self.assertEqual(stats.tronquees, 1)
@@ -977,8 +997,17 @@ class TestExemplesNonReconnus(unittest.TestCase):
         self.assertEqual((ex.ligne, ex.raison, ex.extrait.strip()), (1, "orpheline", ""))
 
     def test_premiere_ligne_par_raison(self) -> None:
-        _, stats = lire(profil(), ["a\n", "b\n", horo(1, "DEBUG") + "\n", horo(2, "TRACE") + "\n",
-                                   "2026-13-01 10:00:00 [INFO] x\n", "2026-13-02 10:00:00 [INFO] y\n"])
+        _, stats = lire(
+            profil(),
+            [
+                "a\n",
+                "b\n",
+                horo(1, "DEBUG") + "\n",
+                horo(2, "TRACE") + "\n",
+                "2026-13-01 10:00:00 [INFO] x\n",
+                "2026-13-02 10:00:00 [INFO] y\n",
+            ],
+        )
         self.assertEqual(set(stats.exemples), {"orpheline", "niveau", "date"})
         self.assertEqual(stats.exemples["orpheline"].ligne, 1)
         self.assertEqual(stats.exemples["niveau"].ligne, 3)

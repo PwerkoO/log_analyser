@@ -1,4 +1,5 @@
 """Sous-commande `run` : toutes les règles du profil, un résultat par règle, texte, CSV et comptes."""
+
 import contextlib
 import csv
 import io
@@ -30,10 +31,17 @@ class TestRunTexte(unittest.TestCase):
         code, out, err = run("--limit", "1")
         self.assertEqual(code, 0, err)
         titres = [l for l in out.splitlines() if l.startswith("== ")]
-        self.assertEqual(titres, [
-            "== extraire-requete (règle d'entrée) ==", "== extraire-mesures (règle d'entrée) ==",
-            "== erreur-lente (règle d'entrée) ==", "== rafale-erreurs (fenêtre) ==",
-            "== requete-sans-reponse (séquence) ==", "== requete-repondue (séquence) =="])
+        self.assertEqual(
+            titres,
+            [
+                "== extraire-requete (règle d'entrée) ==",
+                "== extraire-mesures (règle d'entrée) ==",
+                "== erreur-lente (règle d'entrée) ==",
+                "== rafale-erreurs (fenêtre) ==",
+                "== requete-sans-reponse (séquence) ==",
+                "== requete-repondue (séquence) ==",
+            ],
+        )
         self.assertIn("→ 2 entrée(s) retenue(s)", out)
         self.assertIn("→ 3 détection(s) ; limite atteinte : 1 affichée(s)", out)
         self.assertIn("1 incomplet(s)", out)
@@ -69,9 +77,17 @@ class TestRunTexte(unittest.TestCase):
     def test_count(self) -> None:
         code, out, err = run("--count")
         self.assertEqual(code, 0, err)
-        self.assertEqual(out.splitlines(), [
-            "extraire-requete : 13", "extraire-mesures : 5", "erreur-lente : 2",
-            "rafale-erreurs : 3", "requete-sans-reponse : 3", "requete-repondue : 3"])
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "extraire-requete : 13",
+                "extraire-mesures : 5",
+                "erreur-lente : 2",
+                "rafale-erreurs : 3",
+                "requete-sans-reponse : 3",
+                "requete-repondue : 3",
+            ],
+        )
 
     def test_une_seule_regle_ne_repartit_rien(self) -> None:
         with mock.patch("analyseur_logs.sections.Repartition", side_effect=AssertionError("répartition inutile")):
@@ -86,12 +102,30 @@ class TestRunTexte(unittest.TestCase):
 
 class TestRunCsv(unittest.TestCase):
     def test_colonnes_et_lignes_melangees(self) -> None:
-        code, out, err = run("--rule", "erreur-lente", "--rule", "rafale-erreurs", "--format", "csv",
-                             "--fields", "level,host", "--quiet")
+        code, out, err = run(
+            "--rule", "erreur-lente", "--rule", "rafale-erreurs", "--format", "csv", "--fields", "level,host", "--quiet"
+        )
         self.assertEqual(code, 0, err)
         lignes = list(csv.reader(io.StringIO(out)))
-        self.assertEqual(lignes[0], ["regle", "type", "debut", "fin", "duree_s", "cle", "nb_entrees", "fichier_debut",
-                                     "ligne_debut", "fichier_fin", "ligne_fin", "entrees", "level", "host"])
+        self.assertEqual(
+            lignes[0],
+            [
+                "regle",
+                "type",
+                "debut",
+                "fin",
+                "duree_s",
+                "cle",
+                "nb_entrees",
+                "fichier_debut",
+                "ligne_debut",
+                "fichier_fin",
+                "ligne_fin",
+                "entrees",
+                "level",
+                "host",
+            ],
+        )
         genres = {(l[0], l[1]) for l in lignes[1:]}
         self.assertEqual(genres, {("erreur-lente", "entree"), ("rafale-erreurs", "rafale")})
         entree = next(l for l in lignes[1:] if l[1] == "entree")
@@ -136,9 +170,11 @@ class TestRunErreurs(unittest.TestCase):
 
 class TestRunInteraction(unittest.TestCase):
     def test_arret_demande_apres_le_seuil(self) -> None:
-        with mock.patch.object(interaction, "est_interactif", return_value=True), \
-                mock.patch.object(interaction, "SEUIL_RESULTATS", 2), \
-                mock.patch.object(interaction, "continuer_apres", return_value=False) as demande:
+        with (
+            mock.patch.object(interaction, "est_interactif", return_value=True),
+            mock.patch.object(interaction, "SEUIL_RESULTATS", 2),
+            mock.patch.object(interaction, "continuer_apres", return_value=False) as demande,
+        ):
             code, out, err = run("--rule", "rafale-erreurs", "--rule", "requete-sans-reponse")
         self.assertEqual(code, 0)
         self.assertEqual(demande.call_count, 1)
@@ -146,9 +182,11 @@ class TestRunInteraction(unittest.TestCase):
         self.assertNotIn("== requete-sans-reponse", out.split("== rafale-erreurs")[-1].split("→")[-1])
 
     def test_yes_ne_pose_pas_la_question(self) -> None:
-        with mock.patch.object(interaction, "est_interactif", return_value=True), \
-                mock.patch.object(interaction, "SEUIL_RESULTATS", 1), \
-                mock.patch.object(interaction, "continuer_apres") as demande:
+        with (
+            mock.patch.object(interaction, "est_interactif", return_value=True),
+            mock.patch.object(interaction, "SEUIL_RESULTATS", 1),
+            mock.patch.object(interaction, "continuer_apres") as demande,
+        ):
             code, _, _ = run("--rule", "rafale-erreurs", "--yes", "--quiet")
         self.assertEqual(code, 0)
         demande.assert_not_called()

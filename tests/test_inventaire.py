@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.inventaire (fichiers choisis dépliés pour la page d'accueil)."""
+
 import os
 import tempfile
 import unittest
@@ -11,10 +12,10 @@ class TestInventaire(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.racine = self.tmp.name
         self.ecrire("logs/a.log", "abc\n")
-        self.ecrire("logs/b.LOG", "")             # fichier vide, motif sans tenir compte des majuscules
-        self.ecrire("logs/notes.txt", "xx")       # pas un .log : ignoré dans un dossier
-        self.ecrire("logs/sous/c.log", "12345")   # sous-dossier : seulement en récursif
-        self.ecrire("logs/.cache.log", "z")       # caché : jamais
+        self.ecrire("logs/b.LOG", "")  # fichier vide, motif sans tenir compte des majuscules
+        self.ecrire("logs/notes.txt", "xx")  # pas un .log : ignoré dans un dossier
+        self.ecrire("logs/sous/c.log", "12345")  # sous-dossier : seulement en récursif
+        self.ecrire("logs/.cache.log", "z")  # caché : jamais
         self.ecrire("vide/lisezmoi.txt", "")
 
     def tearDown(self) -> None:
@@ -46,7 +47,9 @@ class TestInventaire(unittest.TestCase):
         self.assertEqual([os.path.basename(f["chemin"]) for f in d["fichiers"]], ["notes.txt", "a.log"])
 
     def test_doublons_comptes_une_fois(self) -> None:
-        d = inventorier([self.chemin("logs/a.log"), self.chemin("logs"), "  " + self.chemin("logs/a.log") + "  "], False)
+        d = inventorier(
+            [self.chemin("logs/a.log"), self.chemin("logs"), "  " + self.chemin("logs/a.log") + "  "], False
+        )
         self.assertEqual(d["nombre"], 2)
         self.assertEqual([os.path.basename(f["chemin"]) for f in d["fichiers"]], ["a.log", "b.LOG"])
 
@@ -58,11 +61,13 @@ class TestInventaire(unittest.TestCase):
         self.assertEqual(messages[absent], "introuvable")
         self.assertEqual(messages[motif], "aucun fichier ne correspond à ce motif")
         self.assertIn("aucun fichier correspondant à *.log", messages[vide])
-        self.assertEqual(len(d["problemes"]), 3)   # la ligne vide est ignorée
+        self.assertEqual(len(d["problemes"]), 3)  # la ligne vide est ignorée
 
     def test_rien_de_saisi(self) -> None:
-        self.assertEqual(inventorier([], False),
-                         {"fichiers": [], "nombre": 0, "octets": 0, "tronque": False, "partiel": False, "problemes": []})
+        self.assertEqual(
+            inventorier([], False),
+            {"fichiers": [], "nombre": 0, "octets": 0, "tronque": False, "partiel": False, "problemes": []},
+        )
         self.assertEqual(inventorier(["", "   "], True)["nombre"], 0)
 
     def test_liste_bornee_mais_totaux_complets(self) -> None:
@@ -73,7 +78,7 @@ class TestInventaire(unittest.TestCase):
     def test_compte_plafonne(self) -> None:
         d = inventorier([self.chemin("logs"), self.chemin("logs/notes.txt")], True, plafond=2)
         self.assertEqual((d["nombre"], d["octets"], d["partiel"]), (2, 4, True))
-        self.assertEqual(len(d["fichiers"]), 2)   # notes.txt, après le plafond, n'est pas examiné
+        self.assertEqual(len(d["fichiers"]), 2)  # notes.txt, après le plafond, n'est pas examiné
 
     @unittest.skipUnless(hasattr(os, "symlink"), "liens symboliques indisponibles")
     def test_liens_symboliques(self) -> None:
@@ -85,12 +90,15 @@ class TestInventaire(unittest.TestCase):
         except OSError:
             self.skipTest("création de liens refusée sur ce système de fichiers")
         d = inventorier([self.chemin("logs/a.log"), lien, casse], False)
-        self.assertEqual(d["nombre"], 1)   # même fichier par son lien : compté une fois
+        self.assertEqual(d["nombre"], 1)  # même fichier par son lien : compté une fois
         self.assertEqual(d["problemes"], [{"ligne": casse, "message": "introuvable"}])
 
     def test_illisible(self) -> None:
         from unittest import mock
-        with mock.patch("analyseur_logs.inventaire.os.stat", side_effect=PermissionError(13, "Permission non accordée")):
+
+        with mock.patch(
+            "analyseur_logs.inventaire.os.stat", side_effect=PermissionError(13, "Permission non accordée")
+        ):
             d = inventorier([self.chemin("logs/a.log")], False)
         self.assertEqual(d["nombre"], 0)
         self.assertIn("illisible : ", d["problemes"][0]["message"])

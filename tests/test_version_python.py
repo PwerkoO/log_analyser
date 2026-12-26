@@ -1,4 +1,5 @@
 """Version minimale de Python (3.12, la cible) : vérifiée à l'import du paquet, avec un message clair."""
+
 import os
 import subprocess
 import sys
@@ -12,8 +13,9 @@ SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 def importer_sous(version: str) -> "subprocess.CompletedProcess[str]":
     """Importe le paquet dans un processus neuf où `sys.version_info` est remplacé par `version`."""
     code = "import sys; sys.version_info = %s; import analyseur_logs; print('importé')" % version
-    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30,
-                          env=dict(os.environ, PYTHONPATH=SRC))
+    return subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=30, env=dict(os.environ, PYTHONPATH=SRC)
+    )
 
 
 class TestVersionPython(unittest.TestCase):

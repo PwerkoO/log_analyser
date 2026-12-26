@@ -12,6 +12,7 @@ séquentiel et en parallèle. Toutes les classes sont de simples objets de modul
   (erreur relative ≤ 1 %), sans hasard, fusion exacte.
 - `Serie` : cases de temps alignées sur 1970 (heure naïve, pas de fuseau), au plus `max_buckets`.
 """
+
 import math
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -23,9 +24,9 @@ from analyseur_logs.recherche import DemandeRecherche, predicat_de_selection
 from analyseur_logs.windows import microsecondes_de
 
 PERCENTILES = (50, 90, 95, 99)
-_GAMMA = 1.01 / 0.99                  # rapport de deux bornes de cases voisines : erreur relative ≤ 1 %
+_GAMMA = 1.01 / 0.99  # rapport de deux bornes de cases voisines : erreur relative ≤ 1 %
 _LOG_GAMMA = math.log(_GAMMA)
-MAX_CASES_REMPLIES = 2000             # au-delà, la série n'est pas complétée par des zéros
+MAX_CASES_REMPLIES = 2000  # au-delà, la série n'est pas complétée par des zéros
 
 
 class Frequences:
@@ -34,10 +35,10 @@ class Frequences:
     def __init__(self, max_keys: int) -> None:
         self.max_keys = max_keys
         self.compteurs = {}  # type: Dict[Any, int]
-        self.sans_valeur = 0       # entrées où le champ est absent ou invalide
-        self.total = 0             # entrées avec une valeur
-        self.erreur_max = 0        # chaque compte est un minorant, à `erreur_max` près
-        self.approx = False        # le plafond a été atteint : plus de garantie d'exactitude
+        self.sans_valeur = 0  # entrées où le champ est absent ou invalide
+        self.total = 0  # entrées avec une valeur
+        self.erreur_max = 0  # chaque compte est un minorant, à `erreur_max` près
+        self.approx = False  # le plafond a été atteint : plus de garantie d'exactitude
 
     def ajouter(self, valeur: Any) -> None:
         if valeur is None:
@@ -49,7 +50,7 @@ class Frequences:
             compteurs[valeur] += 1
         elif len(compteurs) < self.max_keys:
             compteurs[valeur] = 1
-        else:   # table pleine : la nouvelle valeur et un exemplaire de chaque valeur gardée s'annulent
+        else:  # table pleine : la nouvelle valeur et un exemplaire de chaque valeur gardée s'annulent
             self.approx = True
             self.erreur_max += 1
             self.compteurs = {k: n - 1 for k, n in compteurs.items() if n > 1}
@@ -118,13 +119,13 @@ class Resume:
         if not self.n:
             return None
         rang = max(1, math.ceil(q / 100.0 * self.n))
-        if rang <= 1:   # le plus petit et le plus grand sont connus exactement
+        if rang <= 1:  # le plus petit et le plus grand sont connus exactement
             return self.minimum
         if rang >= self.n:
             return self.maximum
         cumul = 0
         trouve = None  # type: Optional[float]
-        for case in sorted(self._negatifs, reverse=True):   # le plus négatif = la plus grande magnitude
+        for case in sorted(self._negatifs, reverse=True):  # le plus négatif = la plus grande magnitude
             cumul += self._negatifs[case]
             if cumul >= rang:
                 trouve = -self._representant(case)
@@ -167,7 +168,7 @@ class Serie:
         self.pas = pas
         self.max_buckets = max_buckets
         self.cases = {}  # type: Dict[int, int]     # début de case (µs) -> nombre d'entrées
-        self.hors_plafond = 0                        # entrées de nouvelles cases refusées par le plafond
+        self.hors_plafond = 0  # entrées de nouvelles cases refusées par le plafond
 
     def ajouter(self, t: int) -> None:
         debut = t // self.pas * self.pas
@@ -206,10 +207,11 @@ class Serie:
 class Agregat:
     """Tout ce que `stats` calcule pour un fichier, ou pour un ensemble de fichiers une fois fusionné."""
 
-    def __init__(self, count_by: Tuple[str, ...], summary: Tuple[str, ...], pas: Optional[int],
-                 max_keys: int, max_buckets: int) -> None:
-        self.entrees = 0              # entrées retenues par le critère (et la période)
-        self.sans_date = 0            # retenues, mais sans date valide (hors série ; exclues si période)
+    def __init__(
+        self, count_by: Tuple[str, ...], summary: Tuple[str, ...], pas: Optional[int], max_keys: int, max_buckets: int
+    ) -> None:
+        self.entrees = 0  # entrées retenues par le critère (et la période)
+        self.sans_date = 0  # retenues, mais sans date valide (hors série ; exclues si période)
         self.frequences = {nom: Frequences(max_keys) for nom in count_by}  # type: Dict[str, Frequences]
         self.resumes = {nom: Resume() for nom in summary}  # type: Dict[str, Resume]
         self.serie = Serie(pas, max_buckets) if pas is not None else None  # type: Optional[Serie]
@@ -227,11 +229,13 @@ class Agregat:
 
 # ------------------------------------------------------------------ collecte (côté moteur)
 
+
 @dataclass(frozen=True)
 class DemandeStats:
     """Demande brute de `stats` (CLI ou interface) : données simples, picklables (recompilées par processus)."""
-    critere: DemandeRecherche = field(default_factory=DemandeRecherche)   # match, regles, depuis, jusqua
-    parametres: Dict[str, Any] = field(default_factory=dict)             # clés de config.CLES_STATS (facultatives)
+
+    critere: DemandeRecherche = field(default_factory=DemandeRecherche)  # match, regles, depuis, jusqua
+    parametres: Dict[str, Any] = field(default_factory=dict)  # clés de config.CLES_STATS (facultatives)
 
 
 class CalculStats:
@@ -240,10 +244,12 @@ class CalculStats:
     def __init__(self, profil: Profil, demande: DemandeStats) -> None:
         critere = demande.critere
         if (critere.depuis is not None or critere.jusqua is not None) and profil.timestamp_field is None:
-            raise ErreurConfig("stats", [ErreurValidation(
-                "(profil)", "une période (--from, --to) exige un timestamp_field dans le profil")])
+            raise ErreurConfig(
+                "stats",
+                [ErreurValidation("(profil)", "une période (--from, --to) exige un timestamp_field dans le profil")],
+            )
         self.profil = profil
-        self.params = valider_stats(profil, demande.parametres, "stats")   # type: ParamStats
+        self.params = valider_stats(profil, demande.parametres, "stats")  # type: ParamStats
         self.selection = valider_selection(profil, critere.donnees(), "stats")
         self.predicat = predicat_de_selection(self.selection)
         self.depuis, self.jusqua = critere.depuis, critere.jusqua
@@ -256,17 +262,21 @@ class CalculStats:
 
     def collecte(self, agregat: Agregat) -> Callable[..., Callable[[Entree], bool]]:
         """Collecte à passer à `moteur.Moteur` (paramètre `collecte`), qui remplit `agregat`."""
-        def fabrique(stats: Statistiques, sortie: Sortie, fichier: int,
-                     temps: Callable[[Entree], int]) -> Callable[[Entree], bool]:
+
+        def fabrique(
+            stats: Statistiques, sortie: Sortie, fichier: int, temps: Callable[[Entree], int]
+        ) -> Callable[[Entree], bool]:
             return self._etape(agregat, temps)
+
         return fabrique
 
     def _etape(self, agregat: Agregat, temps: Callable[[Entree], int]) -> Callable[[Entree], bool]:
         predicat, depuis, jusqua = self.predicat, self.depuis, self.jusqua
         bornee = depuis is not None or jusqua is not None
         serie = agregat.serie
-        frequences = tuple([(agregat.frequences[nom].ajouter, _lecteur_cle(nom, self.types[nom]))
-                            for nom in self.params.count_by])
+        frequences = tuple(
+            [(agregat.frequences[nom].ajouter, _lecteur_cle(nom, self.types[nom])) for nom in self.params.count_by]
+        )
         resumes = tuple([(agregat.resumes[nom].ajouter, nom) for nom in self.params.summary])
 
         def collecter(e: Entree) -> bool:
@@ -275,7 +285,7 @@ class CalculStats:
             if e.horodatage is None:
                 agregat.sans_date += 1
                 if bornee:
-                    return False   # impossible à placer dans la période
+                    return False  # impossible à placer dans la période
             else:
                 t = temps(e)
                 if bornee and ((depuis is not None and t < depuis) or (jusqua is not None and t >= jusqua)):
@@ -288,15 +298,18 @@ class CalculStats:
                 ajouter(lire(champs))
             for ajouter, nom in resumes:
                 ajouter(champs.get(nom))
-            return False   # une statistique ne compte pas comme une sélection de règle
+            return False  # une statistique ne compte pas comme une sélection de règle
+
         return collecter
 
 
 def _lecteur_cle(nom: str, type_: str) -> Callable[[Dict[str, Any]], Any]:
     """Valeur d'un champ comptée par valeur : texte tronqué à `LONGUEUR_EXTRAIT`, entier tel quel."""
     if type_ == "str":
+
         def texte(champs: Dict[str, Any]) -> Any:
             v = champs.get(nom)
             return None if v is None else v[:LONGUEUR_EXTRAIT]
+
         return texte
     return lambda champs: champs.get(nom)

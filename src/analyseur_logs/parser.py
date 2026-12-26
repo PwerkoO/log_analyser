@@ -10,6 +10,7 @@ caractères gardés), des compteurs et au plus `unmatched_limit` éléments non 
 de plus de `max_line_length` caractères est coupée : son début est gardé, le reste est lu par
 morceaux et jeté (`Statistiques.lignes_coupees`), sans changer la numérotation des lignes.
 """
+
 import datetime
 import io
 import os
@@ -25,7 +26,7 @@ RAISONS = ("orpheline", "date", "niveau")
 LONGUEUR_EXTRAIT = 200
 TAILLE_TAMPON = 1024 * 1024
 CADENCE_SUIVI = 0x10000  # `suivi` est appelé toutes les 65 536 lignes
-TAILLE_AVALEE = 65536    # caractères lus à la fois pour jeter la fin d'une ligne coupée
+TAILLE_AVALEE = 65536  # caractères lus à la fois pour jeter la fin d'une ligne coupée
 
 
 class ErreurLecture(Exception):
@@ -58,45 +59,48 @@ class ArretStrict(Exception):
 @dataclass(frozen=True)
 class NonReconnu:
     ligne: int
-    raison: str     # un élément de RAISONS
+    raison: str  # un élément de RAISONS
     detail: str
-    extrait: str    # début de la ligne, 200 caractères au plus
+    extrait: str  # début de la ligne, 200 caractères au plus
 
 
 @dataclass
 class Statistiques:
     """Compteurs mis à jour en place pendant le flux ; définitifs quand le flux est épuisé."""
+
     source: str
     lignes: int = 0
     entrees: int = 0
     tronquees: int = 0
-    lignes_coupees: int = 0                 # lignes de plus de `max_line_length` caractères (début gardé, fin jetée)
-    desordre: int = 0                       # entrées à horodatage valide plus anciennes que la plus récente déjà vue
-                                            # (celles au niveau invalide comptent, celles à la date invalide non)
-    octets_lus: int = 0                     # position dans le fichier (progression), approximative
+    lignes_coupees: int = 0  # lignes de plus de `max_line_length` caractères (début gardé, fin jetée)
+    desordre: int = 0  # entrées à horodatage valide plus anciennes que la plus récente déjà vue
+    # (celles au niveau invalide comptent, celles à la date invalide non)
+    octets_lus: int = 0  # position dans le fichier (progression), approximative
     octets_total: int = 0
-    modifie_ns: Optional[int] = None        # date de modification du fichier à l'ouverture (nanosecondes)
+    modifie_ns: Optional[int] = None  # date de modification du fichier à l'ouverture (nanosecondes)
     non_reconnus: Dict[str, int] = field(default_factory=lambda: {r: 0 for r in RAISONS})
-    elements: List[NonReconnu] = field(default_factory=list)   # mode `liste` seulement
-    exemples: Dict[str, NonReconnu] = field(default_factory=dict)   # première ligne de chaque raison (bilan)
-    invalides: Dict[str, int] = field(default_factory=dict)    # champs de start_line et d'`extract` (moteur)
-    selections: Dict[str, int] = field(default_factory=dict)   # par règle d'entrée (rempli par le moteur)
-    sans_cle: Dict[str, int] = field(default_factory=dict)     # entrées sans clé group_by / correlate
-    evenements: int = 0                                        # événements émis pour fenêtres, séquences et recherches
-    cles_coupees: int = 0                                      # valeurs de group_by / correlate coupées à max_key_length
-    sans_date: int = 0                                         # recherche : entrées qui correspondent mais sans date valide
-    horodatage_max: Optional[datetime.datetime] = None         # date valide la plus récente lue (fin de flux des séquences)
-    horodatage_min: Optional[datetime.datetime] = None         # date valide la plus ancienne lue (début de période des contrôles)
+    elements: List[NonReconnu] = field(default_factory=list)  # mode `liste` seulement
+    exemples: Dict[str, NonReconnu] = field(default_factory=dict)  # première ligne de chaque raison (bilan)
+    invalides: Dict[str, int] = field(default_factory=dict)  # champs de start_line et d'`extract` (moteur)
+    selections: Dict[str, int] = field(default_factory=dict)  # par règle d'entrée (rempli par le moteur)
+    sans_cle: Dict[str, int] = field(default_factory=dict)  # entrées sans clé group_by / correlate
+    evenements: int = 0  # événements émis pour fenêtres, séquences et recherches
+    cles_coupees: int = 0  # valeurs de group_by / correlate coupées à max_key_length
+    sans_date: int = 0  # recherche : entrées qui correspondent mais sans date valide
+    horodatage_max: Optional[datetime.datetime] = None  # date valide la plus récente lue (fin de flux des séquences)
+    horodatage_min: Optional[datetime.datetime] = (
+        None  # date valide la plus ancienne lue (début de période des contrôles)
+    )
 
 
 @dataclass
 class Entree:
-    source: str                             # fichier d'origine
-    lineno: int                             # numéro de la première ligne (comme `grep -n`)
-    lignes: List[str]                       # lignes gardées, sans fin de ligne ; lignes[0] = première
-    nb_lignes: int                          # lignes lues (>= len(lignes) si tronquée)
+    source: str  # fichier d'origine
+    lineno: int  # numéro de la première ligne (comme `grep -n`)
+    lignes: List[str]  # lignes gardées, sans fin de ligne ; lignes[0] = première
+    nb_lignes: int  # lignes lues (>= len(lignes) si tronquée)
     tronquee: bool
-    champs: Dict[str, Any]                  # groupes de start_line typés ; None si absent ou invalide
+    champs: Dict[str, Any]  # groupes de start_line typés ; None si absent ou invalide
     horodatage: Optional[datetime.datetime]
     date_invalide: bool
     niveau_invalide: bool
@@ -129,6 +133,7 @@ class Entree:
 
 # ------------------------------------------------------------------ ouverture
 
+
 def ouvrir_log(chemin: str, profil: Profil) -> TextIO:
     """Ouvre `chemin` en texte : encodage du profil, octets invalides remplacés, seul `\\n` coupe."""
     try:
@@ -140,8 +145,7 @@ def ouvrir_log(chemin: str, profil: Profil) -> TextIO:
     if stat.S_ISDIR(etat.st_mode):
         raise ErreurLecture(chemin, "c'est un dossier, pas un fichier")
     try:
-        return open(chemin, encoding=profil.encodage_lecture, errors="replace", newline="\n",
-                    buffering=TAILLE_TAMPON)
+        return open(chemin, encoding=profil.encodage_lecture, errors="replace", newline="\n", buffering=TAILLE_TAMPON)
     except OSError as e:
         raise ErreurLecture(chemin, "lecture impossible : %s" % (e.strerror or e))
 
@@ -208,6 +212,7 @@ def ligne_bornee(flux: TextIO, maximum: int) -> Optional[Tuple[str, bool]]:
 
 # ------------------------------------------------------------------ découpage
 
+
 def _convertisseurs(profil: Profil) -> List[Tuple[str, Callable[[str], Optional[Any]], bool]]:
     """(groupe, fonction, est l'horodatage) pour les groupes qui ne sont pas du texte."""
     liste = []  # type: List[Tuple[str, Callable[[str], Optional[Any]], bool]]
@@ -219,9 +224,13 @@ def _convertisseurs(profil: Profil) -> List[Tuple[str, Callable[[str], Optional[
     return liste
 
 
-def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
-                 suivi: Optional[Callable[[], None]] = None,
-                 avaler: Optional[Callable[[], None]] = None) -> Iterator[Entree]:
+def lire_entrees(
+    profil: Profil,
+    lignes: Iterable[str],
+    stats: Statistiques,
+    suivi: Optional[Callable[[], None]] = None,
+    avaler: Optional[Callable[[], None]] = None,
+) -> Iterator[Entree]:
     """Découpe un flux de lignes en entrées typées ; lève `ArretStrict` en mode strict.
 
     `lignes` est n'importe quel itérable de lignes avec ou sans fin de ligne (fichier
@@ -233,10 +242,10 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
     match = profil.start_line.match
     max_lignes = profil.max_entry_lines
     max_ligne = profil.max_line_length
-    lecture = max_ligne + 2        # `\r\n` compris : une ligne de `max_ligne` caractères tient
+    lecture = max_ligne + 2  # `\r\n` compris : une ligne de `max_ligne` caractères tient
     max_caracteres = profil.max_entry_length
-    taille = 0                     # caractères gardés dans l'entrée en cours
-    plein = False                  # une ligne a été refusée : l'entrée ne garde plus rien
+    taille = 0  # caractères gardés dans l'entrée en cours
+    plein = False  # une ligne a été refusée : l'entrée ne garde plus rien
     convertir = _convertisseurs(profil)
     niveaux = profil.levels
     champ_horodatage = profil.timestamp_field
@@ -266,7 +275,7 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
             suivi()
         coupee = False
         if avaler is not None and len(ligne) >= lecture and not ligne.endswith("\n"):
-            avaler()   # la lecture s'est arrêtée au milieu de la ligne
+            avaler()  # la lecture s'est arrêtée au milieu de la ligne
             coupee = True
         if ligne.endswith("\n"):
             ligne = ligne[:-1]
@@ -284,8 +293,7 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
             else:
                 courante.nb_lignes += 1
                 # un refus verrouille l'entrée : les lignes suivantes ne sont plus gardées (comme `relecture`)
-                garde = (not plein and len(courante.lignes) < max_lignes
-                         and taille + len(ligne) <= max_caracteres)
+                garde = not plein and len(courante.lignes) < max_lignes and taille + len(ligne) <= max_caracteres
                 if not garde:
                     plein = True
                 if garde:
@@ -333,8 +341,7 @@ def lire_entrees(profil: Profil, lignes: Iterable[str], stats: Statistiques,
         elif niveau_invalide:
             signaler(numero, "niveau", _detail_niveau(champs.get(champ_niveau)), ligne)
 
-        courante = Entree(source, numero, [ligne], 1, coupee, champs, horodatage, date_invalide,
-                          niveau_invalide)
+        courante = Entree(source, numero, [ligne], 1, coupee, champs, horodatage, date_invalide, niveau_invalide)
         taille = len(ligne)
         plein = False
         if coupee:

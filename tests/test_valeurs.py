@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.valeurs : durées et formats de date."""
+
 import datetime
 import unittest
 import warnings
@@ -9,8 +10,7 @@ from analyseur_logs.valeurs import convertisseur, en_secondes, lire_duree, valid
 
 class TestLireDuree(unittest.TestCase):
     def test_durees_valides(self) -> None:
-        attendus = {"1.5ms": 0.0015, "1min": 60.0, "2d": 172800.0, "500ms": 0.5,
-                    "0s": 0.0, "3h": 10800.0, "10s": 10.0}
+        attendus = {"1.5ms": 0.0015, "1min": 60.0, "2d": 172800.0, "500ms": 0.5, "0s": 0.0, "3h": 10800.0, "10s": 10.0}
         for texte, attendu in attendus.items():
             with self.subTest(texte=texte):
                 self.assertAlmostEqual(lire_duree(texte) or 0.0, attendu)
@@ -21,8 +21,7 @@ class TestLireDuree(unittest.TestCase):
         self.assertEqual(lire_duree("0s"), 0)
 
     def test_durees_refusees(self) -> None:
-        for texte in ["10", "10 s", "1e3s", "٣s", "10s\n", "", "-5s", "5S", "s", ".5s",
-                      "5.s", " 10s", "10sec", "1,5s"]:
+        for texte in ["10", "10 s", "1e3s", "٣s", "10s\n", "", "-5s", "5S", "s", ".5s", "5.s", " 10s", "10sec", "1,5s"]:
             with self.subTest(texte=texte):
                 self.assertIsNone(lire_duree(texte))
 
@@ -47,8 +46,7 @@ class TestEnSecondes(unittest.TestCase):
 
 class TestValiderFormatDate(unittest.TestCase):
     def test_formats_valides(self) -> None:
-        for fmt in ["%Y-%m-%d %H:%M:%S", "%d/%m/%Y %H:%M:%S,%f", "%b %d %H:%M:%S", "100%%",
-                    "texte sans directive"]:
+        for fmt in ["%Y-%m-%d %H:%M:%S", "%d/%m/%Y %H:%M:%S,%f", "%b %d %H:%M:%S", "100%%", "texte sans directive"]:
             with self.subTest(fmt=fmt):
                 self.assertIsNone(valider_format_date(fmt))
 
@@ -88,8 +86,7 @@ class TestConvertisseurEntier(unittest.TestCase):
 
     def test_entiers_refuses(self) -> None:
         f = _conv("int")
-        for texte in ["1_000", "\u0661\u0662", " 5", "5 ", "", "1.5", "0x10", "1e3", "-", "+",
-                      "5\n", "nan"]:
+        for texte in ["1_000", "\u0661\u0662", " 5", "5 ", "", "1.5", "0x10", "1e3", "-", "+", "5\n", "nan"]:
             with self.subTest(texte=texte):
                 self.assertIsNone(f(texte))
 
@@ -113,7 +110,6 @@ class TestConvertisseurFlottant(unittest.TestCase):
         self.assertEqual(f("3"), 3.0)
         self.assertIsNone(f("1.5"))
         self.assertIsNone(f("1,5,2"))
-
 
     def test_flottants_avec_exposant(self) -> None:
         # Notation de Java (`Double.toString`) pour les très petits ou très grands nombres : option `exponent`.
@@ -144,7 +140,7 @@ class TestNombresDemesures(unittest.TestCase):
     def test_64_chiffres_valide_pour_int(self) -> None:
         texte = "1" + "0" * 63
         self.assertEqual(len(texte), 64)
-        self.assertEqual(_conv("int")(texte), 10 ** 63)
+        self.assertEqual(_conv("int")(texte), 10**63)
 
     def test_65_chiffres_invalide_pour_int(self) -> None:
         self.assertIsNone(_conv("int")("1" + "0" * 64))
@@ -184,8 +180,7 @@ class TestConvertisseurDureeDateTexte(unittest.TestCase):
         bon, mauvais = "2026-02-28 10:00:00", "2026-02-29 10:00:00"
         attendu = [datetime.datetime(2026, 2, 28, 10, 0, 0), None]
         for _ in range(3):
-            self.assertEqual([f(bon), f(bon), f(mauvais), f(mauvais)],
-                             [attendu[0], attendu[0], None, None])
+            self.assertEqual([f(bon), f(bon), f(mauvais), f(mauvais)], [attendu[0], attendu[0], None, None])
 
     def test_date_caches_independants_entre_fonctions(self) -> None:
         a = _conv("date", format_date="%Y-%m-%d")

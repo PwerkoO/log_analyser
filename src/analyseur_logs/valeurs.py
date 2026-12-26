@@ -4,6 +4,7 @@ Logique pure, sans état. L'action `extract` doit convertir ses durées avec
 `en_secondes`, comme `config` convertit les littéraux (`"500ms"`) avec
 `lire_duree` : même calcul, donc pas d'écart d'arrondi à la comparaison.
 """
+
 import datetime
 import math
 import re
@@ -77,8 +78,13 @@ _ENTIER = re.compile(r"[+-]?[0-9]+")
 LONGUEUR_MAX_NOMBRE = 64  # au-delà, int et float sont invalides : même résultat sur tous les Python
 
 
-def convertisseur(type_: str, format_date: Optional[str] = None, unite: Optional[str] = None,
-                  decimal: str = ".", exposant: bool = False) -> Optional[Callable[[str], Optional[Any]]]:
+def convertisseur(
+    type_: str,
+    format_date: Optional[str] = None,
+    unite: Optional[str] = None,
+    decimal: str = ".",
+    exposant: bool = False,
+) -> Optional[Callable[[str], Optional[Any]]]:
     """Fonction texte -> valeur typée (None si invalide) pour un type de champ ; None pour `str`.
 
     Stricte : chiffres ASCII seulement, 64 caractères au plus, ni `_`, ni espaces, ni exposant (sauf `exposant`
@@ -87,19 +93,24 @@ def convertisseur(type_: str, format_date: Optional[str] = None, unite: Optional
     les deux convertissent exactement de la même façon.
     """
     if type_ == "int":
+
         def en_entier(texte: str) -> Optional[int]:
             if len(texte) > LONGUEUR_MAX_NOMBRE or _ENTIER.fullmatch(texte) is None:
                 return None
             return int(texte)
+
         return en_entier
     if type_ == "float":
-        modele = re.compile(r"[+-]?[0-9]+(?:" + re.escape(decimal) + r"[0-9]+)?" + (r"(?:[eE][+-]?[0-9]+)?" if exposant else ""))
+        modele = re.compile(
+            r"[+-]?[0-9]+(?:" + re.escape(decimal) + r"[0-9]+)?" + (r"(?:[eE][+-]?[0-9]+)?" if exposant else "")
+        )
 
         def en_flottant(texte: str) -> Optional[float]:
             if len(texte) > LONGUEUR_MAX_NOMBRE or modele.fullmatch(texte) is None:
                 return None
             nombre = float(texte.replace(decimal, ".")) if decimal != "." else float(texte)
             return nombre if math.isfinite(nombre) else None
+
         return en_flottant
     if type_ == "duration":
         unite_effective = unite or "s"
@@ -118,5 +129,6 @@ def convertisseur(type_: str, format_date: Optional[str] = None, unite: Optional
                 resultat = None
             derniere[0], derniere[1] = texte, resultat
             return resultat
+
         return en_date
     return None

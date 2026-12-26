@@ -1,4 +1,5 @@
 """Profil retrouvé par son nom : variable SENTINELLE_PROFILS, chemin inchangé, commande `profils`."""
+
 import contextlib
 import io
 import os
@@ -48,7 +49,7 @@ class TestProfils(unittest.TestCase):
 
     def test_chemin_inchange(self) -> None:
         self.assertEqual(resoudre_profil(EXEMPLE, {}), EXEMPLE)
-        self.assertEqual(resoudre_profil("inconnu.json", self.env), "inconnu.json")   # .json : un chemin
+        self.assertEqual(resoudre_profil("inconnu.json", self.env), "inconnu.json")  # .json : un chemin
         self.assertEqual(resoudre_profil("sous/dossier", self.env), "sous/dossier")
 
     def test_nom_introuvable(self) -> None:
@@ -87,18 +88,19 @@ class TestProfils(unittest.TestCase):
         self.assertIn("aucun dossier de profils", out)
 
 
-
 class TestAncienneVariable(unittest.TestCase):
     """`ANALYSEUR_LOGS_PROFILS`, nom d'avant le renommage en Sentinelle : lu si `SENTINELLE_PROFILS` manque."""
 
     def test_repli_et_priorite(self) -> None:
         from analyseur_logs.profils import ANCIENNE_VARIABLE
+
         self.assertEqual(dossiers_profils({ANCIENNE_VARIABLE: "/vieux"}), ["/vieux"])
         self.assertEqual(dossiers_profils({ANCIENNE_VARIABLE: "/vieux", VARIABLE: "/neuf"}), ["/neuf"])
-        self.assertEqual(dossiers_profils({ANCIENNE_VARIABLE: "/vieux", VARIABLE: ""}), [])   # la nouvelle, même vide
+        self.assertEqual(dossiers_profils({ANCIENNE_VARIABLE: "/vieux", VARIABLE: ""}), [])  # la nouvelle, même vide
 
     def test_avertissement(self) -> None:
         from analyseur_logs.profils import ANCIENNE_VARIABLE, avertissement_ancienne_variable
+
         message = avertissement_ancienne_variable({ANCIENNE_VARIABLE: "/vieux"}) or ""
         self.assertIn("renommez-la SENTINELLE_PROFILS", message)
         self.assertIsNone(avertissement_ancienne_variable({ANCIENNE_VARIABLE: "/vieux", VARIABLE: "/neuf"}))
@@ -106,6 +108,7 @@ class TestAncienneVariable(unittest.TestCase):
 
     def test_cli_avertit_seulement_pour_un_nom(self) -> None:
         from analyseur_logs.profils import ANCIENNE_VARIABLE
+
         with tempfile.TemporaryDirectory() as tmp:
             with open(os.path.join(tmp, "p.json"), "w", encoding="utf-8") as f:
                 f.write("{}")
@@ -114,7 +117,7 @@ class TestAncienneVariable(unittest.TestCase):
             with mock.patch.dict(os.environ, sans_neuve, clear=True):
                 _, _, err = lancer(["check", "p"], {})
                 self.assertIn("attention : %s est l'ancien nom" % ANCIENNE_VARIABLE, err)
-                self.assertIn("p.json", err)   # le profil a bien été trouvé par l'ancien nom (JSON vide refusé)
+                self.assertIn("p.json", err)  # le profil a bien été trouvé par l'ancien nom (JSON vide refusé)
                 _, _, err = lancer(["check", os.path.join(tmp, "p.json")], {})
                 self.assertNotIn("ancien nom", err)
                 _, _, err = lancer(["profils"], {})
@@ -124,10 +127,14 @@ class TestAncienneVariable(unittest.TestCase):
 class TestRaisonSansProfil(unittest.TestCase):
     def test_trois_cas_et_aucun(self) -> None:
         from analyseur_logs.profils import raison_sans_profil
+
         with tempfile.TemporaryDirectory() as tmp:
-            for env, attendu in (({}, "n'est pas définie"), ({"SENTINELLE_PROFILS": ""}, "n'est pas définie"),
-                                 ({"SENTINELLE_PROFILS": os.path.join(tmp, "absent")}, "dossier introuvable"),
-                                 ({"SENTINELLE_PROFILS": tmp}, "aucun profil (*.json)")):
+            for env, attendu in (
+                ({}, "n'est pas définie"),
+                ({"SENTINELLE_PROFILS": ""}, "n'est pas définie"),
+                ({"SENTINELLE_PROFILS": os.path.join(tmp, "absent")}, "dossier introuvable"),
+                ({"SENTINELLE_PROFILS": tmp}, "aucun profil (*.json)"),
+            ):
                 message = raison_sans_profil(env) or ""
                 self.assertIn(attendu, message, env)
                 self.assertIn("lecture seule dans l'onglet Règles", message)

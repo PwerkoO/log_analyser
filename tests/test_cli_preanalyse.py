@@ -1,4 +1,5 @@
 """Sous-commande `pre-analyse` : verdicts, options, codes de sortie, rendu."""
+
 import contextlib
 import io
 import json
@@ -40,8 +41,12 @@ class Base(unittest.TestCase):
 
 class TestCommande(Base):
     def test_ok_et_ko_avec_detail_seulement_pour_les_ko(self) -> None:
-        profil = self.profil([interdit("erreurs", rule="erreurs", description="pas d'erreur"),
-                              interdit("rien", match={"field": "message", "equals": "absent"})])
+        profil = self.profil(
+            [
+                interdit("erreurs", rule="erreurs", description="pas d'erreur"),
+                interdit("rien", match={"field": "message", "equals": "absent"}),
+            ]
+        )
         log = self.ecrire("a.log", "\n".join([ligne(0), ligne(1, niveau="ERROR", message="boom")]) + "\n")
         code, out, err = lancer(["pre-analyse", profil, log, "--processes", "1", "--quiet"])
         self.assertEqual(code, CODE_OK)
@@ -58,12 +63,13 @@ class TestCommande(Base):
         ko = self.ecrire("ko.log", ligne(0, niveau="ERROR") + "\n")
         ok = self.ecrire("ok.log", ligne(0) + "\n")
         self.assertEqual(lancer(["pre-analyse", profil, ko, "--processes", "1", "--quiet"])[0], CODE_OK)
-        self.assertEqual(lancer(["pre-analyse", profil, ko, "--processes", "1", "--quiet", "--fail-on-ko"])[0],
-                         CODE_DETECTION)
+        self.assertEqual(
+            lancer(["pre-analyse", profil, ko, "--processes", "1", "--quiet", "--fail-on-ko"])[0], CODE_DETECTION
+        )
         self.assertEqual(lancer(["pre-analyse", profil, ok, "--processes", "1", "--quiet", "--fail-on-ko"])[0], CODE_OK)
 
     def test_incertain_ne_fait_pas_echouer(self) -> None:
-        profil = self.profil([interdit(rule="rafale")])   # max_groups = 1 dans le profil de test
+        profil = self.profil([interdit(rule="rafale")])  # max_groups = 1 dans le profil de test
         log = self.ecrire("a.log", "\n".join(ligne(0, k, "ERROR", host="h%d" % (k % 2)) for k in range(6)) + "\n")
         code, out, _ = lancer(["pre-analyse", profil, log, "--processes", "1", "--quiet", "--fail-on-ko"])
         self.assertEqual(code, CODE_OK)
@@ -104,8 +110,20 @@ class TestCommande(Base):
     def test_periode(self) -> None:
         profil = self.profil([interdit(rule="erreurs")])
         log = self.ecrire("a.log", "\n".join([ligne(0, niveau="ERROR"), ligne(30, niveau="ERROR")]) + "\n")
-        _, out, _ = lancer(["pre-analyse", profil, log, "--processes", "1", "--quiet",
-                            "--from", "2026-10-28 10:10", "--to", "2026-10-28 10:40"])
+        _, out, _ = lancer(
+            [
+                "pre-analyse",
+                profil,
+                log,
+                "--processes",
+                "1",
+                "--quiet",
+                "--from",
+                "2026-10-28 10:10",
+                "--to",
+                "2026-10-28 10:40",
+            ]
+        )
         self.assertIn("1 cas", out)
         code, _, err = lancer(["pre-analyse", profil, log, "--from", "2026-10-29", "--to", "2026-10-28"])
         self.assertEqual(code, CODE_CONFIG_INVALIDE)
@@ -123,7 +141,9 @@ class TestCommande(Base):
         profil = self.profil([attendu("activite", match={"field": "level", "equals": "INFO"}, max_gap="10min")])
         log = self.ecrire("a.log", "\n".join([ligne(0), ligne(5), ligne(40, niveau="ERROR")]) + "\n")
         _, out, _ = lancer(["pre-analyse", profil, log, "--processes", "1", "--quiet"])
-        self.assertIn("2 entrées trouvées, au moins 1 attendue, mais 1 silence de plus de 10min (le plus long : 35min)", out)
+        self.assertIn(
+            "2 entrées trouvées, au moins 1 attendue, mais 1 silence de plus de 10min (le plus long : 35min)", out
+        )
         self.assertIn("(fin de période)", out)
 
     def test_couleurs_seulement_si_demandees(self) -> None:
@@ -144,14 +164,17 @@ class TestCommande(Base):
         self.assertEqual(un, deux)
 
     def test_entree_multi_lignes_et_logback(self) -> None:
-        log = self.ecrire("app.log", "2026-11-02 10:00:00:123 INFO  Demarrage\n"
-                                     "2026-11-02 10:00:02:500 ERROR Echec\n"
-                                     "java.lang.IllegalStateException: boom\n\tat com.x.Y.run(Y.java:42)\n"
-                                     "2026-11-02 10:30:00:000 INFO  fin")   # dernière ligne sans \n
+        log = self.ecrire(
+            "app.log",
+            "2026-11-02 10:00:00:123 INFO  Demarrage\n"
+            "2026-11-02 10:00:02:500 ERROR Echec\n"
+            "java.lang.IllegalStateException: boom\n\tat com.x.Y.run(Y.java:42)\n"
+            "2026-11-02 10:30:00:000 INFO  fin",
+        )  # dernière ligne sans \n
         code, out, _ = lancer(["pre-analyse", LOGBACK, log, "--processes", "1", "--quiet", "--fail-on-ko"])
         self.assertEqual(code, CODE_DETECTION)
         self.assertIn("-- aucune-exception : 1 cas, tous --", out)
-        self.assertIn("[OK]", out)   # pas de rafale
+        self.assertIn("[OK]", out)  # pas de rafale
 
     def test_aide(self) -> None:
         with contextlib.redirect_stdout(io.StringIO()) as sortie:
@@ -171,6 +194,7 @@ class TestCommande(Base):
 class TestRendu(unittest.TestCase):
     def verdict(self, statut: str, **kw: Any) -> Verdict:
         from analyseur_logs.config import Controle
+
         c = Controle("c\x1b[31m", 0, "preanalyse.checks[0]", "forbidden", "desc\nsuite", None, None, 0, None)
         return Verdict(c, statut, kw.pop("nombre", 0), **kw)
 

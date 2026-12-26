@@ -14,6 +14,7 @@ consommé par `verification.Verificateur`.
 Mémoire bornée : par contrôle et par fichier, un compteur et les `max_details` plus anciens cas
 (`Limiteur`) ; par silence, le dernier événement et les `max_details` plus longs écarts.
 """
+
 import datetime
 import heapq
 from dataclasses import dataclass, field
@@ -31,34 +32,45 @@ OK, KO, INCERTAIN = "OK", "KO", "INCERTAIN"
 LONGUEUR_EXTRAIT = 200
 _UNE_MICROSECONDE = datetime.timedelta(microseconds=1)
 
-Position = Tuple[int, Optional[int], Optional[int]]   # (t en µs, fichier, ligne) ; fichier et ligne None pour un bord
+Position = Tuple[int, Optional[int], Optional[int]]  # (t en µs, fichier, ligne) ; fichier et ligne None pour un bord
 
 
 # ------------------------------------------------------------------ demande
 
+
 @dataclass(frozen=True)
 class DemandePreanalyse:
     """Ce qu'on demande à une pré-analyse ; que des données (envoyée aux processus de lecture)."""
-    retenus: Optional[Tuple[str, ...]] = None   # noms des contrôles voulus ; None : tous
-    depuis: Optional[int] = None                # µs, inclus
-    jusqua: Optional[int] = None                # µs, exclu
-    details: Optional[int] = None               # cas listés au plus ; None : `max_details` du profil
+
+    retenus: Optional[Tuple[str, ...]] = None  # noms des contrôles voulus ; None : tous
+    depuis: Optional[int] = None  # µs, inclus
+    jusqua: Optional[int] = None  # µs, exclu
+    details: Optional[int] = None  # cas listés au plus ; None : `max_details` du profil
 
 
-def controles_voulus(profil: Profil, noms: Optional[Iterable[str]], source: str,
-                     option: str = "--only") -> Optional[Tuple[str, ...]]:
+def controles_voulus(
+    profil: Profil, noms: Optional[Iterable[str]], source: str, option: str = "--only"
+) -> Optional[Tuple[str, ...]]:
     """Contrôles demandés (None : tous) ; `ErreurConfig` si le profil n'en définit aucun ou si un nom est inconnu.
     `option` nomme le réglage dans les erreurs (`--only[1]` en CLI, `checks[1]` dans l'interface)."""
     if profil.preanalyse is None:
-        raise ErreurConfig(profil.source, [ErreurValidation("preanalyse", "ce profil ne définit aucun contrôle de "
-                                                                          "pré-analyse (clé « preanalyse »)")])
+        raise ErreurConfig(
+            profil.source,
+            [ErreurValidation("preanalyse", "ce profil ne définit aucun contrôle de pré-analyse (clé « preanalyse »)")],
+        )
     noms = list(noms or [])
     if not noms:
         return None
     connus = [c.name for c in profil.preanalyse.controles]
-    erreurs = [ErreurValidation("%s[%d]" % (option, j), "contrôle inconnu « %s »%s ; contrôles du profil : %s"
-                                % (nom, suggestion_proche(nom, connus), ", ".join(connus)))
-               for j, nom in enumerate(noms) if nom not in connus]
+    erreurs = [
+        ErreurValidation(
+            "%s[%d]" % (option, j),
+            "contrôle inconnu « %s »%s ; contrôles du profil : %s"
+            % (nom, suggestion_proche(nom, connus), ", ".join(connus)),
+        )
+        for j, nom in enumerate(noms)
+        if nom not in connus
+    ]
     if erreurs:
         raise ErreurConfig(source, erreurs)
     return tuple(dict.fromkeys(noms))
@@ -66,12 +78,13 @@ def controles_voulus(profil: Profil, noms: Optional[Iterable[str]], source: str,
 
 # ------------------------------------------------------------------ constats par fichier
 
+
 class ConstatEntree:
     """Cas d'un contrôle sur des entrées : compteur et plus anciens cas (mémoire bornée)."""
 
     def __init__(self, details: int) -> None:
         self.compte = 0
-        self.sans_date = 0                     # parmi `compte` : entrées sans date valide (jamais listées)
+        self.sans_date = 0  # parmi `compte` : entrées sans date valide (jamais listées)
         self.cas = Limiteur(details)
 
     def fusionner(self, autre: "ConstatEntree") -> None:
@@ -85,7 +98,7 @@ class Constats:
     """Constats de tous les contrôles d'entrée pour un fichier ; fusionnables dans l'ordre des fichiers."""
 
     def __init__(self, noms: Iterable[str], details: int) -> None:
-        self.par_controle = {nom: ConstatEntree(details) for nom in noms}   # type: Dict[str, ConstatEntree]
+        self.par_controle = {nom: ConstatEntree(details) for nom in noms}  # type: Dict[str, ConstatEntree]
 
     def fusionner(self, autre: "Constats") -> None:
         for nom, constat in autre.par_controle.items():
@@ -93,6 +106,7 @@ class Constats:
 
 
 # ------------------------------------------------------------------ silences
+
 
 class Trou:
     """Silences d'un contrôle `max_gap` sur un flux trié : écarts strictement plus longs que `max_gap`.
@@ -106,12 +120,12 @@ class Trou:
         self.max_gap = max_gap
         self.details = details
         self.nombre = 0
-        self.dernier = (debut, None, None) if debut is not None else None   # type: Optional[Position]
+        self.dernier = (debut, None, None) if debut is not None else None  # type: Optional[Position]
         self._tas = []  # type: List[Tuple[int, int, Position, Position]]   # (durée, ordre, de, à) : racine = le plus court
         self._ordre = 0
 
     def evenement(self, t: int, fichier: int, ligne: int) -> None:
-        position = (t, fichier, ligne)   # type: Position
+        position = (t, fichier, ligne)  # type: Position
         if self.dernier is not None:
             self._ecart(self.dernier, position)
         self.dernier = position
@@ -139,6 +153,7 @@ class Trou:
 
 # ------------------------------------------------------------------ calcul par processus
 
+
 def _en_microsecondes(duree: datetime.timedelta) -> int:
     return duree // _UNE_MICROSECONDE
 
@@ -153,14 +168,14 @@ class CalculPreanalyse:
         self.demande = demande
         tous = profil.preanalyse.controles
         retenus = demande.retenus
-        self.controles = tuple(c for c in tous if retenus is None or c.name in retenus)   # type: Tuple[Controle, ...]
+        self.controles = tuple(c for c in tous if retenus is None or c.name in retenus)  # type: Tuple[Controle, ...]
         self.details = demande.details if demande.details is not None else profil.preanalyse.max_details
         # sur des entrées : règle d'entrée ou match ; sinon fenêtre / séquence (flux trié)
         self.sur_entrees = tuple(c for c in self.controles if c.match is not None or isinstance(c.regle, RegleEntree))
         self.sur_flux = tuple(c for c in self.controles if c not in self.sur_entrees)
         self.silences = tuple(c for c in self.sur_entrees if c.max_gap is not None)
         base = len(profil.rules)
-        self.index_silence = {c.name: base + k for k, c in enumerate(self.silences)}   # type: Dict[str, int]
+        self.index_silence = {c.name: base + k for k, c in enumerate(self.silences)}  # type: Dict[str, int]
 
     def filtre(self) -> FiltreMulti:
         """Seules les règles multi-entrées citées par un contrôle produisent des événements."""
@@ -170,8 +185,9 @@ class CalculPreanalyse:
     def nouveaux_constats(self) -> Constats:
         return Constats([c.name for c in self.sur_entrees], self.details)
 
-    def _enregistreur(self, constats: Constats, controle: Controle, sortie: Sortie,
-                      fichier: int, stats: Statistiques) -> Callable[[Entree], None]:
+    def _enregistreur(
+        self, constats: Constats, controle: Controle, sortie: Sortie, fichier: int, stats: Statistiques
+    ) -> Callable[[Entree], None]:
         constat = constats.par_controle[controle.name]
         index = self.index_silence.get(controle.name)
         depuis, jusqua = self.demande.depuis, self.demande.jusqua
@@ -192,6 +208,7 @@ class CalculPreanalyse:
             if index is not None:
                 sortie((t, fichier, e.lineno, index, 0, ()))
                 stats.evenements += 1
+
         return enregistrer
 
     def observateurs(self, constats: Constats, sortie: Sortie, fichier: int, stats: Statistiques) -> Observateurs:
@@ -211,17 +228,23 @@ class CalculPreanalyse:
         if not en_ligne:
             return None
 
-        def etape(stats: Statistiques, sortie: Sortie, fichier: int, temps: Callable[[Entree], int]
-                  ) -> Callable[[Entree], bool]:
-            controles = tuple((compiler(c.match), self._enregistreur(constats, c, sortie, fichier, stats))
-                              for c in en_ligne if c.match is not None)
+        def etape(
+            stats: Statistiques, sortie: Sortie, fichier: int, temps: Callable[[Entree], int]
+        ) -> Callable[[Entree], bool]:
+            controles = tuple(
+                (compiler(c.match), self._enregistreur(constats, c, sortie, fichier, stats))
+                for c in en_ligne
+                if c.match is not None
+            )
 
             def collecter(e: Entree) -> bool:
                 for predicat, enregistrer in controles:
                     if predicat(e):
                         enregistrer(e)
-                return False   # une pré-analyse ne compte pas comme une sélection de règle
+                return False  # une pré-analyse ne compte pas comme une sélection de règle
+
             return collecter
+
         return etape
 
 
@@ -231,40 +254,46 @@ def _tous(fonctions: List[Callable[[Entree], None]]) -> Callable[[Entree], None]
     def appeler(e: Entree) -> None:
         for fonction in cibles:
             fonction(e)
+
     return appeler
 
 
 # ------------------------------------------------------------------ verdicts
 
+
 @dataclass
 class Verdict:
     controle: Controle
-    statut: str                                          # OK, KO ou INCERTAIN
-    nombre: int                                          # cas comptés (silences : occurrences)
-    cas: List[Tuple[int, int, int, str]] = field(default_factory=list)   # entrées : (t µs, fichier, ligne, extrait)
-    detections: List[Detection] = field(default_factory=list)            # rafales, manques ou suivis
-    incomplets: int = 0                                  # séquence : A sans suite, échéance non atteinte (non comptés)
-    sans_date: int = 0                                   # entrées comptées mais sans date valide
-    trous: int = 0                                       # silences trop longs (`max_gap`)
+    statut: str  # OK, KO ou INCERTAIN
+    nombre: int  # cas comptés (silences : occurrences)
+    cas: List[Tuple[int, int, int, str]] = field(default_factory=list)  # entrées : (t µs, fichier, ligne, extrait)
+    detections: List[Detection] = field(default_factory=list)  # rafales, manques ou suivis
+    incomplets: int = 0  # séquence : A sans suite, échéance non atteinte (non comptés)
+    sans_date: int = 0  # entrées comptées mais sans date valide
+    trous: int = 0  # silences trop longs (`max_gap`)
     plus_longs: List[Tuple[int, Position, Position]] = field(default_factory=list)
-    pertes: int = 0                                      # groupes évincés / attentes débordées : le verdict peut être faux
-    reste: int = 0                                       # cas non listés (nombre - cas affichés)
+    pertes: int = 0  # groupes évincés / attentes débordées : le verdict peut être faux
+    reste: int = 0  # cas non listés (nombre - cas affichés)
 
 
 @dataclass
 class SynthesePreanalyse:
     """Tout ce qu'il faut pour écrire une pré-analyse (texte, CSV, HTML) : les verdicts et leur contexte."""
-    profil: str                                          # nom du profil
+
+    profil: str  # nom du profil
     verdicts: List[Verdict]
     fichiers_courts: List[str]
-    cles: Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...]]]   # clés de group_by / correlate des règles (voir `report`)
-    avec_ms: bool                                        # les dates du profil portent des millisecondes
-    periode: Optional[Tuple[Optional[int], Optional[int]]] = None   # (début, fin) en µs
-    entrees: int = 0                                     # entrées lues
-    provenance: Optional[Provenance] = None              # de quoi refaire l'exécution (CSV et HTML)
+    cles: Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...]]]  # clés de group_by / correlate des règles (voir `report`)
+    avec_ms: bool  # les dates du profil portent des millisecondes
+    periode: Optional[Tuple[Optional[int], Optional[int]]] = None  # (début, fin) en µs
+    entrees: int = 0  # entrées lues
+    provenance: Optional[Provenance] = None  # de quoi refaire l'exécution (CSV et HTML)
 
 
 def resume(verdicts: List[Verdict]) -> Tuple[int, int, int]:
     """(OK, KO, INCERTAIN)."""
-    return (sum(v.statut == OK for v in verdicts), sum(v.statut == KO for v in verdicts),
-            sum(v.statut == INCERTAIN for v in verdicts))
+    return (
+        sum(v.statut == OK for v in verdicts),
+        sum(v.statut == KO for v in verdicts),
+        sum(v.statut == INCERTAIN for v in verdicts),
+    )

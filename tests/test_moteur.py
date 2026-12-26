@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.moteur : banc sur les fixtures, événements, ordre des règles, annulation."""
+
 import calendar
 import copy
 import datetime
@@ -15,31 +16,50 @@ from unittest import mock
 from analyseur_logs import moteur as moteur_module
 from analyseur_logs.config import Profil, charger_profil, valider_profil
 from analyseur_logs.matchers import Predicats, compiler_profil
-from analyseur_logs.moteur import (CLE, FICHIER, LIGNE, REGLE, ROLE, T, Moteur, analyser_fichier,
-                                   horodatage_de, microsecondes)
+from analyseur_logs.moteur import (
+    CLE,
+    FICHIER,
+    LIGNE,
+    REGLE,
+    ROLE,
+    T,
+    Moteur,
+    analyser_fichier,
+    horodatage_de,
+    microsecondes,
+)
 from analyseur_logs.parser import ArretStrict, ErreurLecture, Statistiques, lire_entrees
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
 
-DEBUT = (r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<host>\S+)"
-         r"(?: n=(?P<n>\w+))? (?P<message>.*)$")
+DEBUT = (
+    r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<host>\S+)"
+    r"(?: n=(?P<n>\w+))? (?P<message>.*)$"
+)
 DATE = "%Y-%m-%d %H:%M:%S"
 TOUT = {"field": "message", "exists": True}
 
 
-def ligne(s: int, niveau: str = "INFO", host: str = "h1", message: str = "m", n: Optional[str] = None,
-          minute: int = 0) -> str:
+def ligne(
+    s: int, niveau: str = "INFO", host: str = "h1", message: str = "m", n: Optional[str] = None, minute: int = 0
+) -> str:
     suite = "" if n is None else " n=%s" % n
     return "2026-10-28 10:%02d:%02d [%s] %s%s %s" % (minute, s, niveau, host, suite, message)
 
 
 def profil_de(regles: List[Dict[str, Any]], **extra: Any) -> Profil:
     """Profil de test : date, level, host, n (int, groupe optionnel) et message."""
-    donnees = {"version": 1, "name": "t", "start_line": DEBUT,
-               "fields": {"date": {"type": "date"}, "n": {"type": "int"}},
-               "timestamp_field": "date", "date_format": DATE, "rules": regles}  # type: Dict[str, Any]
+    donnees = {
+        "version": 1,
+        "name": "t",
+        "start_line": DEBUT,
+        "fields": {"date": {"type": "date"}, "n": {"type": "int"}},
+        "timestamp_field": "date",
+        "date_format": DATE,
+        "rules": regles,
+    }  # type: Dict[str, Any]
     donnees.update(extra)
     return valider_profil(donnees, "t")
 
@@ -54,16 +74,28 @@ def profil_exemple(regles: Optional[List[Dict[str, Any]]] = None, **extra: Any) 
 
 
 def fenetre(nom: str = "fen", match: Any = None, group_by: Optional[List[str]] = None) -> Dict[str, Any]:
-    return {"name": nom, "kind": "window", "match": match or TOUT, "count": 2, "within": "1min",
-            "group_by": ["host"] if group_by is None else group_by}
+    return {
+        "name": nom,
+        "kind": "window",
+        "match": match or TOUT,
+        "count": 2,
+        "within": "1min",
+        "group_by": ["host"] if group_by is None else group_by,
+    }
 
 
-def sequence(nom: str = "seq", first: Any = None, then: Any = None,
-             correlate: Optional[List[str]] = None) -> Dict[str, Any]:
-    return {"name": nom, "kind": "sequence", "mode": "missing",
-            "first": first or {"field": "message", "starts_with": "REQ"},
-            "then": then or {"field": "message", "starts_with": "RESP"},
-            "correlate": ["host"] if correlate is None else correlate, "within": "30s"}
+def sequence(
+    nom: str = "seq", first: Any = None, then: Any = None, correlate: Optional[List[str]] = None
+) -> Dict[str, Any]:
+    return {
+        "name": nom,
+        "kind": "sequence",
+        "mode": "missing",
+        "first": first or {"field": "message", "starts_with": "REQ"},
+        "then": then or {"field": "message", "starts_with": "RESP"},
+        "correlate": ["host"] if correlate is None else correlate,
+        "within": "30s",
+    }
 
 
 def entree_seule(nom: str = "r", match: Any = None, **extra: Any) -> Dict[str, Any]:
@@ -73,12 +105,12 @@ def entree_seule(nom: str = "r", match: Any = None, **extra: Any) -> Dict[str, A
 
 
 def extraire(nom: str, champ: str, regex: str, type_: str = "str") -> Dict[str, Any]:
-    return entree_seule(nom, TOUT, action="extract",
-                        fields={champ: {"source": "message", "regex": regex, "type": type_}})
+    return entree_seule(
+        nom, TOUT, action="extract", fields={champ: {"source": "message", "regex": regex, "type": type_}}
+    )
 
 
-def lancer(profil: Profil, lignes: List[str], fichier: int = 0,
-           predicats: Optional[Predicats] = None) -> Any:
+def lancer(profil: Profil, lignes: List[str], fichier: int = 0, predicats: Optional[Predicats] = None) -> Any:
     """(stats, événements, moteur) pour des lignes en mémoire."""
     stats = Statistiques("mem")
     evenements = []  # type: List[Any]
@@ -88,7 +120,7 @@ def lancer(profil: Profil, lignes: List[str], fichier: int = 0,
 
 
 def nb_fd() -> int:
-    gc.collect()   # un descripteur laissé ouvert par un test plus ancien ne doit pas se fermer pendant la mesure
+    gc.collect()  # un descripteur laissé ouvert par un test plus ancien ne doit pas se fermer pendant la mesure
     return len(os.listdir("/proc/self/fd"))
 
 
@@ -109,6 +141,7 @@ def lire_attentes() -> Dict[str, Any]:
 
 # ------------------------------------------------------------------ (A) banc
 
+
 class TestBancFixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -121,8 +154,7 @@ class TestBancFixtures(unittest.TestCase):
 
     def analyse(self, nom: str) -> Any:
         evenements = []  # type: List[Any]
-        res = analyser_fichier(self.chemin(nom), self.profil, sortie=evenements.append,
-                               predicats=self.preds)
+        res = analyser_fichier(self.chemin(nom), self.profil, sortie=evenements.append, predicats=self.preds)
         return res, evenements
 
     def test_quatorze_logs(self) -> None:
@@ -143,10 +175,8 @@ class TestBancFixtures(unittest.TestCase):
 
     def test_toutes_les_regles_ont_un_compteur(self) -> None:
         res, _ = self.analyse("vide.log")
-        self.assertEqual(res.stats.selections,
-                         {"extraire-requete": 0, "extraire-mesures": 0, "erreur-lente": 0})
-        self.assertEqual(res.stats.sans_cle, {"rafale-erreurs": 0, "requete-sans-reponse": 0,
-                                              "requete-repondue": 0})
+        self.assertEqual(res.stats.selections, {"extraire-requete": 0, "extraire-mesures": 0, "erreur-lente": 0})
+        self.assertEqual(res.stats.sans_cle, {"rafale-erreurs": 0, "requete-sans-reponse": 0, "requete-repondue": 0})
 
     def test_erreur_lente_entree_geante_tronquee(self) -> None:
         res, _ = self.analyse("entree_geante.log")
@@ -157,8 +187,7 @@ class TestBancFixtures(unittest.TestCase):
         tous = []  # type: List[Any]
         for i, nom in enumerate(sorted(self.attentes)):
             evenements = []  # type: List[Any]
-            analyser_fichier(self.chemin(nom), self.profil, fichier=i, sortie=evenements.append,
-                             predicats=self.preds)
+            analyser_fichier(self.chemin(nom), self.profil, fichier=i, sortie=evenements.append, predicats=self.preds)
             tous.extend(evenements)
         self.assertGreater(len(tous), 50)
         cles = [(e[T], e[FICHIER], e[LIGNE], e[REGLE]) for e in tous]
@@ -168,6 +197,7 @@ class TestBancFixtures(unittest.TestCase):
 
 # ------------------------------------------------------------------ (B) événements
 
+
 class TestEvenementsFixtures(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -175,8 +205,7 @@ class TestEvenementsFixtures(unittest.TestCase):
 
     def analyse(self, nom: str, profil: Optional[Profil] = None) -> Any:
         evenements = []  # type: List[Any]
-        res = analyser_fichier(os.path.join(FIXTURES, nom), profil or self.profil,
-                               sortie=evenements.append)
+        res = analyser_fichier(os.path.join(FIXTURES, nom), profil or self.profil, sortie=evenements.append)
         return res.stats, evenements
 
     def index(self, nom: str) -> int:
@@ -208,11 +237,12 @@ class TestEvenementsFixtures(unittest.TestCase):
         self.assertEqual(len(cles), 25)
         self.assertTrue(all(len(c[0]) == 2 for c in cles), cles)
         self.assertEqual(stats.cles_coupees, 25)
-        stats, _ = self.analyse("rafale.log")   # limite par défaut : rien n'est coupé
+        stats, _ = self.analyse("rafale.log")  # limite par défaut : rien n'est coupé
         self.assertEqual(stats.cles_coupees, 0)
 
     def test_lecteur_de_cle_ne_coupe_que_les_textes(self) -> None:
         from types import SimpleNamespace
+
         champs = {n: SimpleNamespace(type=SimpleNamespace(nom=t)) for n, t in (("h", "str"), ("n", "int"))}
         stats = Statistiques("t")
         lire = moteur_module._lecteur_cle(champs, ("h", "n"), 3, stats)
@@ -236,17 +266,19 @@ class TestEvenementsFixtures(unittest.TestCase):
                 self.assertEqual(stats.sans_cle[nom], 1)
                 roles = sorted(e[ROLE] for e in evs)
                 self.assertEqual(roles, [1] * 7 + [2] * 5)
-                self.assertEqual([e[CLE] for e in evs if e[ROLE] == 1],
-                                 [("R1",), ("R2",), ("R3",), ("R4",), ("R4",), ("R6",), ("R7",)])
-                self.assertEqual([e[CLE] for e in evs if e[ROLE] == 2],
-                                 [("R1",), ("R4",), ("R5",), ("R2",), ("R3",)])
+                self.assertEqual(
+                    [e[CLE] for e in evs if e[ROLE] == 1],
+                    [("R1",), ("R2",), ("R3",), ("R4",), ("R4",), ("R6",), ("R7",)],
+                )
+                self.assertEqual([e[CLE] for e in evs if e[ROLE] == 2], [("R1",), ("R4",), ("R5",), ("R2",), ("R3",)])
                 # la ligne 10 (« REQ sans identifiant ») n'émet rien
                 self.assertNotIn(10, [e[LIGNE] for e in evs])
         self.assertEqual(stats.evenements, 24)
 
     def test_dates_invalides_comptees_mais_sans_evenement(self) -> None:
-        profil = profil_exemple([entree_seule("toutes", TOUT), fenetre("fen", {"field": "message", "exists": True},
-                                                                       ["host"])])
+        profil = profil_exemple(
+            [entree_seule("toutes", TOUT), fenetre("fen", {"field": "message", "exists": True}, ["host"])]
+        )
         stats, evenements = self.analyse("dates_invalides.log", profil)
         self.assertEqual(stats.selections["toutes"], 9)
         self.assertEqual(stats.non_reconnus["date"], 5)
@@ -260,8 +292,13 @@ class TestEvenementsFixtures(unittest.TestCase):
         self.assertEqual(evenements[0][CLE], ("app-01",))
 
     def test_niveaux_invalides_comptes_mais_sans_evenement(self) -> None:
-        profil = profil_exemple([entree_seule("toutes", TOUT), fenetre("fen", TOUT, ["host"]),
-                                 sequence("seq", {"field": "message", "exists": True})])
+        profil = profil_exemple(
+            [
+                entree_seule("toutes", TOUT),
+                fenetre("fen", TOUT, ["host"]),
+                sequence("seq", {"field": "message", "exists": True}),
+            ]
+        )
         stats, evenements = self.analyse("niveaux.log", profil)
         self.assertEqual(stats.selections["toutes"], 6)
         self.assertEqual(stats.non_reconnus["niveau"], 3)
@@ -273,8 +310,9 @@ class TestEvenementsFixtures(unittest.TestCase):
 
 class TestEvenementsMemoire(unittest.TestCase):
     def test_first_et_then_donnent_un_evenement_de_role_3(self) -> None:
-        p = profil_de([sequence("seq", {"field": "message", "starts_with": "X"},
-                                {"field": "message", "starts_with": "X"})])
+        p = profil_de(
+            [sequence("seq", {"field": "message", "starts_with": "X"}, {"field": "message", "starts_with": "X"})]
+        )
         stats, evs, _ = lancer(p, [ligne(0, message="X a"), ligne(1, message="Y b")])
         self.assertEqual(len(evs), 1)
         self.assertEqual(evs[0][ROLE], 3)
@@ -303,8 +341,11 @@ class TestEvenementsMemoire(unittest.TestCase):
     def test_cle_avec_date_normalisee_en_entier(self) -> None:
         horo = datetime.datetime(2026, 10, 28, 10, 5, 3)
         attendu = microsecondes(horo)
-        for group_by, cle in ((["date"], (attendu,)), (["host", "date"], ("h1", attendu)),
-                              (["date", "host"], (attendu, "h1"))):
+        for group_by, cle in (
+            (["date"], (attendu,)),
+            (["host", "date"], ("h1", attendu)),
+            (["date", "host"], (attendu, "h1")),
+        ):
             with self.subTest(group_by=group_by):
                 p = profil_de([fenetre(group_by=group_by), sequence(correlate=group_by)])
                 _, evs, _ = lancer(p, [ligne(3, message="REQ", minute=5)])
@@ -313,8 +354,9 @@ class TestEvenementsMemoire(unittest.TestCase):
                     self.assertTrue(all(type(v) in (str, int) for v in e[CLE]))
 
     def test_groupe_optionnel_absent_ou_invalide_exclu_et_compte(self) -> None:
-        p = profil_de([fenetre(group_by=["n"]), sequence(correlate=["n"], first=TOUT,
-                                                         then={"field": "message", "equals": "zz"})])
+        p = profil_de(
+            [fenetre(group_by=["n"]), sequence(correlate=["n"], first=TOUT, then={"field": "message", "equals": "zz"})]
+        )
         stats, evs, _ = lancer(p, [ligne(0, n="5"), ligne(1), ligne(2, n="abc"), ligne(3, n="6")])
         self.assertEqual([(e[LIGNE], e[CLE]) for e in evs if e[REGLE] == 0], [(1, (5,)), (4, (6,))])
         self.assertEqual([e[LIGNE] for e in evs if e[REGLE] == 1], [1, 4])
@@ -323,9 +365,13 @@ class TestEvenementsMemoire(unittest.TestCase):
         self.assertEqual(stats.invalides, {"n": 1})
 
     def test_cles_de_types_meles_se_trient(self) -> None:
-        regles = [extraire("ex", "f", r"f=(?P<v>\S+)", "float"), extraire("ex2", "k", r"k=(?P<v>\d+)", "int"),
-                  fenetre("a", group_by=["host"]), fenetre("b", group_by=["k"]),
-                  fenetre("c", group_by=["f"])]
+        regles = [
+            extraire("ex", "f", r"f=(?P<v>\S+)", "float"),
+            extraire("ex2", "k", r"k=(?P<v>\d+)", "int"),
+            fenetre("a", group_by=["host"]),
+            fenetre("b", group_by=["k"]),
+            fenetre("c", group_by=["f"]),
+        ]
         p = profil_de(regles)
         _, evs, _ = lancer(p, [ligne(0, message="f=1.5 k=3"), ligne(1, message="f=2.5 k=4")])
         self.assertEqual(len(evs), 6)
@@ -349,10 +395,11 @@ class TestEvenementsMemoire(unittest.TestCase):
 
 # ------------------------------------------------------------------ t
 
+
 class TestTemps(unittest.TestCase):
     def test_microsecondes_exact(self) -> None:
         h = datetime.datetime(2026, 10, 28, 10, 0, 0, 123456)
-        attendu = calendar.timegm((2026, 10, 28, 10, 0, 0)) * 10 ** 6 + 123456
+        attendu = calendar.timegm((2026, 10, 28, 10, 0, 0)) * 10**6 + 123456
         self.assertEqual(microsecondes(h), attendu)
         self.assertIs(type(microsecondes(h)), int)
 
@@ -362,15 +409,19 @@ class TestTemps(unittest.TestCase):
         self.assertEqual(microsecondes(datetime.datetime(1969, 12, 31, 23, 59, 59, 999999)), -1)
         m = microsecondes(datetime.datetime(1900, 1, 1))
         self.assertLess(m, 0)
-        self.assertEqual(m, -2208988800 * 10 ** 6)
+        self.assertEqual(m, -2208988800 * 10**6)
 
     def test_extremes(self) -> None:
         for h in (datetime.datetime(1, 1, 1), datetime.datetime(9999, 12, 31, 23, 59, 59, 999999)):
             self.assertEqual(horodatage_de(microsecondes(h)), h)
 
     def test_aller_retour(self) -> None:
-        for h in (datetime.datetime(2026, 10, 28, 10, 0, 0, 123456), datetime.datetime(1900, 1, 1),
-                  datetime.datetime(1970, 1, 1), datetime.datetime(2028, 2, 29, 23, 59, 59, 999999)):
+        for h in (
+            datetime.datetime(2026, 10, 28, 10, 0, 0, 123456),
+            datetime.datetime(1900, 1, 1),
+            datetime.datetime(1970, 1, 1),
+            datetime.datetime(2028, 2, 29, 23, 59, 59, 999999),
+        ):
             self.assertEqual(horodatage_de(microsecondes(h)), h)
 
     @unittest.skipUnless(hasattr(time, "tzset"), "nécessite time.tzset")
@@ -383,6 +434,7 @@ class TestTemps(unittest.TestCase):
             else:
                 os.environ["TZ"] = ancien
             time.tzset()
+
         self.addCleanup(restaurer)
         h = datetime.datetime(2026, 3, 29, 2, 30, 0, 5)  # heure inexistante en Europe/Paris
         p = profil_de([fenetre()])
@@ -405,10 +457,11 @@ class TestTemps(unittest.TestCase):
     def test_entrees_de_dates_differentes_t_differents(self) -> None:
         p = profil_de([fenetre()])
         _, evs, _ = lancer(p, [ligne(1), ligne(2), ligne(2), ligne(1)])
-        self.assertEqual([e[T] - evs[0][T] for e in evs], [0, 10 ** 6, 10 ** 6, 0])
+        self.assertEqual([e[T] - evs[0][T] for e in evs], [0, 10**6, 10**6, 0])
 
 
 # ------------------------------------------------------------------ sortie None
+
 
 class Espion:
     def __init__(self, predicat: Any) -> None:
@@ -440,8 +493,7 @@ class TestSansSortie(unittest.TestCase):
     def test_temoin_avec_sortie_les_predicats_sont_appeles(self) -> None:
         profil = charger_profil(EXEMPLE)
         preds, fen, seq = self.espions(profil)
-        analyser_fichier(os.path.join(FIXTURES, "sequence.log"), profil, sortie=lambda e: None,
-                         predicats=preds)
+        analyser_fichier(os.path.join(FIXTURES, "sequence.log"), profil, sortie=lambda e: None, predicats=preds)
         self.assertEqual(fen[0].appels, 14)
         self.assertEqual(seq[0][0].appels, 14)
         self.assertEqual(seq[0][1].appels, 14)
@@ -464,6 +516,7 @@ class TestSansSortie(unittest.TestCase):
 
 # ------------------------------------------------------------------ (C) ordre des règles
 
+
 class TestOrdreDesRegles(unittest.TestCase):
     def test_fenetre_apres_extraction_voit_le_champ(self) -> None:
         p = profil_de([extraire("ex", "tag", r"tag=(?P<v>\w+)"), fenetre("fen", group_by=["tag"])])
@@ -471,12 +524,14 @@ class TestOrdreDesRegles(unittest.TestCase):
         self.assertEqual([(e[LIGNE], e[CLE]) for e in evs], [(1, ("a",))])
 
     def test_reextraction_apres_fenetre_ne_change_pas_la_cle(self) -> None:
-        regles = [extraire("ex1", "tag", r"tag=(?P<v>\w+)"),
-                  entree_seule("voit-a", {"field": "tag", "equals": "a"}),
-                  fenetre("fen", group_by=["tag"]),
-                  sequence("seq", correlate=["tag"]),
-                  extraire("ex2", "tag", r"retag=(?P<v>\w+)"),
-                  entree_seule("voit-b", {"field": "tag", "equals": "b"})]
+        regles = [
+            extraire("ex1", "tag", r"tag=(?P<v>\w+)"),
+            entree_seule("voit-a", {"field": "tag", "equals": "a"}),
+            fenetre("fen", group_by=["tag"]),
+            sequence("seq", correlate=["tag"]),
+            extraire("ex2", "tag", r"retag=(?P<v>\w+)"),
+            entree_seule("voit-b", {"field": "tag", "equals": "b"}),
+        ]
         p = profil_de(regles)
         for avec_sortie in (True, False):
             with self.subTest(avec_sortie=avec_sortie):
@@ -487,12 +542,10 @@ class TestOrdreDesRegles(unittest.TestCase):
                 self.assertEqual(stats.selections["voit-a"], 1)
                 self.assertEqual(stats.selections["voit-b"], 1)
                 if avec_sortie:
-                    self.assertEqual([(e[REGLE], e[ROLE], e[CLE]) for e in evs],
-                                     [(2, 0, ("a",)), (3, 1, ("a",))])
+                    self.assertEqual([(e[REGLE], e[ROLE], e[CLE]) for e in evs], [(2, 0, ("a",)), (3, 1, ("a",))])
 
     def test_profil_sans_regle(self) -> None:
-        for p in (charger_profil(os.path.join(FIXTURES, "profils", "valide_sans_regle.json")),
-                  profil_de([])):
+        for p in (charger_profil(os.path.join(FIXTURES, "profils", "valide_sans_regle.json")), profil_de([])):
             with self.subTest(profil=p.name):
                 stats, evs, m = lancer(p, ["2026-10-28 10:00:00 [INFO] h1 m"] if p.name == "t" else [])
                 self.assertEqual(stats.selections, {})
@@ -518,8 +571,7 @@ class TestOrdreDesRegles(unittest.TestCase):
         p = profil_de([entree_seule("lourd", {"field": "message", "equals": "oui"}), fenetre(), sequence()])
         stats = Statistiques("x")
         m = Moteur(p, stats, lambda ev: None)
-        e1, e2, e3 = lire_entrees(p, [ligne(0, message="oui"), ligne(1, message="non"),
-                                      ligne(2, message="REQ")], stats)
+        e1, e2, e3 = lire_entrees(p, [ligne(0, message="oui"), ligne(1, message="non"), ligne(2, message="REQ")], stats)
         self.assertIs(m.traiter(e1), True)
         self.assertIs(m.traiter(e2), False)
         self.assertIs(m.traiter(e3), False)
@@ -545,8 +597,7 @@ class TestOrdreDesRegles(unittest.TestCase):
         m = Moteur(profil, stats, evs.append)
         lignes = ["2026-10-28 10:00:00 [ERROR] h1 duree=800ms cpu=1,5"]
         m.consommer(lire_entrees(profil, lignes, stats))
-        self.assertEqual(stats.selections,
-                         {"extraire-requete": 0, "extraire-mesures": 1, "erreur-lente": 1})
+        self.assertEqual(stats.selections, {"extraire-requete": 0, "extraire-mesures": 1, "erreur-lente": 1})
 
     def test_regle_sans_action_compte_sans_toucher_aux_champs(self) -> None:
         p = profil_de([entree_seule("r")])
@@ -560,8 +611,7 @@ class TestOrdreDesRegles(unittest.TestCase):
         self.assertEqual(stats.invalides, {})
 
     def test_action_extract_ajoute_les_champs_visibles_ensuite(self) -> None:
-        p = profil_de([extraire("ex", "k", r"k=(?P<v>\d+)", "int"),
-                       entree_seule("grand", {"field": "k", "gt": 5})])
+        p = profil_de([extraire("ex", "k", r"k=(?P<v>\d+)", "int"), entree_seule("grand", {"field": "k", "gt": 5})])
         stats, _, _ = lancer(p, [ligne(0, message="k=9"), ligne(1, message="k=2"), ligne(2)])
         self.assertEqual(stats.selections, {"ex": 3, "grand": 1})
 
@@ -573,8 +623,9 @@ class TestOrdreDesRegles(unittest.TestCase):
 
     def test_entrees_invalides_passent_par_les_regles_d_entree(self) -> None:
         p = profil_de([entree_seule("r"), fenetre()], levels=["INFO"])
-        stats, evs, _ = lancer(p, [ligne(0, niveau="INFO"), ligne(1, niveau="DEBUG"),
-                                   "9999-99-99 00:00:00 [INFO] h1 m"])
+        stats, evs, _ = lancer(
+            p, [ligne(0, niveau="INFO"), ligne(1, niveau="DEBUG"), "9999-99-99 00:00:00 [INFO] h1 m"]
+        )
         self.assertEqual(stats.selections, {"r": 3})
         self.assertEqual([e[LIGNE] for e in evs], [1])
 
@@ -593,6 +644,7 @@ class TestOrdreDesRegles(unittest.TestCase):
 
 
 # ------------------------------------------------------------------ (D) analyser_fichier
+
 
 class TestAnalyserFichier(Base):
     def setUp(self) -> None:
@@ -671,8 +723,7 @@ class TestAnalyserFichier(Base):
         chemin = self.ecrire("".join(ligne(i) + "\n" for i in range(10)))
         vus = []  # type: List[Any]
         with mock.patch.object(moteur_module, "CADENCE_ARRET", 4):
-            res = analyser_fichier(chemin, self.profil,
-                                   progression=lambda s: vus.append((s, s.selections["r"])))
+            res = analyser_fichier(chemin, self.profil, progression=lambda s: vus.append((s, s.selections["r"])))
         self.assertTrue(res.complet)
         self.assertEqual([n for _, n in vus], [4, 8])
         self.assertTrue(all(s is res.stats for s, _ in vus))
@@ -694,8 +745,12 @@ class TestAnalyserFichier(Base):
         chemin = self.ecrire("".join(ligne(i) + "\n" for i in range(10)))
         ordre = []  # type: List[str]
         with mock.patch.object(moteur_module, "CADENCE_ARRET", 2):
-            res = analyser_fichier(chemin, self.profil, progression=lambda s: ordre.append("p"),
-                                   arret=lambda: ordre.append("a") or len(ordre) >= 4)
+            res = analyser_fichier(
+                chemin,
+                self.profil,
+                progression=lambda s: ordre.append("p"),
+                arret=lambda: ordre.append("a") or len(ordre) >= 4,
+            )
         self.assertEqual(ordre, ["p", "a", "p", "a"])
         self.assertFalse(res.complet)
 
@@ -780,21 +835,31 @@ class TestObservateurs(unittest.TestCase):
     def test_voit_les_champs_extraits_par_la_regle(self) -> None:
         p = profil_de([extraire("ex", "tag", r"tag=(?P<v>\w+)")])
         vus = []  # type: List[Any]
-        self.lancer(p, [ligne(0, message="tag=a"), ligne(1, message="rien")],
-                    {"ex": lambda e: vus.append(e.champs.get("tag"))})
+        self.lancer(
+            p, [ligne(0, message="tag=a"), ligne(1, message="rien")], {"ex": lambda e: vus.append(e.champs.get("tag"))}
+        )
         self.assertEqual(vus, ["a", None])
 
     def test_plusieurs_blocs_separes_par_une_fenetre(self) -> None:
         p = profil_de([entree_seule("a"), fenetre("fen"), entree_seule("b")])
         vus = {"a": 0, "b": 0}
         stats = Statistiques("mem")
-        m = Moteur(p, stats, lambda ev: None, observateurs={"a": lambda e: vus.__setitem__("a", vus["a"] + 1),
-                                                           "b": lambda e: vus.__setitem__("b", vus["b"] + 1)})
+        m = Moteur(
+            p,
+            stats,
+            lambda ev: None,
+            observateurs={
+                "a": lambda e: vus.__setitem__("a", vus["a"] + 1),
+                "b": lambda e: vus.__setitem__("b", vus["b"] + 1),
+            },
+        )
         m.consommer(lire_entrees(p, [ligne(0), ligne(1)], stats))
         self.assertEqual(vus, {"a": 2, "b": 2})
 
     def test_sans_observateur_meme_resultat(self) -> None:
-        p = profil_de([entree_seule("a", {"field": "level", "equals": "ERROR"}), extraire("ex", "tag", r"tag=(?P<v>\w+)")])
+        p = profil_de(
+            [entree_seule("a", {"field": "level", "equals": "ERROR"}), extraire("ex", "tag", r"tag=(?P<v>\w+)")]
+        )
         lignes = [ligne(0, "ERROR", message="tag=a"), ligne(1)]
         sans = self.lancer(p, lignes, None)
         avec = self.lancer(p, lignes, {"a": lambda e: None})
@@ -813,8 +878,9 @@ class TestObservateurs(unittest.TestCase):
     def test_via_analyser_fichier(self) -> None:
         profil = charger_profil(EXEMPLE)
         vus = []  # type: List[int]
-        res = analyser_fichier(os.path.join(FIXTURES, "sequence.log"), profil,
-                               observateurs={"extraire-requete": lambda e: vus.append(1)})
+        res = analyser_fichier(
+            os.path.join(FIXTURES, "sequence.log"), profil, observateurs={"extraire-requete": lambda e: vus.append(1)}
+        )
         self.assertEqual(len(vus), res.stats.selections["extraire-requete"])
 
 

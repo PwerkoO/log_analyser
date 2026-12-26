@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.execution : événements des règles d'entrée, compteurs, période, règles voulues."""
+
 import datetime
 import json
 import unittest
@@ -9,8 +10,10 @@ from analyseur_logs.execution import CalculExecution, DemandeExecution, Retenues
 from analyseur_logs.moteur import Moteur, microsecondes
 from analyseur_logs.parser import Statistiques, lire_entrees
 
-START = (r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] "
-         r"(?P<host>\S+) (?P<message>.*)$")
+START = (
+    r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] "
+    r"(?P<host>\S+) (?P<message>.*)$"
+)
 
 
 def ligne(minute: int, niveau: str = "INFO", host: str = "h1", message: str = "m") -> str:
@@ -23,30 +26,42 @@ def instant(minute: int) -> int:
 
 def profil_json(**extra: Any) -> Dict[str, Any]:
     d = {
-        "version": 1, "name": "test", "start_line": START,
-        "fields": {"date": {"type": "date"}}, "date_format": "%Y-%m-%d %H:%M:%S",
+        "version": 1,
+        "name": "test",
+        "start_line": START,
+        "fields": {"date": {"type": "date"}},
+        "date_format": "%Y-%m-%d %H:%M:%S",
         "levels": ["INFO", "ERROR"],
         "rules": [
             {"name": "erreurs", "match": {"field": "level", "equals": "ERROR"}},
             {"name": "tout", "match": {"field": "message", "regex": "."}},
-            {"name": "rafale", "kind": "window", "match": {"field": "level", "equals": "ERROR"},
-             "count": 2, "within": "1min", "group_by": ["host"], "max_groups": 1},
+            {
+                "name": "rafale",
+                "kind": "window",
+                "match": {"field": "level", "equals": "ERROR"},
+                "count": 2,
+                "within": "1min",
+                "group_by": ["host"],
+                "max_groups": 1,
+            },
         ],
     }  # type: Dict[str, Any]
     d.update(extra)
     return d
 
 
-def executer(demande: DemandeExecution, lignes: List[str], **extra: Any
-             ) -> Tuple[List[Any], Retenues, Statistiques, CalculExecution]:
+def executer(
+    demande: DemandeExecution, lignes: List[str], **extra: Any
+) -> Tuple[List[Any], Retenues, Statistiques, CalculExecution]:
     profil = charger_profil_texte(json.dumps(profil_json(**extra)), "p.json")
     calcul = CalculExecution(profil, demande)
     retenues = calcul.nouvelles_retenues()
     stats = Statistiques("mem")
     evenements = []  # type: List[Any]
     observateurs, collecte, vider = calcul.brancher(retenues)
-    moteur = Moteur(profil, stats, evenements.append, collecte=collecte, filtre=calcul.filtre(),
-                    observateurs=observateurs)
+    moteur = Moteur(
+        profil, stats, evenements.append, collecte=collecte, filtre=calcul.filtre(), observateurs=observateurs
+    )
     moteur.consommer(lire_entrees(profil, lignes, stats))
     evenements.extend(vider())
     evenements.sort(key=lambda e: (e[0], e[1], e[2], e[3]))
@@ -59,12 +74,18 @@ class TestEvenements(unittest.TestCase):
         ev, retenues, stats, calcul = executer(DemandeExecution(("erreurs", "tout")), lignes)
         index = {r.name: r.index for r in calcul.regles_entree}
         # l'entrée 2 est retenue par les deux règles : deux événements, triés par index de règle
-        self.assertEqual([(e[0], e[2], e[3]) for e in ev],
-                         [(instant(0), 1, index["tout"]), (instant(1), 2, index["erreurs"]),
-                          (instant(1), 2, index["tout"]), (instant(2), 3, index["tout"])])
+        self.assertEqual(
+            [(e[0], e[2], e[3]) for e in ev],
+            [
+                (instant(0), 1, index["tout"]),
+                (instant(1), 2, index["erreurs"]),
+                (instant(1), 2, index["tout"]),
+                (instant(2), 3, index["tout"]),
+            ],
+        )
         self.assertEqual(retenues.par_regle, {"erreurs": 1, "tout": 3})
         self.assertEqual(stats.evenements, 4)
-        self.assertEqual(stats.selections["erreurs"], 1)   # le comptage du moteur est inchangé
+        self.assertEqual(stats.selections["erreurs"], 1)  # le comptage du moteur est inchangé
 
     def test_regles_non_choisies_ignorees(self) -> None:
         ev, retenues, _, _ = executer(DemandeExecution(("erreurs",)), [ligne(0), ligne(1, "ERROR")])
@@ -77,18 +98,25 @@ class TestEvenements(unittest.TestCase):
         self.assertIn("boom", ev[0][5][0])
 
     def test_champs_demandes(self) -> None:
-        ev, _, _, calcul = executer(DemandeExecution(("erreurs",), champs=("host", "level")),
-                                    [ligne(1, "ERROR", host="srv")])
+        ev, _, _, calcul = executer(
+            DemandeExecution(("erreurs",), champs=("host", "level")), [ligne(1, "ERROR", host="srv")]
+        )
         self.assertEqual(calcul.types, ("str", "str"))
         self.assertEqual(ev[0][5], ("srv", "ERROR"))
 
     def test_champ_extrait_par_une_regle_posterieure_visible(self) -> None:
         regles = profil_json()["rules"]
-        regles.append({"name": "ex", "match": {"field": "message", "regex": "tag="},
-                       "action": "extract",
-                       "fields": {"tag": {"source": "message", "regex": "tag=(?P<v>\\w+)", "type": "str"}}})
-        ev, _, _, _ = executer(DemandeExecution(("erreurs",), champs=("tag",)),
-                               [ligne(1, "ERROR", message="tag=abc")], rules=regles)
+        regles.append(
+            {
+                "name": "ex",
+                "match": {"field": "message", "regex": "tag="},
+                "action": "extract",
+                "fields": {"tag": {"source": "message", "regex": "tag=(?P<v>\\w+)", "type": "str"}},
+            }
+        )
+        ev, _, _, _ = executer(
+            DemandeExecution(("erreurs",), champs=("tag",)), [ligne(1, "ERROR", message="tag=abc")], rules=regles
+        )
         self.assertEqual(ev[0][5], ("abc",))
 
     def test_fenetre_choisie_produit_ses_evenements(self) -> None:
@@ -104,8 +132,9 @@ class TestEvenements(unittest.TestCase):
         self.assertEqual([e[3] for e in ev], [calcul.regles_entree[0].index] * 2)
 
     def test_compter_n_emet_rien(self) -> None:
-        ev, retenues, stats, _ = executer(DemandeExecution(("erreurs", "tout"), compter=True),
-                                          [ligne(0), ligne(1, "ERROR")])
+        ev, retenues, stats, _ = executer(
+            DemandeExecution(("erreurs", "tout"), compter=True), [ligne(0), ligne(1, "ERROR")]
+        )
         self.assertEqual(ev, [])
         self.assertEqual(retenues.par_regle, {"erreurs": 1, "tout": 2})
         self.assertEqual(stats.evenements, 0)
@@ -130,8 +159,11 @@ class TestEvenements(unittest.TestCase):
         self.assertEqual(retenues.par_regle, {"tout": 2})
 
     def test_profil_sans_horodatage_refuse(self) -> None:
-        donnees = profil_json(start_line=r"^(?P<level>\w+) (?P<message>.*)$", fields={}, rules=[
-            {"name": "erreurs", "match": {"field": "level", "equals": "ERROR"}}])
+        donnees = profil_json(
+            start_line=r"^(?P<level>\w+) (?P<message>.*)$",
+            fields={},
+            rules=[{"name": "erreurs", "match": {"field": "level", "equals": "ERROR"}}],
+        )
         del donnees["date_format"]
         profil = charger_profil_texte(json.dumps(donnees), "p.json")
         with self.assertRaises(ErreurConfig):
@@ -140,7 +172,7 @@ class TestEvenements(unittest.TestCase):
 
 class TestLimite(unittest.TestCase):
     def test_garde_les_plus_anciens_par_regle_sans_perdre_les_totaux(self) -> None:
-        lignes = [ligne(m, "ERROR") for m in (5, 1, 3, 2, 4)]   # fichier dans le désordre
+        lignes = [ligne(m, "ERROR") for m in (5, 1, 3, 2, 4)]  # fichier dans le désordre
         ev, retenues, stats, _ = executer(DemandeExecution(("erreurs", "tout"), limite=2), lignes)
         self.assertEqual(retenues.par_regle, {"erreurs": 5, "tout": 5})
         par_regle = {}  # type: Dict[int, List[int]]
@@ -155,8 +187,9 @@ class TestLimite(unittest.TestCase):
         retenues = calcul.nouvelles_retenues()
         stats, ev = Statistiques("mem"), []  # type: Statistiques, List[Any]
         observateurs, collecte, vider = calcul.brancher(retenues, capacite=10)
-        Moteur(profil, stats, ev.append, collecte=collecte, filtre=calcul.filtre(),
-               observateurs=observateurs).consommer(lire_entrees(profil, [ligne(m) for m in range(5)], stats))
+        Moteur(
+            profil, stats, ev.append, collecte=collecte, filtre=calcul.filtre(), observateurs=observateurs
+        ).consommer(lire_entrees(profil, [ligne(m) for m in range(5)], stats))
         self.assertEqual((len(ev), vider()), (5, []))
 
 

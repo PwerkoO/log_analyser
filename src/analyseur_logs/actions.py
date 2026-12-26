@@ -8,6 +8,7 @@ Seule action de la v1 : `extract`, qui transforme du texte en champs typés ajou
 l'entrée. Les règles suivantes les voient ; les champs invalides sont comptés dans
 `Statistiques.invalides` (partagé avec les groupes de `start_line`).
 """
+
 from typing import Callable, Dict, Optional
 
 from analyseur_logs.config import ChampExtrait, RegleEntree
@@ -56,6 +57,7 @@ def compiler_champ(x: ChampExtrait, invalides: Dict[str, int]) -> Executeur:
         e.champs[nom] = convertie
         if convertie is None:
             invalides[nom] = invalides.get(nom, 0) + 1
+
     return extraire
 
 
@@ -67,6 +69,7 @@ def _fabrique_extract(regle: RegleEntree, invalides: Dict[str, int]) -> Executeu
     def extraire_tout(e: Entree) -> None:
         for executeur in executeurs:
             executeur(e)
+
     return extraire_tout
 
 
@@ -83,6 +86,5 @@ def compiler_action(regle: RegleEntree, invalides: Dict[str, int]) -> Optional[E
         return None
     fabrique = EXECUTEURS.get(regle.action)
     if fabrique is None:
-        raise ValueError("action « %s » sans exécuteur (config.ACTIONS et actions.EXECUTEURS divergent)"
-                         % regle.action)
+        raise ValueError("action « %s » sans exécuteur (config.ACTIONS et actions.EXECUTEURS divergent)" % regle.action)
     return fabrique(regle, invalides)

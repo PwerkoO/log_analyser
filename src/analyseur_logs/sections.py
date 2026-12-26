@@ -13,6 +13,7 @@ Une seule règle : pas de répartition, les sections lisent le flux directement.
 Mémoire bornée : un tampon de `BLOC_REPARTITION` événements par règle au plus, le reste sur disque.
 Disque : au pic, environ deux fois les événements (les suites des fichiers, puis celles des règles).
 """
+
 import os
 from dataclasses import dataclass, field
 from typing import Dict, Iterator, List, Optional, Sequence, Union
@@ -34,9 +35,9 @@ class Repartition:
 
     def __init__(self, session: DossierSession, indices: Sequence[int]) -> None:
         self._session = session
-        self._tampons = {i: [] for i in indices}   # type: Dict[int, List[Evenement]]
-        self._ecrivains = {}   # type: Dict[int, EcrivainSuite]
-        self._suites = {}   # type: Dict[int, Suite]
+        self._tampons = {i: [] for i in indices}  # type: Dict[int, List[Evenement]]
+        self._ecrivains = {}  # type: Dict[int, EcrivainSuite]
+        self._suites = {}  # type: Dict[int, Suite]
 
     def ajouter(self, evenement: Evenement) -> None:
         tampon = self._tampons.get(evenement[REGLE])
@@ -77,24 +78,31 @@ class Repartition:
             try:
                 os.remove(suite.chemin)
             except OSError:
-                pass   # le dossier de session sera supprimé en fin d'analyse
+                pass  # le dossier de session sera supprimé en fin d'analyse
 
 
 @dataclass
 class Section:
     """Résultat d'une règle. `elements` se consomme une fois ; `total` (et le reste) est exact quand il est épuisé."""
+
     regle: str
-    genre: str                                  # "entry", "window" ou "sequence"
+    genre: str  # "entry", "window" ou "sequence"
     elements: Iterator[Element] = field(default_factory=lambda: iter(()))
-    total: int = 0                              # entrées retenues, ou détections
-    incomplets: int = 0                         # séquences : attentes sans suite à la fin des fichiers (non comptées)
-    sans_date: int = 0                          # règles d'entrée : retenues mais sans date valide (non listées)
-    limite_atteinte: bool = False               # `limite` a coupé la liste : total > éléments rendus
-    pertes: int = 0                             # fenêtre / séquence : groupes évincés ou attentes débordées
+    total: int = 0  # entrées retenues, ou détections
+    incomplets: int = 0  # séquences : attentes sans suite à la fin des fichiers (non comptées)
+    sans_date: int = 0  # règles d'entrée : retenues mais sans date valide (non listées)
+    limite_atteinte: bool = False  # `limite` a coupé la liste : total > éléments rendus
+    pertes: int = 0  # fenêtre / séquence : groupes évincés ou attentes débordées
 
 
-def sections(analyse: Analyse, calcul: CalculExecution, jusqua: Optional[int] = None,
-             limite: Optional[int] = None, garder: int = 2, sans_incomplets: bool = False) -> Iterator[Section]:
+def sections(
+    analyse: Analyse,
+    calcul: CalculExecution,
+    jusqua: Optional[int] = None,
+    limite: Optional[int] = None,
+    garder: int = 2,
+    sans_incomplets: bool = False,
+) -> Iterator[Section]:
     """Sections dans l'ordre de `calcul.demande.regles`. `analyse` est lue (`lire()` fait) et son flux
     d'événements n'est consommé qu'ici. `limite` : éléments rendus au plus par section (les totaux restent exacts)."""
     par_nom = {r.name: r for r in calcul.profil.rules}
@@ -118,8 +126,11 @@ def sections(analyse: Analyse, calcul: CalculExecution, jusqua: Optional[int] = 
                 source = repartition.lire(regle.index)
             else:
                 source = flux_unique if flux_unique is not None else iter(())
-            section = (_section_entree(analyse, calcul, regle.name, source, limite) if regle in calcul.regles_entree
-                       else _section_multi(analyse, calcul, regle, source, jusqua, limite, garder, sans_incomplets))
+            section = (
+                _section_entree(analyse, calcul, regle.name, source, limite)
+                if regle in calcul.regles_entree
+                else _section_multi(analyse, calcul, regle, source, jusqua, limite, garder, sans_incomplets)
+            )
             yield section
             if repartition is not None:
                 repartition.oublier(regle.index)
@@ -128,12 +139,18 @@ def sections(analyse: Analyse, calcul: CalculExecution, jusqua: Optional[int] = 
             flux_unique.close()
 
 
-def _section_entree(analyse: Analyse, calcul: CalculExecution, nom: str, source: Iterator[Evenement],
-                    limite: Optional[int]) -> Section:
+def _section_entree(
+    analyse: Analyse, calcul: CalculExecution, nom: str, source: Iterator[Evenement], limite: Optional[int]
+) -> Section:
     retenues = analyse.retenues
     total = retenues.par_regle[nom] if retenues is not None else 0
-    section = Section(nom, "entry", total=total, sans_date=retenues.sans_date[nom] if retenues is not None else 0,
-                      limite_atteinte=limite is not None and total > limite)
+    section = Section(
+        nom,
+        "entry",
+        total=total,
+        sans_date=retenues.sans_date[nom] if retenues is not None else 0,
+        limite_atteinte=limite is not None and total > limite,
+    )
     if calcul.demande.compter:
         return section
     decoder = calcul.recherche.decoder
@@ -142,15 +159,24 @@ def _section_entree(analyse: Analyse, calcul: CalculExecution, nom: str, source:
         rendus = 0
         for evenement in source:
             if limite is not None and rendus >= limite:
-                return   # le total est exact (Retenues) : inutile de lire le reste
+                return  # le total est exact (Retenues) : inutile de lire le reste
             rendus += 1
             yield decoder(evenement)
+
     section.elements = elements()
     return section
 
 
-def _section_multi(analyse: Analyse, calcul: CalculExecution, regle: object, source: Iterator[Evenement],
-                   jusqua: Optional[int], limite: Optional[int], garder: int, sans_incomplets: bool) -> Section:
+def _section_multi(
+    analyse: Analyse,
+    calcul: CalculExecution,
+    regle: object,
+    source: Iterator[Evenement],
+    jusqua: Optional[int],
+    limite: Optional[int],
+    garder: int,
+    sans_incomplets: bool,
+) -> Section:
     nom = getattr(regle, "name")
     section = Section(nom, getattr(regle, "kind"))
     detecteur = Detecteur(calcul.profil, [nom], garder)
@@ -167,7 +193,7 @@ def _section_multi(analyse: Analyse, calcul: CalculExecution, regle: object, sou
                         continue
                 if limite is not None and rendus >= limite:
                     section.limite_atteinte = True
-                    continue   # on compte quand même : le total reste exact
+                    continue  # on compte quand même : le total reste exact
                 rendus += 1
                 yield d
 
@@ -179,12 +205,14 @@ def _section_multi(analyse: Analyse, calcul: CalculExecution, regle: object, sou
         section.pertes = detecteur.pertes(getattr(regle, "index"))
         if limite is not None and section.total > limite:
             section.limite_atteinte = True
+
     section.elements = elements()
     return section
 
 
-def compter(analyse: Analyse, calcul: CalculExecution, jusqua: Optional[int] = None,
-            sans_incomplets: bool = False) -> List[Section]:
+def compter(
+    analyse: Analyse, calcul: CalculExecution, jusqua: Optional[int] = None, sans_incomplets: bool = False
+) -> List[Section]:
     """Un `Section` par règle, sans liste (`--count`) : entrées retenues, détections et incomplets, exacts."""
     resultat = []  # type: List[Section]
     par_nom = {r.name: r for r in calcul.profil.rules}
@@ -200,7 +228,13 @@ def compter(analyse: Analyse, calcul: CalculExecution, jusqua: Optional[int] = N
             resultat.append(_section_entree(analyse, calcul, nom, iter(()), None))
         else:
             assert detecteur is not None
-            resultat.append(Section(nom, regle.kind, total=detecteur.detections.get(nom, 0),
-                                    incomplets=detecteur.incomplets.get(nom, 0),
-                                    pertes=detecteur.pertes(regle.index)))
+            resultat.append(
+                Section(
+                    nom,
+                    regle.kind,
+                    total=detecteur.detections.get(nom, 0),
+                    incomplets=detecteur.incomplets.get(nom, 0),
+                    pertes=detecteur.pertes(regle.index),
+                )
+            )
     return resultat

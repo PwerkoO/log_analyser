@@ -6,6 +6,7 @@ sa date de modification. Une ligne fautive (introuvable, dossier vide, motif san
 empêcher les autres. Un même fichier cité deux fois (lien, dossier et fichier) n'est compté qu'une fois, comme
 dans `ordre.preparer_fichiers`. Lecture seule : rien n'est ouvert, seulement `os.stat` et le parcours des dossiers.
 """
+
 import os
 import stat
 import time
@@ -14,8 +15,8 @@ from typing import Any, Dict, List, Sequence, Set, Tuple
 from analyseur_logs.ordre import elargir_dossiers
 from analyseur_logs.parser import ErreurLecture
 
-FICHIERS_LISTES_MAX = 500        # au-delà, les fichiers sont comptés (nombre, octets) mais pas listés un par un
-FICHIERS_COMPTES_MAX = 100_000   # au-delà, le compte s'arrête (`partiel`) : un arbre immense du partage ne bloque pas
+FICHIERS_LISTES_MAX = 500  # au-delà, les fichiers sont comptés (nombre, octets) mais pas listés un par un
+FICHIERS_COMPTES_MAX = 100_000  # au-delà, le compte s'arrête (`partiel`) : un arbre immense du partage ne bloque pas
 
 JOKERS = "*?["
 
@@ -24,8 +25,9 @@ def _probleme(ligne: str, message: str) -> Dict[str, str]:
     return {"ligne": ligne, "message": message}
 
 
-def inventorier(lignes: Sequence[str], recursif: bool, maximum: int = FICHIERS_LISTES_MAX,
-                plafond: int = FICHIERS_COMPTES_MAX) -> Dict[str, Any]:
+def inventorier(
+    lignes: Sequence[str], recursif: bool, maximum: int = FICHIERS_LISTES_MAX, plafond: int = FICHIERS_COMPTES_MAX
+) -> Dict[str, Any]:
     """{fichiers: [{chemin, taille, modifie}], nombre, octets, tronque, partiel, problemes: [{ligne, message}]}.
 
     `fichiers` garde l'ordre des lignes (puis l'ordre alphabétique d'un dossier) et au plus `maximum` éléments ;
@@ -72,7 +74,18 @@ def inventorier(lignes: Sequence[str], recursif: bool, maximum: int = FICHIERS_L
             nombre += 1
             octets += etat.st_size
             if len(fichiers) < maximum:
-                fichiers.append({"chemin": chemin, "taille": etat.st_size,
-                                 "modifie": time.strftime("%Y-%m-%d %H:%M", time.localtime(etat.st_mtime))})
-    return {"fichiers": fichiers, "nombre": nombre, "octets": octets, "tronque": nombre > len(fichiers),
-            "partiel": partiel, "problemes": problemes}
+                fichiers.append(
+                    {
+                        "chemin": chemin,
+                        "taille": etat.st_size,
+                        "modifie": time.strftime("%Y-%m-%d %H:%M", time.localtime(etat.st_mtime)),
+                    }
+                )
+    return {
+        "fichiers": fichiers,
+        "nombre": nombre,
+        "octets": octets,
+        "tronque": nombre > len(fichiers),
+        "partiel": partiel,
+        "problemes": problemes,
+    }

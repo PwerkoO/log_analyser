@@ -5,6 +5,7 @@ Aucun comportement ici : des textes (description, exemples, notes de chaque comm
 courants sont en français. Les exemples utilisent `sentinelle` : `./sentinelle` ou
 `python3 -m analyseur_logs` selon la façon de lancer l'outil.
 """
+
 import argparse
 import re
 import sys
@@ -336,7 +337,7 @@ _CHOIX = re.compile(r"invalid choice: '(.*?)' \(choose from (.*)\)")
 
 def suggestion(mot: str, candidats: Sequence[str]) -> str:
     """« Vouliez-vous dire « x » ? » pour un mot proche d'un candidat, sinon rien."""
-    sans_tiret = {c.lstrip("-"): c for c in candidats}   # « -search » ou « --limite » : on compare sans les tirets
+    sans_tiret = {c.lstrip("-"): c for c in candidats}  # « -search » ou « --limite » : on compare sans les tirets
     proche = mot_proche(mot.lstrip("-"), sans_tiret)
     return " Vouliez-vous dire « %s » ?" % sans_tiret[proche] if proche is not None else ""
 
@@ -362,7 +363,9 @@ def traduire_erreur(message: str) -> str:
 class FormateurAide(argparse.RawDescriptionHelpFormatter):
     """Conserve les retours à la ligne des descriptions et exemples ; « utilisation » au lieu de « usage »."""
 
-    def add_usage(self, usage: Optional[str], actions: Sequence[Any], groups: Any, prefix: Optional[str] = None) -> None:
+    def add_usage(
+        self, usage: Optional[str], actions: Sequence[Any], groups: Any, prefix: Optional[str] = None
+    ) -> None:
         super().add_usage(usage, actions, groups, "utilisation : " if prefix is None else prefix)
 
 
@@ -375,8 +378,7 @@ class ParseurFr(argparse.ArgumentParser):
         super().__init__(*args, **kw)
         self._positionals.title = "arguments obligatoires"
         self._optionals.title = "aide"
-        self.add_argument("-h", "--help", action="help", default=argparse.SUPPRESS,
-                          help="affiche cette aide et quitte")
+        self.add_argument("-h", "--help", action="help", default=argparse.SUPPRESS, help="affiche cette aide et quitte")
 
     def options(self) -> List[str]:
         """Options de ce parseur (`--limit`, `-h`...), pour suggérer l'option voulue après une faute de frappe."""
@@ -399,7 +401,7 @@ class ParseurFr(argparse.ArgumentParser):
                 return action.choices[nom]  # type: ignore[no-any-return]
         raise KeyError(nom)
 
-    def error(self, message: str) -> Any:   # type: ignore[override]
+    def error(self, message: str) -> Any:  # type: ignore[override]
         self.print_usage(sys.stderr)
         texte = "%s : erreur : %s\n" % (self.prog, traduire_erreur(message))
         commandes = self.commandes()

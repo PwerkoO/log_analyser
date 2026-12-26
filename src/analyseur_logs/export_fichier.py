@@ -4,11 +4,12 @@ Logique pure, sans réseau : `api` donne le dossier et le nom reçus de la page 
 fichier est créé en exclusif (`O_EXCL`) : un nom déjà pris donne `nom-2.csv`, `nom-3.csv`… ; une écriture
 interrompue efface le fichier commencé. Le nom ne peut pas désigner un autre dossier (pas de `/`, pas de `..`).
 """
+
 import datetime
 import os
 from typing import Iterable, Tuple
 
-ESSAIS_NOM_MAX = 1000   # nom-2 … nom-1000 : au-delà, le dossier est jugé anormal
+ESSAIS_NOM_MAX = 1000  # nom-2 … nom-1000 : au-delà, le dossier est jugé anormal
 
 
 class ErreurExport(Exception):

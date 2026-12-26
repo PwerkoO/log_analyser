@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.suites : suites sur disque, tri externe, fusion."""
+
 import dataclasses
 import gc
 import heapq
@@ -13,9 +14,19 @@ from typing import Any, Callable, List, Optional, Tuple
 from unittest import mock
 
 from analyseur_logs import suites
-from analyseur_logs.suites import (DossierSession, EcrivainSuite, ErreurTri, Suite, TrieurFichier,
-                                   diagnostiquer_dossier, fusionner, lire_suite, processus_vivant, purger_orphelins,
-                                   type_de_montage)
+from analyseur_logs.suites import (
+    DossierSession,
+    EcrivainSuite,
+    ErreurTri,
+    Suite,
+    TrieurFichier,
+    diagnostiquer_dossier,
+    fusionner,
+    lire_suite,
+    processus_vivant,
+    purger_orphelins,
+    type_de_montage,
+)
 
 Ev = Tuple[Any, ...]
 FD = "/proc/self/fd"
@@ -43,7 +54,7 @@ class Base(unittest.TestCase):
 
 
 def nb_fd() -> int:
-    gc.collect()   # un descripteur laissé ouvert par un test plus ancien ne doit pas se fermer pendant la mesure
+    gc.collect()  # un descripteur laissé ouvert par un test plus ancien ne doit pas se fermer pendant la mesure
     return len(os.listdir(FD))
 
 
@@ -85,7 +96,7 @@ class TestDossierSession(Base):
         dossier = os.path.dirname(self.session.nouveau("x"))
 
         def refuser(chemin: str, onerror: Any = None, onexc: Any = None, **kw: Any) -> None:
-            if onexc is not None:   # Python 3.12 et suivants
+            if onexc is not None:  # Python 3.12 et suivants
                 onexc(os.rmdir, chemin, OSError("verrouillé"))
             else:
                 onerror(os.rmdir, chemin, (OSError, OSError("verrouillé"), None))
@@ -128,10 +139,10 @@ def signature(valeur: Any) -> Any:
 class TestSuiteAllerRetour(Base):
     def test_types_exacts(self) -> None:
         evenements = [
-            ev(-5, 1, role=3, cle=("é€漢", 2, 2.0, None, (), 2 ** 70)),
+            ev(-5, 1, role=3, cle=("é€漢", 2, 2.0, None, (), 2**70)),
             ev(2, 2, cle=(2,)),
-            ev(2 ** 70, 3, cle=(2.0, -0.0, "")),
-            ev(2 ** 70 + 1, 4, cle=((None,), (1, (2.5,)))),
+            ev(2**70, 3, cle=(2.0, -0.0, "")),
+            ev(2**70 + 1, 4, cle=((None,), (1, (2.5,)))),
         ]
         s = self.suite(evenements)
         relus = list(lire_suite(s))
@@ -358,7 +369,7 @@ class TestTrieurFichier(Base):
     def test_sortie_triee_pour_tous_les_motifs(self) -> None:
         for nom in MOTIFS:
             for n in TAILLES:
-                for garder in (0, 10 ** 6):
+                for garder in (0, 10**6):
                     with self.subTest(motif=nom, n=n, garder_max=garder):
                         evenements = motif(nom, n)
                         t = self.trieur()
@@ -383,13 +394,13 @@ class TestTrieurFichier(Base):
         capacite, nominal, n = 10000, 250, 4000
         petit = TrieurFichier(capacite, self.session, 0, capacite * nominal)
         self.alimenter(petit, self.evenements_a_cle(n, 5))
-        self.assertGreater(petit.capacite, 8000)       # à peine plus lourds que l'estimation de 250 octets
-        self.assertFalse(self.session.cree)            # 4 000 petits événements tiennent dans le tampon
+        self.assertGreater(petit.capacite, 8000)  # à peine plus lourds que l'estimation de 250 octets
+        self.assertFalse(self.session.cree)  # 4 000 petits événements tiennent dans le tampon
         gros = TrieurFichier(capacite, self.session, 1, capacite * nominal)
         self.alimenter(gros, self.evenements_a_cle(n, 2000))
-        self.assertLess(gros.capacite, 1500)           # ~2 Ko chacun : le tampon de 2,5 Mo en contient ~1 200
+        self.assertLess(gros.capacite, 1500)  # ~2 Ko chacun : le tampon de 2,5 Mo en contient ~1 200
         self.assertGreaterEqual(gros.capacite, suites.CAPACITE_PLANCHER)
-        self.assertTrue(self.session.cree)             # les mêmes 4 000 gros événements ont débordé sur disque
+        self.assertTrue(self.session.cree)  # les mêmes 4 000 gros événements ont débordé sur disque
         gros.abandonner()
 
     def test_budget_en_octets_tri_toujours_exact(self) -> None:
@@ -408,8 +419,8 @@ class TestTrieurFichier(Base):
     def test_sans_budget_ou_petite_capacite_rien_n_est_mesure(self) -> None:
         t = TrieurFichier(10000, self.session, 0)
         self.alimenter(t, self.evenements_a_cle(600, 5000))
-        self.assertEqual(t.capacite, 10000)   # sans budget : comportement inchangé
-        t = TrieurFichier(4, self.session, 0, 4 * 250)   # capacité de test minuscule : jamais au-dessus de la nominale
+        self.assertEqual(t.capacite, 10000)  # sans budget : comportement inchangé
+        t = TrieurFichier(4, self.session, 0, 4 * 250)  # capacité de test minuscule : jamais au-dessus de la nominale
         self.alimenter(t, self.evenements_a_cle(600, 5000))
         self.assertEqual(t.capacite, 4)
         t.abandonner()
@@ -459,7 +470,7 @@ class TestTrieurFichier(Base):
     def test_debordement_ecrit_sur_disque_et_vide_la_memoire(self) -> None:
         t = self.trieur()
         self.alimenter(t, motif("permutation", 200))
-        sur_disque, memoire = t.terminer(10 ** 6)
+        sur_disque, memoire = t.terminer(10**6)
         self.assertEqual(memoire, [])
         self.assertTrue(sur_disque)
         self.assertEqual(sum(s.n for s in sur_disque), 200)
@@ -490,13 +501,11 @@ class TestTrieurFichier(Base):
         evenements = motif("inverse", 10)
         self.alimenter(t, evenements)
         sur_disque, memoire = t.terminer(0)
-        self.assertEqual(list(fusionner(sur_disque, [memoire], self.session)),
-                         sorted(evenements, key=cle_tri))
+        self.assertEqual(list(fusionner(sur_disque, [memoire], self.session)), sorted(evenements, key=cle_tri))
 
 
 class TestFusionner(Base):
-    def fusion(self, sources: List[Any], memoire: Optional[List[List[Ev]]] = None,
-               **kw: Any) -> List[Ev]:
+    def fusion(self, sources: List[Any], memoire: Optional[List[List[Ev]]] = None, **kw: Any) -> List[Ev]:
         return list(fusionner(sources, memoire or [], self.session, **kw))
 
     def test_aucune_source(self) -> None:
@@ -552,8 +561,7 @@ class TestFusionner(Base):
 
     def test_meme_resultat_avec_ou_sans_passes(self) -> None:
         def construire() -> List[Suite]:
-            return [self.suite([ev(i * 3 + k, k * 100 + i, fichier=k) for i in range(5)])
-                    for k in range(4)]
+            return [self.suite([ev(i * 3 + k, k * 100 + i, fichier=k) for i in range(5)]) for k in range(4)]
 
         direct = self.fusion(construire(), fusion_max=64)
         par_passes = self.fusion(construire(), fusion_max=2)
@@ -584,8 +592,7 @@ class TestFusionner(Base):
 
     @unittest.skipUnless(os.path.isdir(FD), "nécessite /proc/self/fd")
     def test_abandon_pendant_les_passes(self) -> None:
-        lots = [self.suite([ev(i * 4 + k, k * 100 + i, fichier=k) for i in range(5)])
-                for k in range(4)]
+        lots = [self.suite([ev(i * 4 + k, k * 100 + i, fichier=k) for i in range(5)]) for k in range(4)]
         avant = nb_fd()
         flux = fusionner(lots, [], self.session, fusion_max=2)
         next(flux)
@@ -639,8 +646,13 @@ if __name__ == "__main__":
 class TestPurgeOrphelins(Base):
     """`purger_orphelins` ne supprime que ce qui est sûrement abandonné."""
 
-    def dossier(self, nom: str = "analyseur-logs-abc", pid: Optional[str] = "999999\n123\n", hote: Optional[str] = None,
-                age: float = 0.0) -> str:
+    def dossier(
+        self,
+        nom: str = "analyseur-logs-abc",
+        pid: Optional[str] = "999999\n123\n",
+        hote: Optional[str] = None,
+        age: float = 0.0,
+    ) -> str:
         chemin = os.path.join(self.tmp.name, nom)
         os.mkdir(chemin)
         if pid is not None:
@@ -715,7 +727,7 @@ class TestPurgeOrphelins(Base):
 
     def test_session_courante_jamais_purgee(self) -> None:
         chemin = os.path.dirname(self.session.nouveau("x"))
-        self.assertEqual(purger_orphelins(self.tmp.name), ([], []))   # vrai test de vivacité
+        self.assertEqual(purger_orphelins(self.tmp.name), ([], []))  # vrai test de vivacité
         self.assertTrue(os.path.isdir(chemin))
 
     def test_preparer_ecrit_pid_existante_non(self) -> None:
@@ -732,9 +744,9 @@ class TestPurgeOrphelins(Base):
     def test_processus_vivant(self) -> None:
         self.assertTrue(processus_vivant(os.getpid(), None))
         self.assertTrue(processus_vivant(os.getpid(), suites._debut_processus(os.getpid())))
-        self.assertFalse(processus_vivant(2 ** 22 + 12345, None))
+        self.assertFalse(processus_vivant(2**22 + 12345, None))
         if suites._debut_processus(os.getpid()) is not None:
-            self.assertFalse(processus_vivant(os.getpid(), -1))   # pid réutilisé : autre date de début
+            self.assertFalse(processus_vivant(os.getpid(), -1))  # pid réutilisé : autre date de début
 
 
 MONTAGES = """sysfs /sys sysfs rw,nosuid 0 0
@@ -751,14 +763,14 @@ C:\\134 /mnt/c drvfs rw 0 0
 class TestDiagnosticDossier(unittest.TestCase):
     def test_type_de_montage_le_plus_long_l_emporte(self) -> None:
         self.assertEqual(type_de_montage("/tmp/analyseur-logs-x", MONTAGES), "tmpfs")
-        self.assertEqual(type_de_montage("/tmp/vrai-disque/a", MONTAGES), "xfs")      # montage imbriqué
+        self.assertEqual(type_de_montage("/tmp/vrai-disque/a", MONTAGES), "xfs")  # montage imbriqué
         self.assertEqual(type_de_montage("/home/moi/tmp", MONTAGES), "ext4")
         self.assertEqual(type_de_montage("/mnt/partage/logs", MONTAGES), "cifs")
         self.assertEqual(type_de_montage("/mnt/c/Users", MONTAGES), "drvfs")
-        self.assertEqual(type_de_montage("/mnt/disque externe/x", MONTAGES), "ext4")   # \040 = espace
+        self.assertEqual(type_de_montage("/mnt/disque externe/x", MONTAGES), "ext4")  # \040 = espace
 
     def test_prefixe_de_nom_n_est_pas_un_montage(self) -> None:
-        self.assertEqual(type_de_montage("/tmpfoo/x", MONTAGES), "ext4")   # pas /tmp
+        self.assertEqual(type_de_montage("/tmpfoo/x", MONTAGES), "ext4")  # pas /tmp
         self.assertEqual(type_de_montage("/tmp", MONTAGES), "tmpfs")
         self.assertIsNone(type_de_montage("/x", "tmpfs /tmp tmpfs rw 0 0\n"))
         self.assertIsNone(type_de_montage("/tmp", ""))
@@ -788,19 +800,23 @@ class TestDiagnosticDossier(unittest.TestCase):
         self.assertEqual(len(a), 1)
 
     def test_lecture_impossible_est_silencieuse(self) -> None:
-        with mock.patch("builtins.open", side_effect=OSError("pas de /proc")), \
-                mock.patch("analyseur_logs.suites.shutil.disk_usage", side_effect=OSError("x")):
+        with (
+            mock.patch("builtins.open", side_effect=OSError("pas de /proc")),
+            mock.patch("analyseur_logs.suites.shutil.disk_usage", side_effect=OSError("x")),
+        ):
             self.assertEqual(diagnostiquer_dossier("/home/x"), [])
 
     def test_session_diagnostique_une_seule_fois_a_la_premiere_ecriture(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             session = DossierSession(tmp)
             appels = []  # type: List[str]
-            with mock.patch("analyseur_logs.suites.diagnostiquer_dossier",
-                            side_effect=lambda chemin: appels.append(chemin) or ["alerte"]):
+            with mock.patch(
+                "analyseur_logs.suites.diagnostiquer_dossier",
+                side_effect=lambda chemin: appels.append(chemin) or ["alerte"],
+            ):
                 self.assertEqual(session.avertissements, [])
                 session.preparer()
-                self.assertEqual(appels, [])           # créer le dossier ne suffit pas
+                self.assertEqual(appels, [])  # créer le dossier ne suffit pas
                 session.nouveau("a")
                 session.nouveau("b")
             self.assertEqual(len(appels), 1)
@@ -814,15 +830,16 @@ class TestProprieteTri(Base):
 
     def evenements(self, hasard: random.Random, fichier: int, n: int, etendue: int) -> List[Ev]:
         # lineno unique par fichier : le préfixe (t, fichier, lineno, regle) est unique, comme dans l'outil
-        return [ev(hasard.randrange(etendue), i + 1, fichier=fichier, cle=("k%d" % hasard.randrange(5),))
-                for i in range(n)]
+        return [
+            ev(hasard.randrange(etendue), i + 1, fichier=fichier, cle=("k%d" % hasard.randrange(5),)) for i in range(n)
+        ]
 
     def test_fusion_de_plusieurs_fichiers_egale_le_tri_global(self) -> None:
         for graine in range(25):
             hasard = random.Random(graine)
             nb_fichiers = hasard.randint(1, 4)
             capacite = hasard.choice([2, 3, 5, 17, 64])
-            etendue = hasard.choice([1, 3, 50, 10_000])   # beaucoup d'égalités de date, ou presque aucune
+            etendue = hasard.choice([1, 3, 50, 10_000])  # beaucoup d'égalités de date, ou presque aucune
             with self.subTest(graine=graine, fichiers=nb_fichiers, capacite=capacite, etendue=etendue):
                 session = DossierSession(self.tmp.name)
                 tous = []  # type: List[Ev]
@@ -834,7 +851,7 @@ class TestProprieteTri(Base):
                     trieur = TrieurFichier(capacite, session, f)
                     for e in evenements:
                         trieur.ajouter(e)
-                    sur_disque, memoire = trieur.terminer(hasard.choice([0, 10, 10 ** 6]))
+                    sur_disque, memoire = trieur.terminer(hasard.choice([0, 10, 10**6]))
                     suites_disque.extend(sur_disque)
                     if memoire:
                         memoires.append(memoire)

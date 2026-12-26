@@ -14,6 +14,7 @@ Sorties dans `out/essai-navigateur/<date>/` : captures `NN-scenario-etape.png`, 
 `interface.log`. Code de sortie : 0 tout est OK, 1 au moins un constat KO, 2 environnement indisponible
 (Python autre que 3.12, Chrome introuvable, interface qui ne démarre pas).
 """
+
 import argparse
 import datetime
 import fcntl
@@ -39,10 +40,10 @@ from cdp import ClientCdp, ErreurCdp  # noqa: E402
 CIBLE = (3, 12)
 CODE_OK, CODE_KO, CODE_ENVIRONNEMENT = 0, 1, 2
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
-LOGS_FICTIFS = ("simple.log", "sequence.log", "rafale.log")   # copiés : aucun chemin du poste dans les captures
+LOGS_FICTIFS = ("simple.log", "sequence.log", "rafale.log")  # copiés : aucun chemin du poste dans les captures
 LARGEUR, HAUTEUR = 1400, 900
 DELAI_ANALYSE = 60.0
-DELAI_DEMARRAGE = 30.0   # l'interface doit écrire son adresse d'ouverture dans ce délai
+DELAI_DEMARRAGE = 30.0  # l'interface doit écrire son adresse d'ouverture dans ce délai
 
 # Captures du guide de l'interface (`--captures-doc`) : nom stable -> capture de l'essai.
 CAPTURES_DOC = {
@@ -95,9 +96,13 @@ class Contexte:
 
     def formulaire(self, profil: str, fichiers: Sequence[str]) -> None:
         """Formulaire commun rempli puis profil vérifié (comme une saisie suivie de « changement »)."""
-        self.js("$('fichiers').value = %s; $('profil').value = %s; "
-                "$('profil').dispatchEvent(new Event('change')); 1" % (json.dumps("\n".join(fichiers)), json.dumps(profil)))
-        self.attendre("$('etat-profil').textContent.indexOf('✓') === 0 || $('etat-profil').textContent.indexOf('✗') === 0")
+        self.js(
+            "$('fichiers').value = %s; $('profil').value = %s; "
+            "$('profil').dispatchEvent(new Event('change')); 1" % (json.dumps("\n".join(fichiers)), json.dumps(profil))
+        )
+        self.attendre(
+            "$('etat-profil').textContent.indexOf('✓') === 0 || $('etat-profil').textContent.indexOf('✗') === 0"
+        )
 
     def onglet(self, nom: str) -> None:
         self.js("document.querySelector('[data-onglet=\"%s\"]').click(); 1" % nom)
@@ -108,10 +113,19 @@ class Contexte:
 
 IDS_UTILISES = {
     "demarrage": ["version", "connexion", "avertissements"],
-    "recherche": ["profil", "fichiers", "etat-profil", "regex", "lancer", "resultats", "bilan", "entetes", "lignes",
-                  "detail"],
-    "exports": ["exporter", "export", "export-dossier", "export-ok", "export-nom", "export-erreur",
-                "exporter-retour"],
+    "recherche": [
+        "profil",
+        "fichiers",
+        "etat-profil",
+        "regex",
+        "lancer",
+        "resultats",
+        "bilan",
+        "entetes",
+        "lignes",
+        "detail",
+    ],
+    "exports": ["exporter", "export", "export-dossier", "export-ok", "export-nom", "export-erreur", "exporter-retour"],
     "anomalies": ["ano-regles", "ano-lancer", "ano-resultats", "ano-bilan", "ano-lignes"],
     "preanalyse": ["pa-controles", "pa-lancer", "pa-verdict", "pa-lignes", "pa-rapport", "pa-exporter-retour"],
     "regles": ["rg-etat", "rg-modifie", "rg-appliquer", "rg-enregistrer", "rg-messages", "rg-liste"],
@@ -124,8 +138,11 @@ def scenario_demarrage(ctx: Contexte) -> None:
     version = ctx.attendre("$('version').textContent")
     ctx.verifier("Python 3.12" in str(version), "version et Python affichés", version)
     ctx.verifier(ctx.js("$('connexion').textContent") == "", "connexion établie")
-    ctx.verifier(ctx.js("$('avertissements').hidden"), "aucun avertissement (Python 3.12, profils trouvés)",
-                 ctx.js("$('avertissements').textContent"))
+    ctx.verifier(
+        ctx.js("$('avertissements').hidden"),
+        "aucun avertissement (Python 3.12, profils trouvés)",
+        ctx.js("$('avertissements').textContent"),
+    )
 
 
 def scenario_recherche(ctx: Contexte) -> None:
@@ -133,13 +150,17 @@ def scenario_recherche(ctx: Contexte) -> None:
     ctx.formulaire("exemple", [os.path.join(ctx.logs, "simple.log")])
     ctx.js("$('regex').value = 'ERROR'; $('lancer').click(); 1")
     ctx.attendre("!$('resultats').hidden && $('lignes').children.length > 0", DELAI_ANALYSE)
-    ctx.verifier("4 résultat(s)" in str(ctx.js("$('bilan').textContent")), "4 résultats ERROR dans simple.log",
-                 ctx.js("$('bilan').textContent"))
+    ctx.verifier(
+        "4 résultat(s)" in str(ctx.js("$('bilan').textContent")),
+        "4 résultats ERROR dans simple.log",
+        ctx.js("$('bilan').textContent"),
+    )
     entetes = ctx.js("Array.from($('entetes').children).map(function (t) { return t.textContent; })")
     ctx.verifier(isinstance(entetes, list) and entetes[:2] == ["date", "fichier:ligne"], "en-têtes du tableau", entetes)
     ctx.js("$('lignes').children[0].click(); 1")
-    detail = ctx.attendre("!$('detail').hidden && $('detail').textContent.indexOf('[ERROR]') >= 0 "
-                          "&& $('detail').textContent")   # après « relecture de l'entrée… »
+    detail = ctx.attendre(
+        "!$('detail').hidden && $('detail').textContent.indexOf('[ERROR]') >= 0 && $('detail').textContent"
+    )  # après « relecture de l'entrée… »
     ctx.verifier("ERROR" in str(detail), "un clic relit l'entrée complète", str(detail)[:80])
     ctx.capture("recherche-resultats")
 
@@ -157,13 +178,16 @@ def scenario_exports(ctx: Contexte) -> None:
         if essai == 1:
             ctx.capture("exports-panneau")
         ctx.js("$('export-ok').click(); 1")
-        retour = ctx.attendre("$('exporter-retour').textContent.indexOf('✓') === 0 && !$('export').open "
-                              "&& $('exporter-retour').textContent")
+        retour = ctx.attendre(
+            "$('exporter-retour').textContent.indexOf('✓') === 0 && !$('export').open "
+            "&& $('exporter-retour').textContent"
+        )
         noms.append(os.path.basename(str(retour).rsplit(" ", 1)[-1]))
         ctx.js("$('exporter-retour').textContent = ''; 1")
     fichiers = sorted(os.listdir(ctx.exports))
-    ctx.verifier(len(fichiers) == 2 and noms[1].endswith("-2.csv"), "second export suffixé « -2 », rien d'écrasé",
-                 fichiers)
+    ctx.verifier(
+        len(fichiers) == 2 and noms[1].endswith("-2.csv"), "second export suffixé « -2 », rien d'écrasé", fichiers
+    )
     with open(os.path.join(ctx.exports, noms[0]), encoding="utf-8-sig") as f:
         entete = f.readline().strip()
     ctx.verifier(entete.startswith("date,fichier,ligne"), "en-tête du CSV", entete)
@@ -193,22 +217,35 @@ def scenario_preanalyse(ctx: Contexte) -> None:
     ctx.js("$('pa-lancer').click(); 1")
     verdict = ctx.attendre("$('pa-verdict').textContent", DELAI_ANALYSE)
     ctx.verifier(verdict == "Verdict : 3 KO, 2 OK sur 5 contrôle(s)", "verdict de controle-exemple", verdict)
-    ordre = ctx.js("Array.prototype.map.call(document.querySelectorAll('#pa-lignes .pa-statut'),"
-                   " function (x) { return x.textContent; }).join(',')")
+    ordre = ctx.js(
+        "Array.prototype.map.call(document.querySelectorAll('#pa-lignes .pa-statut'),"
+        " function (x) { return x.textContent; }).join(',')"
+    )
     ctx.verifier(ordre == "KO,KO,KO,OK,OK", "KO listés d'abord", ordre)
-    ouvert = ctx.js("var li = document.querySelector('#pa-lignes li.ouvert');"
-                    " li ? li.querySelector('.pa-titre').textContent + ' | ' + li.querySelector('.pa-raison').textContent : ''")
-    ctx.verifier(str(ouvert).startswith("aucune ligne ERROR | ") and "aucune n'est permise" in str(ouvert),
-                 "premier KO déplié avec sa raison", ouvert)
+    ouvert = ctx.js(
+        "var li = document.querySelector('#pa-lignes li.ouvert');"
+        " li ? li.querySelector('.pa-titre').textContent + ' | ' + li.querySelector('.pa-raison').textContent : ''"
+    )
+    ctx.verifier(
+        str(ouvert).startswith("aucune ligne ERROR | ") and "aucune n'est permise" in str(ouvert),
+        "premier KO déplié avec sa raison",
+        ouvert,
+    )
     ctx.js("document.querySelector('#pa-lignes li.ouvert .pa-cas tr[tabindex]').click(); 1")
-    entree = ctx.attendre("var p = document.querySelector('#pa-lignes li.ouvert .pa-entree');"
-                          " p && !p.hidden && p.textContent.indexOf('ERROR') >= 0 && p.textContent")
-    ctx.verifier("rafale.log:" in str(entree) or "sequence.log:" in str(entree), "entrée relue au clic", str(entree)[:80])
+    entree = ctx.attendre(
+        "var p = document.querySelector('#pa-lignes li.ouvert .pa-entree');"
+        " p && !p.hidden && p.textContent.indexOf('ERROR') >= 0 && p.textContent"
+    )
+    ctx.verifier(
+        "rafale.log:" in str(entree) or "sequence.log:" in str(entree), "entrée relue au clic", str(entree)[:80]
+    )
     ctx.capture("preanalyse-verdicts")
     ctx.js("$('pa-rapport').click(); 1")
     ctx.attendre("$('export').open")
     ctx.js("ouvrirDossierExport(%s).then(function () { $('export-ok').click(); return 1; })" % json.dumps(ctx.exports))
-    retour = ctx.attendre("$('pa-exporter-retour').textContent.indexOf('✓') === 0 && $('pa-exporter-retour').textContent")
+    retour = ctx.attendre(
+        "$('pa-exporter-retour').textContent.indexOf('✓') === 0 && $('pa-exporter-retour').textContent"
+    )
     ctx.verifier(str(retour).endswith(".html"), "rapport HTML écrit", retour)
 
 
@@ -218,15 +255,20 @@ def scenario_regles(ctx: Contexte) -> None:
     ctx.formulaire("controle-exemple", [os.path.join(ctx.logs, "rafale.log")])
     ctx.onglet("regles")
     ctx.attendre("$('rg-etat').textContent.indexOf('règle(s)') >= 0")
-    ctx.verifier("lecture seule" not in str(ctx.js("$('rg-modifie').textContent")), "profil des dossiers modifiable",
-                 ctx.js("$('rg-modifie').textContent"))
+    ctx.verifier(
+        "lecture seule" not in str(ctx.js("$('rg-modifie').textContent")),
+        "profil des dossiers modifiable",
+        ctx.js("$('rg-modifie').textContent"),
+    )
     ctx.js("document.querySelector('.rg-ajouter[data-kind=\"window\"]').click(); 1")
-    ctx.attendre("$('rg-appliquer').offsetParent !== null")   # éditeur ouvert sur la nouvelle règle
+    ctx.attendre("$('rg-appliquer').offsetParent !== null")  # éditeur ouvert sur la nouvelle règle
     ctx.js("$('rg-appliquer').click(); 1")
     ctx.attendre("!$('rg-enregistrer').disabled")
     ctx.capture("regles-modifiable")
     ctx.js("$('rg-enregistrer').click(); 1")
-    message = ctx.attendre("$('rg-messages').textContent.indexOf('✓ enregistré dans') >= 0 && $('rg-messages').textContent")
+    message = ctx.attendre(
+        "$('rg-messages').textContent.indexOf('✓ enregistré dans') >= 0 && $('rg-messages').textContent"
+    )
     ctx.verifier("✓ enregistré dans" in str(message), "enregistré", str(message)[:100])
     ctx.verifier(empreintes(ctx.profils).get("controle-exemple.json") != avant, "la copie du profil a changé")
     ctx.verifier(glob.glob(copie + ".*.bak"), "copie .bak datée de l'ancienne version")
@@ -242,8 +284,11 @@ def scenario_regles(ctx: Contexte) -> None:
     ctx.formulaire(ailleurs, [os.path.join(ctx.logs, "rafale.log")])
     ctx.attendre("$('rg-etat').textContent.indexOf('hors-dossier') >= 0")
     raison = ctx.js("$('rg-modifie').textContent")
-    ctx.verifier("lecture seule" in str(raison) and ctx.js("$('rg-enregistrer').disabled"),
-                 "profil hors des dossiers : lecture seule, raison affichée", raison)
+    ctx.verifier(
+        "lecture seule" in str(raison) and ctx.js("$('rg-enregistrer').disabled"),
+        "profil hors des dossiers : lecture seule, raison affichée",
+        raison,
+    )
 
 
 def scenario_trajectoires(ctx: Contexte) -> None:
@@ -251,14 +296,19 @@ def scenario_trajectoires(ctx: Contexte) -> None:
     ctx.formulaire("trajectoires-enu", fichiers)
     ctx.onglet("trajectoires")
     ctx.js("$('traj-lancer').click(); 1")
-    rendu = ctx.attendre("$('v3-mesures') && $('v3-mesures').textContent.indexOf('rendu') >= 0 "
-                         "&& $('v3-mesures').textContent", DELAI_ANALYSE)
+    rendu = ctx.attendre(
+        "$('v3-mesures') && $('v3-mesures').textContent.indexOf('rendu') >= 0 && $('v3-mesures').textContent",
+        DELAI_ANALYSE,
+    )
     ligne = [l for l in str(rendu).splitlines() if l.startswith("rendu")]
-    ctx.verifier(bool(ligne) and ("WebGL" in ligne[0] or "Canvas 2D" in ligne[0]), "scène chargée, rendu noté",
-                 ligne[0] if ligne else rendu)
+    ctx.verifier(
+        bool(ligne) and ("WebGL" in ligne[0] or "Canvas 2D" in ligne[0]),
+        "scène chargée, rendu noté",
+        ligne[0] if ligne else rendu,
+    )
     # Aux deux tiers du scénario : des traînées et des cônes à voir sur la capture.
     ctx.js("$('v3-temps').value = 6600; $('v3-temps').dispatchEvent(new Event('input')); 1")
-    time.sleep(1.0)   # quelques images dessinées avant la capture
+    time.sleep(1.0)  # quelques images dessinées avant la capture
     ctx.capture("trajectoires-vue")
 
 
@@ -275,10 +325,15 @@ def scenario_accueil(ctx: Contexte) -> None:
     ctx.verifier(ctx.js("$('ac-fichiers').children.length") == 2, "deux fichiers listés")
     probleme = ctx.js("$('ac-problemes').textContent")
     ctx.verifier("absent.log : introuvable" in str(probleme), "ligne introuvable signalée", probleme)
-    resultats = ctx.js("Array.from(document.querySelectorAll('#ac-resultats .ac-resultat:not(.vide)'))"
-                       ".map(function (b) { return b.dataset.aller; })")
-    ctx.verifier(isinstance(resultats, list) and {"recherche", "anomalies", "preanalyse"} <= set(resultats),
-                 "derniers résultats des onglets lancés", resultats)
+    resultats = ctx.js(
+        "Array.from(document.querySelectorAll('#ac-resultats .ac-resultat:not(.vide)'))"
+        ".map(function (b) { return b.dataset.aller; })"
+    )
+    ctx.verifier(
+        isinstance(resultats, list) and {"recherche", "anomalies", "preanalyse"} <= set(resultats),
+        "derniers résultats des onglets lancés",
+        resultats,
+    )
     ctx.capture("accueil")
 
 
@@ -291,10 +346,11 @@ SCENARIOS = {
     "regles": scenario_regles,
     "trajectoires": scenario_trajectoires,
     "accueil": scenario_accueil,
-}   # type: Dict[str, Callable[[Contexte], None]]
+}  # type: Dict[str, Callable[[Contexte], None]]
 
 
 # ------------------------------------------------------------------ lancement
+
 
 def empreintes(dossier: str) -> Dict[str, str]:
     resultat = {}
@@ -307,7 +363,8 @@ def empreintes(dossier: str) -> Dict[str, str]:
 
 def preparer(tmp: str) -> Dict[str, str]:
     """Dossiers de l'essai et environnement minimal de l'interface (aucune variable du poste n'y passe)."""
-    import generer_scenario   # scripts/ : même dossier
+    import generer_scenario  # scripts/ : même dossier
+
     for nom in ("profils", "home", "exports", "chrome", "logs"):
         os.makedirs(os.path.join(tmp, nom))
     for nom in LOGS_FICTIFS:
@@ -315,8 +372,13 @@ def preparer(tmp: str) -> Dict[str, str]:
     for profil in glob.glob(os.path.join(RACINE, "profiles", "*.json")):
         shutil.copy(profil, os.path.join(tmp, "profils"))
     generer_scenario.ecrire(os.path.join(tmp, "scenario"), 1800.0, 3, 7, "enu")
-    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.path.join(tmp, "home"),
-            "SENTINELLE_PROFILS": os.path.join(tmp, "profils"), "PYTHONPATH": SRC, "LANG": "C.UTF-8"}
+    return {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": os.path.join(tmp, "home"),
+        "SENTINELLE_PROFILS": os.path.join(tmp, "profils"),
+        "PYTHONPATH": SRC,
+        "LANG": "C.UTF-8",
+    }
 
 
 def lire_adresse(processus: subprocess.Popen, delai: float) -> str:
@@ -334,25 +396,35 @@ def lire_adresse(processus: subprocess.Popen, delai: float) -> str:
                     lignes.append(ligne.strip())
                     lue.set()
         finally:
-            lue.set()   # fin du processus avant toute ligne
+            lue.set()  # fin du processus avant toute ligne
             sortie.close()
 
     fil = threading.Thread(target=vider, daemon=True)
     fil.start()
-    processus.vidage = fil   # type: ignore[attr-defined]   # attendu par `arreter`
+    processus.vidage = fil  # type: ignore[attr-defined]   # attendu par `arreter`
     lue.wait(delai)
     return lignes[0] if lignes else ""
 
 
-def lancer_interface(env: Dict[str, str], journal: str, pyz: Optional[str],
-                     delai: float = DELAI_DEMARRAGE, commande: Optional[List[str]] = None) -> "tuple":
+def lancer_interface(
+    env: Dict[str, str],
+    journal: str,
+    pyz: Optional[str],
+    delai: float = DELAI_DEMARRAGE,
+    commande: Optional[List[str]] = None,
+) -> "tuple":
     """(processus, adresse d'ouverture à jeton) ; l'adresse est lue sur la sortie standard de l'interface."""
     if commande is None:
         commande = ([sys.executable, pyz] if pyz else [sys.executable, "-m", "analyseur_logs"]) + [
-            "interface", "--no-browser", "--port", "0"]
+            "interface",
+            "--no-browser",
+            "--port",
+            "0",
+        ]
     with open(journal, "w", encoding="utf-8") as erreurs:
-        processus = subprocess.Popen(commande, env=env, stdout=subprocess.PIPE, stderr=erreurs, text=True,
-                                     cwd=env["HOME"])
+        processus = subprocess.Popen(
+            commande, env=env, stdout=subprocess.PIPE, stderr=erreurs, text=True, cwd=env["HOME"]
+        )
     ligne = lire_adresse(processus, delai)
     if "/ouvrir?jeton=" not in ligne:
         arreter(processus)
@@ -377,10 +449,24 @@ def lancer_chrome(chrome: str, profil: str) -> "tuple":
 
     try:
         processus = subprocess.Popen(
-            [chrome, "--headless=new", "--remote-debugging-pipe", "--user-data-dir=" + profil, "--no-first-run",
-             "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-             "--disable-sync", "--window-size=%d,%d" % (LARGEUR, HAUTEUR), "about:blank"],
-            pass_fds=(3, 4), preexec_fn=dans_l_enfant, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            [
+                chrome,
+                "--headless=new",
+                "--remote-debugging-pipe",
+                "--user-data-dir=" + profil,
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-background-networking",
+                "--disable-component-update",
+                "--disable-sync",
+                "--window-size=%d,%d" % (LARGEUR, HAUTEUR),
+                "about:blank",
+            ],
+            pass_fds=(3, 4),
+            preexec_fn=dans_l_enfant,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
     except BaseException:
         for fd in (commandes_l, commandes_e, reponses_l, reponses_e):
             os.close(fd)
@@ -409,8 +495,10 @@ def arreter(processus: Optional[subprocess.Popen]) -> None:
 def ecrire_rapport(sortie: str, ctx: Contexte) -> None:
     with open(os.path.join(sortie, "constats.txt"), "w", encoding="utf-8") as f:
         for c in ctx.constats:
-            f.write("%s  %-12s %s%s\n" % ("OK" if c.ok else "KO", c.scenario, c.libelle,
-                                          " — " + c.detail if c.detail else ""))
+            f.write(
+                "%s  %-12s %s%s\n"
+                % ("OK" if c.ok else "KO", c.scenario, c.libelle, " — " + c.detail if c.detail else "")
+            )
     with open(os.path.join(sortie, "console.txt"), "w", encoding="utf-8") as f:
         for ligne in ctx.client.exceptions:
             f.write("exception : %s\n" % ligne)
@@ -451,12 +539,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("essai_navigateur : Python %d.%d attendu (ici %s)" % (CIBLE + (sys.version.split()[0],)), file=sys.stderr)
         return CODE_ENVIRONNEMENT
     from analyseur_logs.navigateur import trouver_chrome
+
     chrome = trouver_chrome(args.chrome)
     if chrome is None:
         print("essai_navigateur : Chrome introuvable (google-chrome, chromium) : précisez --chrome", file=sys.stderr)
         return CODE_ENVIRONNEMENT
-    sortie = args.sortie or os.path.join(RACINE, "out", "essai-navigateur",
-                                         datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S"))
+    sortie = args.sortie or os.path.join(
+        RACINE, "out", "essai-navigateur", datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    )
     os.makedirs(sortie, exist_ok=True)
     avant = empreintes(os.path.join(RACINE, "profiles"))
     tmp = tempfile.mkdtemp(prefix="essai-navigateur-")
@@ -468,7 +558,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             navigateur, client = lancer_chrome(chrome, os.path.join(tmp, "chrome"))
             client.ouvrir_page(LARGEUR, HAUTEUR)
             client.naviguer(adresse)
-            client.attendre("typeof window.$ === 'function' && !!document.getElementById('version')")   # après /ouvrir
+            client.attendre("typeof window.$ === 'function' && !!document.getElementById('version')")  # après /ouvrir
         except (RuntimeError, OSError, ErreurCdp) as erreur:
             print("essai_navigateur : %s" % erreur, file=sys.stderr)
             return CODE_ENVIRONNEMENT
@@ -484,8 +574,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     ctx.capture(nom + "-echec")
                 except ErreurCdp:
                     pass
-            print("%-12s %s (%.1f s)" % (nom, "OK" if all(c.ok for c in ctx.constats if c.scenario == nom) else "KO",
-                                         time.monotonic() - debut))
+            print(
+                "%-12s %s (%.1f s)"
+                % (
+                    nom,
+                    "OK" if all(c.ok for c in ctx.constats if c.scenario == nom) else "KO",
+                    time.monotonic() - debut,
+                )
+            )
         ctx.scenario = "fin"
         ctx.verifier(not client.exceptions, "aucune exception JS", "; ".join(client.exceptions[:3]))
         ctx.verifier(empreintes(os.path.join(RACINE, "profiles")) == avant, "profiles/ du dépôt inchangé")
@@ -499,7 +595,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return CODE_KO if ko else CODE_OK
     finally:
         if client is not None:
-            client.fermer()   # Chrome voit la fin de son tube de commandes et s'arrête
+            client.fermer()  # Chrome voit la fin de son tube de commandes et s'arrête
         arreter(navigateur)
         arreter(interface)
         if args.garder:

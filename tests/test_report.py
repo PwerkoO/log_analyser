@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.report : valeurs, noms courts, ligne condensée, CSV, couleurs, bilan."""
+
 import datetime
 import io
 import json
@@ -14,12 +15,27 @@ from analyseur_logs.moteur import microsecondes
 from analyseur_logs.config import ParamStats, RegleFenetre, cles_des_regles, date_a_millisecondes
 from analyseur_logs.stats import Agregat
 from analyseur_logs.detection import INCOMPLET, MANQUE, RAFALE, SUIVI, Detection
-from analyseur_logs.report import (attenuer, couleur_active, ecrire_csv,
-                                   ecrire_csv_detections, formater_date, formater_duree, formater_valeur,
-                                   ligne_condensee, ligne_detection, lignes_bilan, lignes_bilan_anomalies,
-                                   lignes_bilan_stats, lignes_diagnostic, lignes_entree_complete, lignes_stats,
-                                   ecrire_csv_stats,
-                                   formater_octets, formater_reste, texte_progression)
+from analyseur_logs.report import (
+    attenuer,
+    couleur_active,
+    ecrire_csv,
+    ecrire_csv_detections,
+    formater_date,
+    formater_duree,
+    formater_valeur,
+    ligne_condensee,
+    ligne_detection,
+    lignes_bilan,
+    lignes_bilan_anomalies,
+    lignes_bilan_stats,
+    lignes_diagnostic,
+    lignes_entree_complete,
+    lignes_stats,
+    ecrire_csv_stats,
+    formater_octets,
+    formater_reste,
+    texte_progression,
+)
 from analyseur_logs.ordre import Progression, noms_fichiers_courts
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -47,8 +63,16 @@ class TestValeurs(unittest.TestCase):
         self.assertEqual(formater_date(datetime.datetime(2026, 1, 2, 3, 4, 5), True), "2026-01-02 03:04:05.000")
 
     def test_duree(self) -> None:
-        for secondes, attendu in ((0.512, "512ms"), (0.0, "0ms"), (1.5, "1.5s"), (2.0, "2s"), (90.0, "1.5min"),
-                                  (7200.0, "2h"), (0.0005, "0.5ms"), (59.9996, "60s")):
+        for secondes, attendu in (
+            (0.512, "512ms"),
+            (0.0, "0ms"),
+            (1.5, "1.5s"),
+            (2.0, "2s"),
+            (90.0, "1.5min"),
+            (7200.0, "2h"),
+            (0.0005, "0.5ms"),
+            (59.9996, "60s"),
+        ):
             self.assertEqual(formater_duree(secondes), attendu, secondes)
 
     def test_valeur_absente_et_types(self) -> None:
@@ -61,7 +85,7 @@ class TestValeurs(unittest.TestCase):
 
     def test_millisecondes_selon_le_format_du_profil(self) -> None:
         with open(EXEMPLE, encoding="utf-8") as f:
-            d = json.load(f)   # type: Dict[str, Any]
+            d = json.load(f)  # type: Dict[str, Any]
         self.assertFalse(date_a_millisecondes(valider_profil(d, "e")))
         d["date_format"] = "%Y-%m-%d %H:%M:%S.%f"
         self.assertTrue(date_a_millisecondes(valider_profil(d, "e")))
@@ -72,33 +96,38 @@ class TestNomsCourts(unittest.TestCase):
         self.assertEqual(noms_fichiers_courts(["/p/a/app.log", "/p/a/db.log"]), ["app.log", "db.log"])
 
     def test_doublon_distingue_par_le_dossier(self) -> None:
-        self.assertEqual(noms_fichiers_courts(["/p/serveurA/app.log", "/p/serveurB/app.log", "/p/db.log"]),
-                         ["serveurA/app.log", "serveurB/app.log", "db.log"])
+        self.assertEqual(
+            noms_fichiers_courts(["/p/serveurA/app.log", "/p/serveurB/app.log", "/p/db.log"]),
+            ["serveurA/app.log", "serveurB/app.log", "db.log"],
+        )
 
     def test_doublon_profond(self) -> None:
-        self.assertEqual(noms_fichiers_courts(["/x/a/s/app.log", "/y/a/s/app.log"]),
-                         ["x/a/s/app.log", "y/a/s/app.log"])
+        self.assertEqual(noms_fichiers_courts(["/x/a/s/app.log", "/y/a/s/app.log"]), ["x/a/s/app.log", "y/a/s/app.log"])
 
     def test_chemin_identique_ne_boucle_pas(self) -> None:
         self.assertEqual(noms_fichiers_courts(["/a/app.log", "/a/app.log"]), ["a/app.log", "a/app.log"])
 
     def test_liste_vide_et_windows(self) -> None:
         self.assertEqual(noms_fichiers_courts([]), [])
-        self.assertEqual(noms_fichiers_courts(["E:\\logs\\a\\app.log", "E:\\logs\\b\\app.log"]),
-                         ["a/app.log", "b/app.log"])
+        self.assertEqual(
+            noms_fichiers_courts(["E:\\logs\\a\\app.log", "E:\\logs\\b\\app.log"]), ["a/app.log", "b/app.log"]
+        )
 
 
 class TestLigneCondensee(unittest.TestCase):
     def test_premiere_ligne_par_defaut(self) -> None:
         t = trouvaille(["2026-10-28 12:00:01 [ERROR] web-1 REQ id=42"])
-        self.assertEqual(ligne_condensee(t, ("_line",), ("str",), "app.log"),
-                         "2026-10-28 12:00:01  app.log:1234  2026-10-28 12:00:01 [ERROR] web-1 REQ id=42")
+        self.assertEqual(
+            ligne_condensee(t, ("_line",), ("str",), "app.log"),
+            "2026-10-28 12:00:01  app.log:1234  2026-10-28 12:00:01 [ERROR] web-1 REQ id=42",
+        )
 
     def test_champs_choisis(self) -> None:
         t = trouvaille(["ERROR", 0.512, None, 500])
-        self.assertEqual(ligne_condensee(t, ("level", "duree", "cpu", "code"), ("str", "duration", "float", "int"),
-                                         "app.log", True),
-                         "2026-10-28 12:00:01.250  app.log:1234  level=ERROR  duree=512ms  cpu=?  code=500")
+        self.assertEqual(
+            ligne_condensee(t, ("level", "duree", "cpu", "code"), ("str", "duration", "float", "int"), "app.log", True),
+            "2026-10-28 12:00:01.250  app.log:1234  level=ERROR  duree=512ms  cpu=?  code=500",
+        )
 
     def test_caracteres_de_controle_remplaces(self) -> None:
         t = trouvaille(["a\tb\rc"])
@@ -107,7 +136,9 @@ class TestLigneCondensee(unittest.TestCase):
     def test_nom_de_fichier_nettoye(self) -> None:
         t = trouvaille(["x"])
         self.assertNotIn("\x1b", ligne_condensee(t, ("_line",), ("str",), "a\x1b[31m.log"))
-        self.assertNotIn("\x1b", "\n".join(lignes_entree_complete(t, ("_line",), ("str",), "a\x1b[31m.log", ["x"], False)))
+        self.assertNotIn(
+            "\x1b", "\n".join(lignes_entree_complete(t, ("_line",), ("str",), "a\x1b[31m.log", ["x"], False))
+        )
 
     def test_couleur_seulement_sur_la_localisation(self) -> None:
         t = trouvaille(["x"])
@@ -121,7 +152,7 @@ class TestEntreeComplete(unittest.TestCase):
 
     def test_defaut_sans_valeurs_dans_l_entete(self) -> None:
         lignes = lignes_entree_complete(trouvaille(["x"]), ("_line",), ("str",), "app.log", ["a", "\tb"], False)
-        self.assertEqual(lignes, ["2026-10-28 12:00:01  app.log:1234", "  a", "      b"])   # tabulation = 4 espaces
+        self.assertEqual(lignes, ["2026-10-28 12:00:01  app.log:1234", "  a", "      b"])  # tabulation = 4 espaces
 
     def test_champs_demandes_dans_l_entete(self) -> None:
         lignes = lignes_entree_complete(self.T, ("level", "host"), ("str", "str"), "a.log", ["x"], False, avec_ms=True)
@@ -132,8 +163,9 @@ class TestEntreeComplete(unittest.TestCase):
         self.assertEqual(lignes[-1], "  … (entrée tronquée à 1000 lignes)")
 
     def test_caracteres_de_controle_remplaces_et_couleur_sur_l_entete(self) -> None:
-        lignes = lignes_entree_complete(trouvaille(["x"]), ("_line",), ("str",), "a.log", ["\x1b[31mrouge\x1b[0m\u202e"],
-                                        False, couleur=True)
+        lignes = lignes_entree_complete(
+            trouvaille(["x"]), ("_line",), ("str",), "a.log", ["\x1b[31mrouge\x1b[0m\u202e"], False, couleur=True
+        )
         self.assertTrue(lignes[0].startswith("\x1b[2m") and lignes[0].endswith("\x1b[0m"))
         self.assertNotIn("\x1b", lignes[1])
         self.assertNotIn("\u202e", lignes[1])
@@ -147,10 +179,15 @@ class TestCsv(unittest.TestCase):
         return sortie.getvalue()
 
     def test_entete_et_valeurs(self) -> None:
-        texte = self.ecrire([trouvaille(["ERROR", 0.5, None, D], 7, 1)], ("level", "duree", "cpu", "date"),
-                            ("str", "duration", "float", "date"))
-        self.assertEqual(texte.splitlines(), ["date,fichier,ligne,level,duree,cpu,date",
-                                              "2026-10-28 12:00:01,b.log,7,ERROR,0.5,,2026-10-28 12:00:01"])
+        texte = self.ecrire(
+            [trouvaille(["ERROR", 0.5, None, D], 7, 1)],
+            ("level", "duree", "cpu", "date"),
+            ("str", "duration", "float", "date"),
+        )
+        self.assertEqual(
+            texte.splitlines(),
+            ["date,fichier,ligne,level,duree,cpu,date", "2026-10-28 12:00:01,b.log,7,ERROR,0.5,,2026-10-28 12:00:01"],
+        )
 
     def test_virgules_guillemets_et_retour_chariot(self) -> None:
         texte = self.ecrire([trouvaille(['a,b "c"\rd'])], ("_line",), ("str",))
@@ -167,11 +204,17 @@ class TestCsv(unittest.TestCase):
 
     def test_colonne_entree(self) -> None:
         sortie = io.StringIO()
-        ecrire_csv([trouvaille(["x"]), trouvaille(["y"])], sortie, ["a.log"], ("level",), ("str",),
-                   entree=lambda t: "=ligne 1\nsuite")
+        ecrire_csv(
+            [trouvaille(["x"]), trouvaille(["y"])],
+            sortie,
+            ["a.log"],
+            ("level",),
+            ("str",),
+            entree=lambda t: "=ligne 1\nsuite",
+        )
         lignes = sortie.getvalue().split("\n")
         self.assertEqual(lignes[0], "date,fichier,ligne,level,entree")
-        self.assertTrue(lignes[1].endswith(',x,"\'=ligne 1'))   # formule de tableur neutralisée, saut de ligne conservé
+        self.assertTrue(lignes[1].endswith(",x,\"'=ligne 1"))  # formule de tableur neutralisée, saut de ligne conservé
         self.assertEqual(lignes[2], 'suite"')
 
     def test_nombre_negatif_non_modifie(self) -> None:
@@ -199,7 +242,7 @@ class TestCouleur(unittest.TestCase):
         self.assertFalse(couleur_active(None, FauxFlux(True), {"TERM": "dumb"}))
 
     def test_flux_sans_isatty(self) -> None:
-        self.assertFalse(couleur_active(None, object(), {}))   # type: ignore[arg-type]
+        self.assertFalse(couleur_active(None, object(), {}))  # type: ignore[arg-type]
 
     def test_attenuer(self) -> None:
         self.assertEqual(attenuer("x", False), "x")
@@ -223,11 +266,16 @@ class TestBilan(unittest.TestCase):
         b.complet = False
         lignes = lignes_bilan(b, 0, True)
         self.assertIn("0 résultat(s) (limite atteinte)", lignes[0])
-        self.assertEqual(lignes[1:], [
-            "3 résultat(s) sans date valide, non affiché(s)",
-            "1 élément(s) non reconnu(s) (1 orpheline)",
-            "2 entrée(s) plus ancienne(s) que la précédente (fichier dans le désordre)",
-            "analyse incomplète (annulée)", "fichier donné plusieurs fois"])
+        self.assertEqual(
+            lignes[1:],
+            [
+                "3 résultat(s) sans date valide, non affiché(s)",
+                "1 élément(s) non reconnu(s) (1 orpheline)",
+                "2 entrée(s) plus ancienne(s) que la précédente (fichier dans le désordre)",
+                "analyse incomplète (annulée)",
+                "fichier donné plusieurs fois",
+            ],
+        )
 
 
 def us(h: int, m: int, sec: int, jour: int = 28) -> int:
@@ -254,12 +302,13 @@ class TestDetections(unittest.TestCase):
     def test_cles_des_regles(self) -> None:
         self.assertEqual(self.cles[3], (("host",), ("str",)))
         self.assertEqual(self.cles[4], (("req_id",), ("str",)))
-        self.assertNotIn(0, self.cles)   # règle d'entrée
+        self.assertNotIn(0, self.cles)  # règle d'entrée
 
     def test_rafale_premiere_et_derniere(self) -> None:
-        self.assertEqual(ligne_detection(rafale(), self.cles, FICHIERS),
-                         "2026-10-28 18:00:00 → 18:00:04  rafale-erreurs  host=c-01  5 entrées en 4s  "
-                         "rafale.log:3 … rafale.log:7")
+        self.assertEqual(
+            ligne_detection(rafale(), self.cles, FICHIERS),
+            "2026-10-28 18:00:00 → 18:00:04  rafale-erreurs  host=c-01  5 entrées en 4s  rafale.log:3 … rafale.log:7",
+        )
 
     def test_rafale_details(self) -> None:
         ligne = ligne_detection(rafale(), self.cles, FICHIERS, details=True)
@@ -285,16 +334,24 @@ class TestDetections(unittest.TestCase):
     def test_suivi_manque_et_incomplet(self) -> None:
         a, b = (us(19, 0, 1), 1, 2), (us(19, 0, 31), 1, 11)
         suivi = Detection("requete-repondue", 5, SUIVI, a[0], b[0], ("R2",), (a, b))
-        self.assertEqual(ligne_detection(suivi, self.cles, FICHIERS),
-                         "2026-10-28 19:00:01 → 19:00:31  requete-repondue  req_id=R2  suivi en 30s  "
-                         "sequence.log:2 → sequence.log:11")
-        manque = Detection("requete-sans-reponse", 4, MANQUE, us(19, 0, 2), us(19, 0, 32), ("R3",), ((us(19, 0, 2), 1, 3),))
+        self.assertEqual(
+            ligne_detection(suivi, self.cles, FICHIERS),
+            "2026-10-28 19:00:01 → 19:00:31  requete-repondue  req_id=R2  suivi en 30s  "
+            "sequence.log:2 → sequence.log:11",
+        )
+        manque = Detection(
+            "requete-sans-reponse", 4, MANQUE, us(19, 0, 2), us(19, 0, 32), ("R3",), ((us(19, 0, 2), 1, 3),)
+        )
         self.assertIn("req_id=R3  sans suite en 30s  sequence.log:3", ligne_detection(manque, self.cles, FICHIERS))
-        inc = Detection("requete-sans-reponse", 4, INCOMPLET, us(19, 0, 35), us(19, 1, 5), ("R7",), ((us(19, 0, 35), 1, 13),))
+        inc = Detection(
+            "requete-sans-reponse", 4, INCOMPLET, us(19, 0, 35), us(19, 1, 5), ("R7",), ((us(19, 0, 35), 1, 13),)
+        )
         self.assertIn("sans suite à ce jour (délai de 30s en cours", ligne_detection(inc, self.cles, FICHIERS))
 
     def test_fin_avec_date_complete_si_autre_jour(self) -> None:
-        d = Detection("rafale-erreurs", 3, RAFALE, us(23, 59, 58), us(0, 0, 2, 29), ("h",), ((us(23, 59, 58), 0, 1),) * 5)
+        d = Detection(
+            "rafale-erreurs", 3, RAFALE, us(23, 59, 58), us(0, 0, 2, 29), ("h",), ((us(23, 59, 58), 0, 1),) * 5
+        )
         self.assertIn("2026-10-28 23:59:58 → 2026-10-29 00:00:02  ", ligne_detection(d, self.cles, FICHIERS))
 
     def test_couleur_seulement_sur_les_dates(self) -> None:
@@ -309,12 +366,18 @@ class TestDetections(unittest.TestCase):
         sortie = io.StringIO()
         n = ecrire_csv_detections([rafale()], sortie, self.cles, FICHIERS)
         self.assertEqual(n, 1)
-        self.assertEqual(sortie.getvalue().splitlines(), [
-            "type,regle,debut,fin,duree_s,cle,nb_entrees,fichier_debut,ligne_debut,fichier_fin,ligne_fin",
-            "rafale,rafale-erreurs,2026-10-28 18:00:00,2026-10-28 18:00:04,4.000,host=c-01,5,rafale.log,3,rafale.log,7"])
+        self.assertEqual(
+            sortie.getvalue().splitlines(),
+            [
+                "type,regle,debut,fin,duree_s,cle,nb_entrees,fichier_debut,ligne_debut,fichier_fin,ligne_fin",
+                "rafale,rafale-erreurs,2026-10-28 18:00:00,2026-10-28 18:00:04,4.000,host=c-01,5,rafale.log,3,rafale.log,7",
+            ],
+        )
 
     def test_csv_details_et_protection_des_formules(self) -> None:
-        d = Detection("=cmd", 3, RAFALE, us(18, 0, 0), us(18, 0, 4), ("c-01",), tuple((us(18, 0, i), 0, 3 + i) for i in range(2)))
+        d = Detection(
+            "=cmd", 3, RAFALE, us(18, 0, 0), us(18, 0, 4), ("c-01",), tuple((us(18, 0, i), 0, 3 + i) for i in range(2))
+        )
         sortie = io.StringIO()
         ecrire_csv_detections([d], sortie, self.cles, FICHIERS, details=True)
         lignes = sortie.getvalue().splitlines()
@@ -341,7 +404,9 @@ class TestBilanAnomalies(unittest.TestCase):
 
     def test_complet(self) -> None:
         lignes = lignes_bilan_anomalies(self.bilan(), {"rafale-erreurs": 3, "x": 1}, {"x": 1}, 4, 5, 6)
-        self.assertEqual(lignes[0], "4 détection(s) (rafale-erreurs : 3, x : 1) dans 2 fichier(s) — 40 entrée(s) lue(s)")
+        self.assertEqual(
+            lignes[0], "4 détection(s) (rafale-erreurs : 3, x : 1) dans 2 fichier(s) — 40 entrée(s) lue(s)"
+        )
         self.assertIn("1 incomplet(s)", lignes[1])
         self.assertIn("non comptés comme détections", lignes[1])
         self.assertTrue(any("4 groupe(s) de fenêtre évincé(s)" in l and "max_groups" in l for l in lignes))
@@ -373,10 +438,10 @@ class TestBilanAnomalies(unittest.TestCase):
         b.avertissements.append("avertissement")
         diagnostic = lignes_diagnostic(b)
         self.assertEqual(diagnostic[-1], "avertissement")
-        self.assertEqual(lignes_bilan(b, 0)[-len(diagnostic):], diagnostic)
+        self.assertEqual(lignes_bilan(b, 0)[-len(diagnostic) :], diagnostic)
 
 
-H = 3600 * 10 ** 6
+H = 3600 * 10**6
 
 
 def agregat_exemple() -> Tuple[Agregat, ParamStats, Dict[str, str]]:
@@ -404,11 +469,11 @@ class TestStatsRendu(unittest.TestCase):
         self.assertIn("10 entrée(s) comptée(s), dont 2 sans date valide (hors série)", texte)
         self.assertIn("level : 9 valeur(s) comptée(s), 3 distincte(s)", texte)
         self.assertIn("  4   44.4 %  ERROR", texte)
-        self.assertIn("  … et 1 autre(s) valeur(s)", texte)   # top 2 sur 3 valeurs
+        self.assertIn("  … et 1 autre(s) valeur(s)", texte)  # top 2 sur 3 valeurs
         self.assertIn("(sans valeur) : 1", texte)
         self.assertIn("duree : 3 valeur(s), 1 sans valeur", texte)
         self.assertIn("min 500ms  max 900ms  moyenne 716.667ms", texte)
-        self.assertIn("p50 ≈ 748.219ms", texte)   # 750 ms à 1 % près
+        self.assertIn("p50 ≈ 748.219ms", texte)  # 750 ms à 1 % près
         self.assertIn("nb : 3 valeur(s)", texte)
         self.assertIn("min 1  max 3  moyenne 2", texte)
 
@@ -416,8 +481,10 @@ class TestStatsRendu(unittest.TestCase):
         a, params, types = agregat_exemple()
         texte = lignes_stats(a, params, types)
         i = texte.index("série par pas de 1h : 3 case(s)")
-        self.assertEqual([l.split()[:3] for l in texte[i + 1:i + 4]],
-                         [["1970-01-01", "10:00", "2"], ["1970-01-01", "11:00", "0"], ["1970-01-01", "12:00", "1"]])
+        self.assertEqual(
+            [l.split()[:3] for l in texte[i + 1 : i + 4]],
+            [["1970-01-01", "10:00", "2"], ["1970-01-01", "11:00", "0"], ["1970-01-01", "12:00", "1"]],
+        )
         self.assertTrue(texte[i + 1].endswith("#" * 40))
         self.assertFalse(texte[i + 2].endswith("#"))
 
@@ -505,7 +572,7 @@ class TestStatsRendu(unittest.TestCase):
 
     def test_case_avant_la_date_minimale(self) -> None:
         params = ParamStats((), (), datetime.timedelta(days=366), 5, 10, 100)
-        a = Agregat((), (), 366 * 86400 * 10 ** 6, 10, 100)
+        a = Agregat((), (), 366 * 86400 * 10**6, 10, 100)
         assert a.serie is not None
         a.serie.ajouter(microsecondes(datetime.datetime(1, 1, 2)))
         self.assertIn("(date hors plage)", "\n".join(lignes_stats(a, params, {})))
@@ -523,7 +590,9 @@ class TestStatsRendu(unittest.TestCase):
 
 
 class TestExemplesBilan(unittest.TestCase):
-    def bilan(self, exemples: List[Dict[str, NonReconnu]], fichiers: Tuple[str, ...] = ("/x/a.log", "/x/b.log")) -> Bilan:
+    def bilan(
+        self, exemples: List[Dict[str, NonReconnu]], fichiers: Tuple[str, ...] = ("/x/a.log", "/x/b.log")
+    ) -> Bilan:
         par_fichier = []
         for nom, ex in zip(fichiers, exemples):
             st = Statistiques(nom)
@@ -585,8 +654,6 @@ class TestExemplesBilan(unittest.TestCase):
         self.assertNotIn("…", lignes_diagnostic(self.bilan([ex]))[1])
 
 
-
-
 def prog(finis: int, total: int, lus: int, taille: int) -> Progression:
     return Progression("lecture", finis, total, octets_lus=lus, octets_total=taille)
 
@@ -598,7 +665,7 @@ class TestFormatsProgression(unittest.TestCase):
         self.assertEqual(formater_octets(1024), "1,0 Ko")
         self.assertEqual(formater_octets(1536), "1,5 Ko")
         self.assertEqual(formater_octets(3 << 20), "3,0 Mo")
-        self.assertEqual(formater_octets(5 * 2 ** 30 + 2 ** 29), "5,5 Go")
+        self.assertEqual(formater_octets(5 * 2**30 + 2**29), "5,5 Go")
 
     def test_reste(self) -> None:
         self.assertEqual(formater_reste(0), "0 s")
@@ -643,7 +710,7 @@ class TestTexteProgression(unittest.TestCase):
 
     def test_octets_lus_au_dela_du_total(self) -> None:
         texte = texte_progression(prog(0, 1, 2000, 1000), 1.0)
-        self.assertIn("2,0 Ko/2,0 Ko (99 %)", texte)   # un fichier a grossi : le total suit le lu
+        self.assertIn("2,0 Ko/2,0 Ko (99 %)", texte)  # un fichier a grossi : le total suit le lu
         self.assertIn("reste ≈ 0 s", texte_progression(prog(0, 1, 2000, 1000), 3.0))
 
     def test_cent_pourcent_quand_tout_est_fini_sans_reste(self) -> None:

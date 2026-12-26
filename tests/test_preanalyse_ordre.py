@@ -1,4 +1,5 @@
 """Pré-analyse sur plusieurs fichiers : tri global, séquentiel et parallèle, exclusions entre demandes."""
+
 import json
 import os
 import shutil
@@ -25,8 +26,13 @@ class TestPreanalyseOrdre(unittest.TestCase):
             f.write("\n".join(lignes) + "\n")
         return chemin
 
-    def verdicts(self, chemins: List[str], controles: List[Dict[str, Any]], processus: int,
-                 demande: DemandePreanalyse = DemandePreanalyse()) -> Any:
+    def verdicts(
+        self,
+        chemins: List[str],
+        controles: List[Dict[str, Any]],
+        processus: int,
+        demande: DemandePreanalyse = DemandePreanalyse(),
+    ) -> Any:
         texte = json.dumps(profil_json(controles))
         with Analyse(chemins, texte, "p.json", Reglages(processus=processus), preanalyse=demande) as a:
             a.lire()
@@ -56,11 +62,17 @@ class TestPreanalyseOrdre(unittest.TestCase):
 
     def test_sequentiel_egal_parallele(self) -> None:
         a = self.ecrire("a.log", [ligne(0, 0, "ERROR"), ligne(1, 0, message="REQ"), ligne(10)])
-        b = self.ecrire("b.log", [ligne(0, 5, "ERROR", host="h2"), ligne(1, 5, message="RESP"), ligne(40, niveau="ERROR")])
-        controles = [interdit("err", rule="erreurs"), interdit("raf", rule="rafale"),
-                     interdit("mq", rule="sans-reponse"), attendu("suivi", rule="repondu"),
-                     attendu("gap", match={"field": "level", "equals": "INFO"}, max_gap="15min"),
-                     interdit("exc", match={"field": "message", "contains": "REQ"})]
+        b = self.ecrire(
+            "b.log", [ligne(0, 5, "ERROR", host="h2"), ligne(1, 5, message="RESP"), ligne(40, niveau="ERROR")]
+        )
+        controles = [
+            interdit("err", rule="erreurs"),
+            interdit("raf", rule="rafale"),
+            interdit("mq", rule="sans-reponse"),
+            attendu("suivi", rule="repondu"),
+            attendu("gap", match={"field": "level", "equals": "INFO"}, max_gap="15min"),
+            interdit("exc", match={"field": "message", "contains": "REQ"}),
+        ]
         sequentiel = self.verdicts([a, b], controles, 1)
         parallele = self.verdicts([a, b], controles, 2)
         self.assertEqual(self.resume(sequentiel), self.resume(parallele))
@@ -102,8 +114,9 @@ class TestPreanalyseOrdre(unittest.TestCase):
     def test_analyse_annulee(self) -> None:
         a = self.ecrire("a.log", [ligne(0, niveau="ERROR")] * 2)
         texte = json.dumps(profil_json([interdit(rule="erreurs")]))
-        with Analyse([a], texte, "p.json", Reglages(processus=1), preanalyse=DemandePreanalyse(),
-                     arret=lambda: True) as an:
+        with Analyse(
+            [a], texte, "p.json", Reglages(processus=1), preanalyse=DemandePreanalyse(), arret=lambda: True
+        ) as an:
             an.lire()
             self.assertFalse(an.complet)
 

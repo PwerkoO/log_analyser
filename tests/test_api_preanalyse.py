@@ -1,4 +1,5 @@
 """Tests de l'onglet Pré-analyse : formulaire, tâche, verdicts et routes /api/preanalyse…"""
+
 import contextlib
 import io
 import json
@@ -22,8 +23,12 @@ SEQUENCE = os.path.join(FIXTURES, "sequence.log")
 RAFALE = os.path.join(FIXTURES, "rafale.log")
 CONTROLES = [
     {"name": "pas-d-erreur-lente", "kind": "forbidden", "rule": "erreur-lente"},
-    {"name": "aucune-erreur", "kind": "forbidden", "match": {"field": "level", "equals": "ERROR"},
-     "description": "aucune ligne ERROR"},
+    {
+        "name": "aucune-erreur",
+        "kind": "forbidden",
+        "match": {"field": "level", "equals": "ERROR"},
+        "description": "aucune ligne ERROR",
+    },
     {"name": "requetes", "kind": "required", "rule": "extraire-requete", "min": 1},
     {"name": "pas-de-rafale", "kind": "forbidden", "rule": "rafale-erreurs"},
     {"name": "activite", "kind": "required", "match": {"contains": " "}, "max_gap": "5s"},
@@ -56,8 +61,9 @@ class Base(unittest.TestCase):
         self.profil = os.path.join(dossier, "controle.json")
         with open(self.profil, "w", encoding="utf-8") as f:
             json.dump(profil, f, ensure_ascii=False)
-        self.api = Api({"HOME": self.tmp.name, "SENTINELLE_PROFILS": dossier},
-                       Reglages(processus=1, dossier=self.tmp.name))
+        self.api = Api(
+            {"HOME": self.tmp.name, "SENTINELLE_PROFILS": dossier}, Reglages(processus=1, dossier=self.tmp.name)
+        )
 
     def tearDown(self) -> None:
         self.assertTrue(self.api.fermer(10))
@@ -67,7 +73,9 @@ class Base(unittest.TestCase):
         return self.api.traiter(methode, route, {k: [str(v)] for k, v in parametres.items()}, corps)
 
     def lancer(self, **corps: Any) -> Dict[str, Any]:
-        reponse = self.appeler("POST", "/api/preanalyse", dict({"profile": "controle", "files": [SEQUENCE, RAFALE]}, **corps))
+        reponse = self.appeler(
+            "POST", "/api/preanalyse", dict({"profile": "controle", "files": [SEQUENCE, RAFALE]}, **corps)
+        )
         self.assertEqual(reponse.code, 202, reponse.donnees)
         self.api.travaux.courant.join(10)
         return self.appeler("GET", "/api/travail").donnees["travail"]
@@ -102,10 +110,10 @@ class TestRoutes(Base):
         self.assertNotIn("type", erreurs)
         groupe = erreurs["groupes"][0]
         self.assertRegex(groupe["titre"], r"^\d+ entrées, les 3 plus anciennes$")
-        self.assertEqual(len(groupe["lignes"]), 3)   # max_details du profil
+        self.assertEqual(len(groupe["lignes"]), 3)  # max_details du profil
         self.assertTrue(groupe["reste"].startswith("… et "))
         lente = [c for c in res["controles"] if c["nom"] == "pas-d-erreur-lente"][0]
-        self.assertEqual(lente["titre"], "pas-d-erreur-lente")   # sans description : le nom
+        self.assertEqual(lente["titre"], "pas-d-erreur-lente")  # sans description : le nom
         rafales = [c for c in res["controles"] if c["nom"] == "pas-de-rafale"][0]
         self.assertTrue(rafales["raison"].startswith("3 rafales trouvées"), rafales["raison"])
         self.assertTrue(all(l["lieu"].startswith("rafale.log:") for l in rafales["groupes"][0]["lignes"]))
@@ -142,17 +150,21 @@ class TestRoutes(Base):
         self.assertNotIn("<script", page)
 
     def test_exporter_dans_un_dossier(self) -> None:
-        self.assertEqual(self.appeler("POST", "/api/exporter", {"quoi": "preanalyse-csv", "dossier": self.tmp.name}).code, 409)
+        self.assertEqual(
+            self.appeler("POST", "/api/exporter", {"quoi": "preanalyse-csv", "dossier": self.tmp.name}).code, 409
+        )
         self.lancer()
-        for quoi, extension, route in (("preanalyse-csv", ".csv", "/api/preanalyse/export.csv"),
-                                       ("preanalyse-html", ".html", "/api/preanalyse/rapport.html")):
+        for quoi, extension, route in (
+            ("preanalyse-csv", ".csv", "/api/preanalyse/export.csv"),
+            ("preanalyse-html", ".html", "/api/preanalyse/rapport.html"),
+        ):
             reponse = self.appeler("POST", "/api/exporter", {"quoi": quoi, "dossier": self.tmp.name})
             self.assertEqual(reponse.code, 200, reponse.donnees)
             self.assertTrue(os.path.basename(reponse.donnees["chemin"]).startswith("pre-analyse-"))
             self.assertTrue(reponse.donnees["chemin"].endswith(extension))
             with open(reponse.donnees["chemin"], "rb") as f:
                 ecrit = f.read()
-            if quoi == "preanalyse-csv":   # le HTML porte la date de génération : comparé au contenu seulement
+            if quoi == "preanalyse-csv":  # le HTML porte la date de génération : comparé au contenu seulement
                 self.assertEqual(ecrit, b"".join(self.appeler("GET", route).flux))
             else:
                 self.assertIn(b"aucune-erreur", ecrit)
@@ -174,16 +186,18 @@ class TestRoutes(Base):
         self.assertEqual(travail["statut"], "termine")
         statuts = {c["nom"]: c["statut"] for c in travail["resultat"]["controles"]}
         self.assertEqual(statuts["aucune-erreur"], "OK")
-        self.assertEqual(statuts["requetes"], "KO")   # attendu au moins une fois
+        self.assertEqual(statuts["requetes"], "KO")  # attendu au moins une fois
 
     def test_annulee_pas_de_verdict(self) -> None:
         from analyseur_logs.ordre import Analyse
+
         vraie_lecture = Analyse.lire
 
-        def lire_puis_interrompre(analyse: Analyse) -> Any:   # comme une annulation pendant la lecture
+        def lire_puis_interrompre(analyse: Analyse) -> Any:  # comme une annulation pendant la lecture
             bilan = vraie_lecture(analyse)
             analyse.complet = False
             return bilan
+
         with mock.patch.object(Analyse, "lire", lire_puis_interrompre):
             travail = self.lancer()
         self.assertFalse(travail["resultat"]["conclu"])
@@ -193,12 +207,17 @@ class TestRoutes(Base):
     def test_profil_expose_ses_controles(self) -> None:
         vue = self.appeler("POST", "/api/profil", {"profile": "controle"}).donnees
         self.assertEqual([c["nom"] for c in vue["controles"]], [c["name"] for c in CONTROLES])
-        self.assertEqual(vue["controles"][1], {"nom": "aucune-erreur", "type": "interdit", "description": "aucune ligne ERROR"})
+        self.assertEqual(
+            vue["controles"][1], {"nom": "aucune-erreur", "type": "interdit", "description": "aucune ligne ERROR"}
+        )
 
     def test_profil_d_exemple_du_dossier_d_essai(self) -> None:
         # profiles/controle-exemple.json (copié en profils/essai.json pour l'essai sur la VM) : valeurs de la fiche.
-        reponse = self.appeler("POST", "/api/preanalyse", {"profile": os.path.join(RACINE, "profiles", "controle-exemple.json"),
-                                                           "files": [SEQUENCE, RAFALE]})
+        reponse = self.appeler(
+            "POST",
+            "/api/preanalyse",
+            {"profile": os.path.join(RACINE, "profiles", "controle-exemple.json"), "files": [SEQUENCE, RAFALE]},
+        )
         self.assertEqual(reponse.code, 202)
         self.api.travaux.courant.join(10)
         res = self.appeler("GET", "/api/travail").donnees["travail"]["resultat"]

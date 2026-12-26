@@ -37,6 +37,7 @@ Routes :
   POST /api/regles/tester            {profil, regles | texte, regle, files, recursive, from, to} -> recherche
                                      de cette seule règle avec le profil en cours d'édition, lancée (202)
 """
+
 import dataclasses
 import datetime
 import io
@@ -50,38 +51,78 @@ from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
 from analyseur_logs import __version__, avertissement_python
 from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, lire_profil
 from analyseur_logs.detection import decoder_detection
-from analyseur_logs.edition_profil import (Conflit, ErreurEdition, cible_modifiable, depuis_editeur, enregistrer,
-                                           recomposer)
+from analyseur_logs.edition_profil import (
+    Conflit,
+    ErreurEdition,
+    cible_modifiable,
+    depuis_editeur,
+    enregistrer,
+    recomposer,
+)
 from analyseur_logs.export_fichier import ErreurExport, ecrire_sans_ecraser, nom_horodate
 from analyseur_logs.inventaire import inventorier
-from analyseur_logs.demandes import (SOURCE_FORMULAIRE, formulaire_anomalies, formulaire_fichiers, formulaire_preanalyse,
-                                     formulaire_recherche, lire_date)
+from analyseur_logs.demandes import (
+    SOURCE_FORMULAIRE,
+    formulaire_anomalies,
+    formulaire_fichiers,
+    formulaire_preanalyse,
+    formulaire_recherche,
+    lire_date,
+)
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.profils import avertissement_ancienne_variable, lister_profils, raison_sans_profil, resoudre_profil
 from analyseur_logs.rendu_html import page_html_preanalyse
-from analyseur_logs.report import (ecrire_csv, ecrire_csv_detections, ecrire_csv_preanalyse,
-                                   lignes_bilan_trajectoires, texte_progression)
+from analyseur_logs.report import (
+    ecrire_csv,
+    ecrire_csv_detections,
+    ecrire_csv_preanalyse,
+    lignes_bilan_trajectoires,
+    texte_progression,
+)
 from analyseur_logs.config import cles_des_regles, date_a_millisecondes
 from analyseur_logs.ordre import noms_fichiers_courts
 from analyseur_logs.relecture import RelectureAnnulee
-from analyseur_logs.travaux import (Occupe, ResultatAnomalies, ResultatFerme, ResultatPreanalyse, ResultatRecherche,
-                                    ResultatTrajectoires, Travail, Travaux, tache_anomalies, tache_preanalyse,
-                                    tache_recherche, tache_trajectoires)
-from analyseur_logs.vues_json import (catalogue_regles, regles_du_texte, vue_entree, vue_page, vue_page_anomalies,
-                                     vue_profil, vue_regle, vue_regles, vue_resultat_anomalies, vue_resultat_preanalyse,
-                                     vue_resultat_recherche, vue_scene)
+from analyseur_logs.travaux import (
+    Occupe,
+    ResultatAnomalies,
+    ResultatFerme,
+    ResultatPreanalyse,
+    ResultatRecherche,
+    ResultatTrajectoires,
+    Travail,
+    Travaux,
+    tache_anomalies,
+    tache_preanalyse,
+    tache_recherche,
+    tache_trajectoires,
+)
+from analyseur_logs.vues_json import (
+    catalogue_regles,
+    regles_du_texte,
+    vue_entree,
+    vue_page,
+    vue_page_anomalies,
+    vue_profil,
+    vue_regle,
+    vue_regles,
+    vue_resultat_anomalies,
+    vue_resultat_preanalyse,
+    vue_resultat_recherche,
+    vue_scene,
+)
 
-TAILLE_PAGE_MAX = 1000      # lignes au plus par page demandée
+TAILLE_PAGE_MAX = 1000  # lignes au plus par page demandée
 TAILLE_PAGE_ANOMALIES = 500  # détections au plus par page (chacune peut porter jusqu'à 100 entrées)
-EXEMPLES_TEST_REGLE = 20    # entrées montrées au plus quand on teste une règle (le compte, lui, est exact)
+EXEMPLES_TEST_REGLE = 20  # entrées montrées au plus quand on teste une règle (le compte, lui, est exact)
 ENTREES_DOSSIER_MAX = 5000  # éléments listés au plus par dossier (le reste est signalé)
-LOT_EXPORT = 1000           # enregistrements lus du cahier à la fois pendant l'export
+LOT_EXPORT = 1000  # enregistrements lus du cahier à la fois pendant l'export
 
 
 @dataclasses.dataclass
 class Reponse:
     """Réponse JSON (`donnees`) ou flux d'octets (`flux`, téléchargement)."""
+
     code: int
     donnees: Any = None
     flux: Optional[Iterator[bytes]] = None
@@ -90,9 +131,14 @@ class Reponse:
 
 
 def _erreurs(erreur: ErreurConfig, code: int = 400) -> Reponse:
-    return Reponse(code, {"message": "%s : valeur incorrecte" % erreur.source if erreur.erreurs else str(erreur),
-                          "erreurs": [{"champ": e.chemin, "message": e.message} for e in erreur.erreurs],
-                          "lignes": list(erreur.lignes())})
+    return Reponse(
+        code,
+        {
+            "message": "%s : valeur incorrecte" % erreur.source if erreur.erreurs else str(erreur),
+            "erreurs": [{"champ": e.chemin, "message": e.message} for e in erreur.erreurs],
+            "lignes": list(erreur.lignes()),
+        },
+    )
 
 
 def _message(code: int, texte: str) -> Reponse:
@@ -126,13 +172,14 @@ class Api:
     """Routes de l'interface ; un objet par serveur. `env` : variables d'environnement (profils, dossier
     d'accueil) ; `reglages` : processus, mémoire et dossier temporaire des analyses."""
 
-    def __init__(self, env: Mapping[str, str], reglages: Reglages = Reglages(),
-                 travaux: Optional[Travaux] = None) -> None:
+    def __init__(
+        self, env: Mapping[str, str], reglages: Reglages = Reglages(), travaux: Optional[Travaux] = None
+    ) -> None:
         self.env = env
         self.reglages = reglages
         self.travaux = travaux if travaux is not None else Travaux()
-        self._verrou_profils = threading.Lock()   # une seule réécriture de profil à la fois (serveur multi-threads)
-        self.maintenant = datetime.datetime.now   # nom des copies .bak (remplacé dans les tests)
+        self._verrou_profils = threading.Lock()  # une seule réécriture de profil à la fois (serveur multi-threads)
+        self.maintenant = datetime.datetime.now  # nom des copies .bak (remplacé dans les tests)
         self._routes = {
             ("GET", "/api/etat"): self.etat,
             ("GET", "/api/profils"): self.profils,
@@ -171,13 +218,14 @@ class Api:
         """`corps` : JSON déjà décodé (POST) ou None. 404 inconnu, 405 mauvaise méthode."""
         route = self._routes.get((methode if methode != "HEAD" else "GET", chemin))
         if route is None:
-            return _message(405 if self.connait(chemin) else 404,
-                            "méthode non permise" if self.connait(chemin) else "introuvable")
+            return _message(
+                405 if self.connait(chemin) else 404, "méthode non permise" if self.connait(chemin) else "introuvable"
+            )
         try:
             return route(parametres, corps)
         except ErreurParametre as erreur:
             return _message(erreur.code, str(erreur))
-        except (ResultatFerme, RelectureAnnulee):   # une nouvelle recherche a remplacé ce résultat
+        except (ResultatFerme, RelectureAnnulee):  # une nouvelle recherche a remplacé ce résultat
             return _message(409, "résultat remplacé par une nouvelle recherche")
 
     def fermer(self, attente: Optional[float] = None) -> bool:
@@ -188,26 +236,48 @@ class Api:
 
     def etat(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         travail = self.travaux.courant
-        return Reponse(200, {"version": __version__, "python": ".".join(str(n) for n in sys.version_info[:3]),
-                             "accueil": self._accueil(), "avertissements": self.avertissements(),
-                             "travail": None if travail is None else self._etat_travail(travail)})
+        return Reponse(
+            200,
+            {
+                "version": __version__,
+                "python": ".".join(str(n) for n in sys.version_info[:3]),
+                "accueil": self._accueil(),
+                "avertissements": self.avertissements(),
+                "travail": None if travail is None else self._etat_travail(travail),
+            },
+        )
 
     def avertissements(self) -> List[str]:
         """Ce qui gêne l'usage de l'interface (version de Python, profils introuvables par leur nom) : affiché
         au terminal au lancement et en bandeau dans la page. N'empêche jamais de démarrer."""
-        messages = [avertissement_python(sys.version_info), avertissement_ancienne_variable(self.env),
-                    raison_sans_profil(self.env)]
+        messages = [
+            avertissement_python(sys.version_info),
+            avertissement_ancienne_variable(self.env),
+            raison_sans_profil(self.env),
+        ]
         return [m for m in messages if m]
 
     def profils(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
-        return Reponse(200, {"profils": [{"nom": nom, "chemin": chemin, "masque_par": masque}
-                                         for nom, chemin, masque in lister_profils(self.env)]})
+        return Reponse(
+            200,
+            {
+                "profils": [
+                    {"nom": nom, "chemin": chemin, "masque_par": masque}
+                    for nom, chemin, masque in lister_profils(self.env)
+                ]
+            },
+        )
 
     def profil(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         argument = corps.get("profile") if isinstance(corps, dict) else None
         if not isinstance(argument, str) or not argument.strip():
-            return Reponse(400, {"message": "profil manquant", "erreurs": [{"champ": "profile",
-                                                                              "message": "choisissez un profil JSON"}]})
+            return Reponse(
+                400,
+                {
+                    "message": "profil manquant",
+                    "erreurs": [{"champ": "profile", "message": "choisissez un profil JSON"}],
+                },
+            )
         try:
             chemin = resoudre_profil(argument.strip(), self.env)
             lu = lire_profil(chemin)
@@ -246,16 +316,38 @@ class Api:
             try:
                 etat = os.stat(complet)
             except OSError:
-                elements.append({"nom": nom, "chemin": complet, "dossier": False, "taille": None, "modifie": None,
-                                 "illisible": True})
+                elements.append(
+                    {
+                        "nom": nom,
+                        "chemin": complet,
+                        "dossier": False,
+                        "taille": None,
+                        "modifie": None,
+                        "illisible": True,
+                    }
+                )
                 continue
-            elements.append({"nom": nom, "chemin": complet, "dossier": stat.S_ISDIR(etat.st_mode),
-                             "taille": etat.st_size if stat.S_ISREG(etat.st_mode) else None,
-                             "modifie": time.strftime("%Y-%m-%d %H:%M", time.localtime(etat.st_mtime))})
-        elements.sort(key=lambda e: not e["dossier"])   # tri stable : dossiers d'abord, chacun par nom
+            elements.append(
+                {
+                    "nom": nom,
+                    "chemin": complet,
+                    "dossier": stat.S_ISDIR(etat.st_mode),
+                    "taille": etat.st_size if stat.S_ISREG(etat.st_mode) else None,
+                    "modifie": time.strftime("%Y-%m-%d %H:%M", time.localtime(etat.st_mtime)),
+                }
+            )
+        elements.sort(key=lambda e: not e["dossier"])  # tri stable : dossiers d'abord, chacun par nom
         parent = os.path.dirname(chemin)
-        return Reponse(200, {"chemin": chemin, "parent": parent if parent != chemin else None,
-                             "elements": elements, "tronque": len(noms) > ENTREES_DOSSIER_MAX, "total": len(noms)})
+        return Reponse(
+            200,
+            {
+                "chemin": chemin,
+                "parent": parent if parent != chemin else None,
+                "elements": elements,
+                "tronque": len(noms) > ENTREES_DOSSIER_MAX,
+                "total": len(noms),
+            },
+        )
 
     # ------------------------------------------------------------ travaux
 
@@ -266,7 +358,7 @@ class Api:
             return _erreurs(erreur)
         try:
             chemin = resoudre_profil(formulaire.profil, self.env)
-        except ErreurConfig as erreur:   # nom de profil qu'aucun dossier ne contient
+        except ErreurConfig as erreur:  # nom de profil qu'aucun dossier ne contient
             return _profil_introuvable(erreur)
         formulaire = dataclasses.replace(formulaire, profil=chemin)
         return self._lancer("recherche", tache_recherche, formulaire)
@@ -293,8 +385,12 @@ class Api:
             etat["resultat"] = vue_resultat_anomalies(resultat)
         elif isinstance(resultat, ResultatTrajectoires):
             s = resultat.scene
-            etat["resultat"] = {"entites": len(s.entites), "cones": len(s.cones), "complet": s.complet,
-                                "bilan": lignes_bilan_trajectoires(s, resultat.bilan)}
+            etat["resultat"] = {
+                "entites": len(s.entites),
+                "cones": len(s.cones),
+                "complet": s.complet,
+                "bilan": lignes_bilan_trajectoires(s, resultat.bilan),
+            }
         else:
             etat["resultat"] = None
         return etat
@@ -357,9 +453,18 @@ class Api:
             lignes, tronquee = resultat.relire(fichier, lineno)
         except ErreurLecture as erreur:
             return _message(409, "relecture impossible : %s" % erreur)
-        return Reponse(200, {"index": index, "k": k, "fichier": resultat.fichiers[fichier], "ligne": lineno,
-                             "lignes": list(lignes), "tronquee": tronquee,
-                             "max_lignes": resultat.profil.max_entry_lines})
+        return Reponse(
+            200,
+            {
+                "index": index,
+                "k": k,
+                "fichier": resultat.fichiers[fichier],
+                "ligne": lineno,
+                "lignes": list(lignes),
+                "tronquee": tronquee,
+                "max_lignes": resultat.profil.max_entry_lines,
+            },
+        )
 
     def anomalies_export(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         resultat, regle = self._anomalies(parametres)
@@ -367,8 +472,12 @@ class Api:
             return _message(409, "analyse sans liste de détections (comptage seulement)")
         flux = _flux_csv_detections(resultat, regle)
         premier = next(flux)
-        return Reponse(200, flux=_reprendre(premier, flux), type_contenu="text/csv; charset=utf-8",
-                       en_tetes=[("Content-Disposition", 'attachment; filename="%s"' % nom_export(regle))])
+        return Reponse(
+            200,
+            flux=_reprendre(premier, flux),
+            type_contenu="text/csv; charset=utf-8",
+            en_tetes=[("Content-Disposition", 'attachment; filename="%s"' % nom_export(regle))],
+        )
 
     # ------------------------------------------------------------ pré-analyse
 
@@ -386,8 +495,12 @@ class Api:
 
     def _preanalyse(self) -> ResultatPreanalyse:
         travail = self.travaux.courant
-        if (travail is None or not travail.fini.is_set() or not isinstance(travail.resultat, ResultatPreanalyse)
-                or travail.resultat.synthese is None):
+        if (
+            travail is None
+            or not travail.fini.is_set()
+            or not isinstance(travail.resultat, ResultatPreanalyse)
+            or travail.resultat.synthese is None
+        ):
             raise ErreurParametre(409, "aucun résultat de pré-analyse disponible")
         return travail.resultat
 
@@ -395,24 +508,39 @@ class Api:
         resultat = self._preanalyse()
         fichier = _entier(parametres, "fichier", None, 0)
         ligne = _entier(parametres, "ligne", None, 1)
-        if fichier >= len(resultat.fichiers):   # un indice des fichiers lus, jamais un chemin reçu
+        if fichier >= len(resultat.fichiers):  # un indice des fichiers lus, jamais un chemin reçu
             return _message(404, "fichier %d inconnu" % fichier)
         try:
             lignes, tronquee = resultat.relire(fichier, ligne)
         except ErreurLecture as erreur:
             return _message(409, "relecture impossible : %s" % erreur)
-        return Reponse(200, {"fichier": resultat.fichiers[fichier], "ligne": ligne, "lignes": list(lignes),
-                             "tronquee": tronquee, "max_lignes": resultat.profil.max_entry_lines})
+        return Reponse(
+            200,
+            {
+                "fichier": resultat.fichiers[fichier],
+                "ligne": ligne,
+                "lignes": list(lignes),
+                "tronquee": tronquee,
+                "max_lignes": resultat.profil.max_entry_lines,
+            },
+        )
 
     def preanalyse_export(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
-        return Reponse(200, flux=iter([_octets_csv_preanalyse(self._preanalyse().synthese)]),
-                       type_contenu="text/csv; charset=utf-8",
-                       en_tetes=[("Content-Disposition", 'attachment; filename="pre-analyse.csv"')])
+        return Reponse(
+            200,
+            flux=iter([_octets_csv_preanalyse(self._preanalyse().synthese)]),
+            type_contenu="text/csv; charset=utf-8",
+            en_tetes=[("Content-Disposition", 'attachment; filename="pre-analyse.csv"')],
+        )
 
     def preanalyse_rapport(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         page = page_html_preanalyse(self._preanalyse().synthese)
-        return Reponse(200, flux=iter([page.encode("utf-8")]), type_contenu="text/html; charset=utf-8",
-                       en_tetes=[("Content-Disposition", 'attachment; filename="pre-analyse.html"')])
+        return Reponse(
+            200,
+            flux=iter([page.encode("utf-8")]),
+            type_contenu="text/html; charset=utf-8",
+            en_tetes=[("Content-Disposition", 'attachment; filename="pre-analyse.html"')],
+        )
 
     # ------------------------------------------------------------ export dans un dossier choisi
 
@@ -444,14 +572,15 @@ class Api:
             raise ErreurParametre(400, "« dossier » et « nom » : textes attendus")
         prefixe, extension, morceaux = self._a_exporter(corps.get("quoi"), corps.get("regle"))
         try:
-            chemin, octets = ecrire_sans_ecraser(dossier, nom or nom_horodate(prefixe, extension, self.maintenant()),
-                                                 extension, morceaux)
+            chemin, octets = ecrire_sans_ecraser(
+                dossier, nom or nom_horodate(prefixe, extension, self.maintenant()), extension, morceaux
+            )
         except ErreurExport as erreur:
             return _message(400, str(erreur))
         finally:
             fermer = getattr(morceaux, "close", None)
             if fermer is not None:
-                fermer()   # libère la lecture du cahier même si l'écriture a échoué
+                fermer()  # libère la lecture du cahier même si l'écriture a échoué
         return Reponse(200, {"chemin": chemin, "octets": octets})
 
     # ------------------------------------------------------------ règles du profil
@@ -472,8 +601,9 @@ class Api:
         try:
             return charger_profil_texte(texte, chemin), []
         except ErreurConfig as erreur:
-            return None, [{"champ": e.chemin, "message": e.message} for e in erreur.erreurs] or \
-                [{"champ": "(fichier)", "message": " ".join(erreur.lignes())}]
+            return None, [{"champ": e.chemin, "message": e.message} for e in erreur.erreurs] or [
+                {"champ": "(fichier)", "message": " ".join(erreur.lignes())}
+            ]
 
     def _vue_regles(self, argument: str, chemin: str, texte: str, sha256: str) -> Dict[str, Any]:
         profil, erreurs = self._valider(texte, chemin)
@@ -498,7 +628,7 @@ class Api:
         regles = corps.get("regles")
         if not isinstance(regles, list):
             raise ErreurParametre(400, "« regles » (liste) ou « texte » attendu")
-        origine, _ = self._valider(lu.texte, chemin)   # types des champs ; profil invalide : types inconnus
+        origine, _ = self._valider(lu.texte, chemin)  # types des champs ; profil invalide : types inconnus
         try:
             return argument, chemin, lu, recomposer(lu.texte, depuis_editeur(regles, origine))
         except ErreurEdition as erreur:
@@ -508,9 +638,14 @@ class Api:
         _, chemin, _, texte = self._texte_edite(corps)
         profil, erreurs = self._valider(texte, chemin)
         regles = regles_du_texte(texte)
-        donnees = {"valide": profil is not None, "erreurs": erreurs, "texte": texte, "lisible": regles is not None,
-                   "regles": [vue_regle(i, r) for i, r in enumerate(regles or [])],
-                   "avertissements": ["%s : %s" % (a.chemin, a.message) for a in profil.avertissements] if profil else []}
+        donnees = {
+            "valide": profil is not None,
+            "erreurs": erreurs,
+            "texte": texte,
+            "lisible": regles is not None,
+            "regles": [vue_regle(i, r) for i, r in enumerate(regles or [])],
+            "avertissements": ["%s : %s" % (a.chemin, a.message) for a in profil.avertissements] if profil else [],
+        }
         if profil is None:
             donnees["message"] = "profil refusé : %d erreur(s)" % len(erreurs)
         return Reponse(200 if profil is not None else 422, donnees)
@@ -587,7 +722,7 @@ class Api:
         t = trouvees[0]
         try:
             lignes, tronquee = resultat.entree_complete(t)
-        except ErreurLecture as erreur:   # fichier déplacé ou illisible depuis la recherche
+        except ErreurLecture as erreur:  # fichier déplacé ou illisible depuis la recherche
             return _message(409, "relecture impossible : %s" % erreur)
         return Reponse(200, vue_entree(resultat, index, t, lignes, tronquee, resultat.profil.max_entry_lines))
 
@@ -600,11 +735,22 @@ class Api:
             chemin = resoudre_profil(formulaire.profil, self.env)
             profil = charger_profil_texte(lire_profil(chemin).texte, chemin)
             if profil.trajectoires is None:
-                return Reponse(400, {"message": "profil sans trajectoires", "erreurs": [
-                    {"champ": "profile", "message": "ce profil n'a pas de section « trajectories »"}]})
+                return Reponse(
+                    400,
+                    {
+                        "message": "profil sans trajectoires",
+                        "erreurs": [{"champ": "profile", "message": "ce profil n'a pas de section « trajectories »"}],
+                    },
+                )
         except ErreurConfig as erreur:
-            return Reponse(400, {"message": "profil refusé", "lignes": list(erreur.lignes()),
-                                 "erreurs": [{"champ": "profile", "message": " ; ".join(erreur.lignes())}]})
+            return Reponse(
+                400,
+                {
+                    "message": "profil refusé",
+                    "lignes": list(erreur.lignes()),
+                    "erreurs": [{"champ": "profile", "message": " ; ".join(erreur.lignes())}],
+                },
+            )
         formulaire = dataclasses.replace(formulaire, profil=chemin)
         return self._lancer("trajectoires", tache_trajectoires, formulaire)
 
@@ -619,9 +765,13 @@ class Api:
         if resultat.cahier is None:
             return _message(409, "recherche sans liste de résultats (comptage seulement)")
         flux = _flux_csv(resultat)
-        premier = next(flux)   # ouvre la lecture tout de suite : un résultat déjà remplacé donne un 409
-        return Reponse(200, flux=_reprendre(premier, flux), type_contenu="text/csv; charset=utf-8",
-                       en_tetes=[("Content-Disposition", 'attachment; filename="recherche.csv"')])
+        premier = next(flux)  # ouvre la lecture tout de suite : un résultat déjà remplacé donne un 409
+        return Reponse(
+            200,
+            flux=_reprendre(premier, flux),
+            type_contenu="text/csv; charset=utf-8",
+            en_tetes=[("Content-Disposition", 'attachment; filename="recherche.csv"')],
+        )
 
 
 def nom_export(regle: Optional[str]) -> str:
@@ -650,8 +800,14 @@ def _texte_progression(p: Optional[Dict[str, Any]], ecoule: float) -> Tuple[str,
 
 def _profil_introuvable(erreur: ErreurConfig) -> Reponse:
     """400 sur le champ `profile` : nom de profil qu'aucun dossier de `SENTINELLE_PROFILS` ne contient."""
-    return Reponse(400, {"message": "profil introuvable", "lignes": list(erreur.lignes()),
-                         "erreurs": [{"champ": "profile", "message": " ".join(erreur.lignes())}]})
+    return Reponse(
+        400,
+        {
+            "message": "profil introuvable",
+            "lignes": list(erreur.lignes()),
+            "erreurs": [{"champ": "profile", "message": " ".join(erreur.lignes())}],
+        },
+    )
 
 
 def _octets_csv_preanalyse(synthese: Any) -> bytes:
@@ -661,8 +817,9 @@ def _octets_csv_preanalyse(synthese: Any) -> bytes:
     return ("\ufeff" + tampon.getvalue()).encode("utf-8")
 
 
-def _par_lots(lecture: Any, page: Callable[[int, int], List[Any]],
-              ecrire: Callable[[List[Any], io.StringIO, bool], None]) -> Iterator[bytes]:
+def _par_lots(
+    lecture: Any, page: Callable[[int, int], List[Any]], ecrire: Callable[[List[Any], io.StringIO, bool], None]
+) -> Iterator[bytes]:
     """CSV par morceaux de `LOT_EXPORT` lignes, sans jamais tout garder en mémoire ; BOM pour les tableurs.
 
     Tout l'export se fait dans une seule `lecture` : une nouvelle analyse lancée pendant le téléchargement attend
@@ -692,9 +849,11 @@ def _flux_csv_detections(resultat: ResultatAnomalies, regle: Optional[str]) -> I
     cles = cles_des_regles(resultat.profil)
     cahier = resultat.cahier(regle)
     details = resultat.formulaire.details
-    return _par_lots(resultat.lecture(), lambda debut, n: [decoder_detection(e) for e in cahier.page(debut, n)],
-                     lambda page, tampon, entete: ecrire_csv_detections(page, tampon, cles, noms, avec_ms, details,
-                                                                        entete=entete))
+    return _par_lots(
+        resultat.lecture(),
+        lambda debut, n: [decoder_detection(e) for e in cahier.page(debut, n)],
+        lambda page, tampon, entete: ecrire_csv_detections(page, tampon, cles, noms, avec_ms, details, entete=entete),
+    )
 
 
 def _flux_csv(resultat: ResultatRecherche) -> Iterator[bytes]:
@@ -703,6 +862,10 @@ def _flux_csv(resultat: ResultatRecherche) -> Iterator[bytes]:
     avec_ms = date_a_millisecondes(resultat.profil)
     decoder = resultat.decodeur()
     cahier = resultat.cahier
-    return _par_lots(resultat.lecture(), lambda debut, n: [decoder(e) for e in cahier.page(debut, n)],
-                     lambda page, tampon, entete: ecrire_csv(page, tampon, noms, resultat.champs, resultat.types,
-                                                             avec_ms, entete=entete))
+    return _par_lots(
+        resultat.lecture(),
+        lambda debut, n: [decoder(e) for e in cahier.page(debut, n)],
+        lambda page, tampon, entete: ecrire_csv(
+            page, tampon, noms, resultat.champs, resultat.types, avec_ms, entete=entete
+        ),
+    )

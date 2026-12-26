@@ -10,6 +10,7 @@ Une erreur déjà signalée ne déclenche pas celles qui en dépendent (cascades
 `start_line` invalide rend les champs inconnus, donc on ne vérifie plus qui les
 utilise ; un champ au type invalide devient « indéterminé », etc.
 """
+
 import codecs
 import datetime
 import difflib
@@ -30,11 +31,11 @@ from analyseur_logs.valeurs import UNITES_CHAMP, lire_duree, valider_format_date
 PLAFOND_ERREURS = 50
 TAILLE_MAX_PROFIL = 1024 * 1024
 PROFONDEUR_MAX = 64
-MAX_LIGNE_DEFAUT = 65536              # caractères gardés par ligne de log
-MAX_ENTREE_DEFAUT = 1048576           # caractères gardés par entrée (toutes ses lignes)
-MAX_CLE_DEFAUT = 200                  # caractères d'une valeur de clé group_by / correlate
-PLAFOND_ETAT_FENETRES = 10_000_000   # entrées gardées au pire par toutes les fenêtres (count × max_groups, sommé)
-OCTETS_PAR_ENTREE_FENETRE = 130      # estimation, pour le message d'erreur seulement
+MAX_LIGNE_DEFAUT = 65536  # caractères gardés par ligne de log
+MAX_ENTREE_DEFAUT = 1048576  # caractères gardés par entrée (toutes ses lignes)
+MAX_CLE_DEFAUT = 200  # caractères d'une valeur de clé group_by / correlate
+PLAFOND_ETAT_FENETRES = 10_000_000  # entrées gardées au pire par toutes les fenêtres (count × max_groups, sommé)
+OCTETS_PAR_ENTREE_FENETRE = 130  # estimation, pour le message d'erreur seulement
 VERSION_GRAMMAIRE = 1
 
 INCONNU = "?"  # type d'un champ dont la définition est invalide (cascade interne)
@@ -47,37 +48,66 @@ OPERATEURS_LOGIQUES = ("all", "any", "not")
 OPERATEURS_TEXTE = ("regex", "contains", "starts_with", "ends_with")
 OPERATEURS_ORDRE = ("gt", "gte", "lt", "lte")
 OPERATEURS_FEUILLE = OPERATEURS_TEXTE + ("equals", "in", "exists") + OPERATEURS_ORDRE
-TYPES_NUMERIQUES = ("int", "float", "duration")   # comparables par gt/gte/lt/lte, résumés par `summary`
+TYPES_NUMERIQUES = ("int", "float", "duration")  # comparables par gt/gte/lt/lte, résumés par `summary`
 TYPES_EGALITE = ("str", "int", "float", "duration")  # equals / in : pas de date (comparaison de dates hors v1)
 # Types de champ admis par chaque opérateur de feuille : la validation (`_Validateur.feuille`) et le catalogue de
 # l'onglet Règles (`vues_json`) lisent cette table.
-TYPES_PAR_OPERATEUR = dict([(op, ("str",)) for op in OPERATEURS_TEXTE]
-                           + [("equals", TYPES_EGALITE), ("in", TYPES_EGALITE), ("exists", TYPES)]
-                           + [(op, TYPES_NUMERIQUES) for op in OPERATEURS_ORDRE])  # type: Dict[str, Tuple[str, ...]]
+TYPES_PAR_OPERATEUR = dict(
+    [(op, ("str",)) for op in OPERATEURS_TEXTE]
+    + [("equals", TYPES_EGALITE), ("in", TYPES_EGALITE), ("exists", TYPES)]
+    + [(op, TYPES_NUMERIQUES) for op in OPERATEURS_ORDRE]
+)  # type: Dict[str, Tuple[str, ...]]
 CLES_NOEUD = OPERATEURS_LOGIQUES + OPERATEURS_FEUILLE + ("field", "ignore_case")
 
 CLES_RACINE = (
-    "version", "name", "start_line", "encoding", "fields", "timestamp_field", "date_format",
-    "level_field", "levels", "unmatched", "unmatched_limit", "max_entry_lines", "max_line_length", "max_entry_length",
+    "version",
+    "name",
+    "start_line",
+    "encoding",
+    "fields",
+    "timestamp_field",
+    "date_format",
+    "level_field",
+    "levels",
+    "unmatched",
+    "unmatched_limit",
+    "max_entry_lines",
+    "max_line_length",
+    "max_entry_length",
     "max_key_length",
-    "rules", "search", "stats", "preanalyse", "trajectories",
+    "rules",
+    "search",
+    "stats",
+    "preanalyse",
+    "trajectories",
 )
 # Section `trajectories` : positions d'entités (x, y, z) et cônes depuis l'origine, lus dans des champs extraits.
 CLES_TRAJECTOIRES = ("unit", "max_points", "max_entities", "max_cones", "positions", "cones")
 CLES_POSITIONS = ("rule", "entity", "entity_separator", "x", "y", "z", "break_after")
-SEPARATEUR_ENTITE_DEFAUT = "."   # `entity` en liste de champs : valeurs jointes (grammaire §13)
-CLES_CONES = ("rule", "type", "azimuth_start", "azimuth_end", "elevation_start", "elevation_end", "range", "display",
-              "types", "id", "results")
+SEPARATEUR_ENTITE_DEFAUT = "."  # `entity` en liste de champs : valeurs jointes (grammaire §13)
+CLES_CONES = (
+    "rule",
+    "type",
+    "azimuth_start",
+    "azimuth_end",
+    "elevation_start",
+    "elevation_end",
+    "range",
+    "display",
+    "types",
+    "id",
+    "results",
+)
 CLES_TYPE_CONE = ("label", "color")
 # `cones.results` : réponse à un cône joué, rattachée par son id dans une fenêtre de temps (grammaire §13).
 CLES_RESULTATS = ("rule", "id", "value", "within", "values", "none")
 FENETRE_RESULTAT_DEFAUT = datetime.timedelta(milliseconds=100)
 LIBELLE_SANS_REPONSE = "Rien trouvé"
 UNITES_DISTANCE = ("m", "km")
-MAX_POINTS_DEFAUT = 20000          # points d'une entité envoyés à l'affichage (après réduction)
+MAX_POINTS_DEFAUT = 20000  # points d'une entité envoyés à l'affichage (après réduction)
 MAX_ENTITES_DEFAUT = 100
 MAX_CONES_DEFAUT = 100000
-PLAFOND_POINTS = 5 * 10 ** 6       # max_points × max_entities : borne de la mémoire de la réduction
+PLAFOND_POINTS = 5 * 10**6  # max_points × max_entities : borne de la mémoire de la réduction
 AFFICHAGE_CONE_DEFAUT = datetime.timedelta(seconds=1)
 _COULEUR = re.compile(r"#[0-9A-Fa-f]{6}\Z")
 CLES_PREANALYSE = ("checks", "max_details")
@@ -89,7 +119,7 @@ CLES_STATS = ("count_by", "summary", "by", "top", "max_keys", "max_buckets")
 TYPES_COUNT_BY = ("str", "int")
 TYPES_SUMMARY = TYPES_NUMERIQUES
 PAS_PAR_DEFAUT = datetime.timedelta(hours=1)
-CLES_SELECTION = ("match", "rules", "fields")   # critère de recherche venu de la CLI ou de l'interface
+CLES_SELECTION = ("match", "rules", "fields")  # critère de recherche venu de la CLI ou de l'interface
 CLES_REGLE = {
     "entry": ("name", "kind", "match", "action"),  # + les clés propres aux actions (ACTIONS)
     "window": ("name", "kind", "match", "count", "within", "group_by", "max_groups"),
@@ -105,9 +135,10 @@ _MANQUANT = object()
 
 # ------------------------------------------------------------------ erreurs
 
+
 @dataclass(frozen=True)
 class ErreurValidation:
-    chemin: str   # "(fichier)", "levels", "rules[0].match.all[1].regex"
+    chemin: str  # "(fichier)", "levels", "rules[0].match.all[1].regex"
     message: str
 
 
@@ -126,8 +157,7 @@ class ErreurConfig(Exception):
     def lignes(self) -> List[str]:
         lignes = ["%s: %s : %s" % (self.source, e.chemin, e.message) for e in self.erreurs]
         if self.tronque:
-            lignes.append("%s: arrêt après %d erreurs, d'autres peuvent exister"
-                          % (self.source, PLAFOND_ERREURS))
+            lignes.append("%s: arrêt après %d erreurs, d'autres peuvent exister" % (self.source, PLAFOND_ERREURS))
         return lignes
 
     def __str__(self) -> str:
@@ -148,20 +178,21 @@ class _ConstanteRefusee(Exception):
 
 # ------------------------------------------------------------------- modèle
 
+
 @dataclass(frozen=True)
 class TypeChamp:
-    nom: str                       # un élément de TYPES, ou INCONNU
-    format: Optional[str] = None   # date : format effectif (propre au champ, sinon date_format)
-    unit: Optional[str] = None     # duration
-    decimal: str = "."             # float
-    exposant: bool = False         # float : « 1.0E-4 » admis (notation de Java pour les très petits ou grands nombres)
+    nom: str  # un élément de TYPES, ou INCONNU
+    format: Optional[str] = None  # date : format effectif (propre au champ, sinon date_format)
+    unit: Optional[str] = None  # duration
+    decimal: str = "."  # float
+    exposant: bool = False  # float : « 1.0E-4 » admis (notation de Java pour les très petits ou grands nombres)
 
 
 @dataclass(frozen=True)
 class ChampConnu:
     nom: str
     type: TypeChamp
-    origine: str                   # "start_line", "pseudo" ou "rules[3].fields.duree"
+    origine: str  # "start_line", "pseudo" ou "rules[3].fields.duree"
 
 
 @dataclass(frozen=True)
@@ -185,9 +216,9 @@ class Non:
 @dataclass(frozen=True)
 class Feuille:
     operateur: str
-    champ: str                     # "_raw" si `field` est absent
+    champ: str  # "_raw" si `field` est absent
     type_champ: TypeChamp
-    valeur: Any                    # littéral normalisé : durée en secondes, `in` en tuple
+    valeur: Any  # littéral normalisé : durée en secondes, `in` en tuple
     regex: Optional["re.Pattern"]  # compilée (re.IGNORECASE si ignore_case)
     ignore_case: bool
     chemin: str
@@ -201,7 +232,7 @@ class ChampExtrait:
     nom: str
     source: str
     regex: "re.Pattern"
-    groupe: Union[str, int]        # "v", ou 1 pour une regex à groupe unique
+    groupe: Union[str, int]  # "v", ou 1 pour une regex à groupe unique
     type: TypeChamp
     chemin: str
 
@@ -212,7 +243,7 @@ class RegleEntree:
     index: int
     chemin: str
     match: Noeud
-    action: Optional[str]          # None : la règle sélectionne et compte
+    action: Optional[str]  # None : la règle sélectionne et compte
     extraits: Tuple[ChampExtrait, ...]
     kind: str = "entry"
 
@@ -250,72 +281,76 @@ Regle = Union[RegleEntree, RegleFenetre, RegleSequence]
 @dataclass(frozen=True)
 class Controle:
     """Un contrôle de la section `preanalyse` : « interdit » (`forbidden`) ou « attendu » (`required`)."""
+
     name: str
     index: int
     chemin: str
-    kind: str                           # un élément de KINDS_CONTROLE
+    kind: str  # un élément de KINDS_CONTROLE
     description: str
-    regle: Optional[Regle]              # règle citée par `rule` ; None si `match` en ligne
-    match: Optional[Noeud]              # matcher d'entrée en ligne ; None si `rule`
-    seuil: int                          # forbidden : maximum toléré (0 par défaut) ; required : minimum (1)
-    max_gap: Optional[datetime.timedelta]   # required : plus long silence toléré (bords de période compris)
+    regle: Optional[Regle]  # règle citée par `rule` ; None si `match` en ligne
+    match: Optional[Noeud]  # matcher d'entrée en ligne ; None si `rule`
+    seuil: int  # forbidden : maximum toléré (0 par défaut) ; required : minimum (1)
+    max_gap: Optional[datetime.timedelta]  # required : plus long silence toléré (bords de période compris)
 
 
 @dataclass(frozen=True)
 class ParamPreanalyse:
     controles: Tuple[Controle, ...]
-    max_details: int                    # cas listés au plus par contrôle KO
+    max_details: int  # cas listés au plus par contrôle KO
 
 
 @dataclass(frozen=True)
 class ParamPositions:
     """`trajectories.positions` : règle d'entrée qui porte les positions et champs à lire."""
+
     regle: str
-    entite: Tuple[str, ...]             # champs str ou int dont les valeurs, jointes, nomment l'entité
+    entite: Tuple[str, ...]  # champs str ou int dont les valeurs, jointes, nomment l'entité
     x: str
     y: str
-    z: Optional[str]                    # None : trajectoires à plat (z = 0)
-    coupure: Optional[datetime.timedelta]   # silence au-delà duquel la trajectoire est coupée
-    separateur: str = SEPARATEUR_ENTITE_DEFAUT   # entre les valeurs de `entite` (« A.B.C »)
+    z: Optional[str]  # None : trajectoires à plat (z = 0)
+    coupure: Optional[datetime.timedelta]  # silence au-delà duquel la trajectoire est coupée
+    separateur: str = SEPARATEUR_ENTITE_DEFAUT  # entre les valeurs de `entite` (« A.B.C »)
 
 
 @dataclass(frozen=True)
 class TypeCone:
-    cle: str                            # valeur du champ `type`
+    cle: str  # valeur du champ `type`
     libelle: str
-    couleur: Optional[str]              # « #rrggbb » ; None : couleur choisie par l'affichage
+    couleur: Optional[str]  # « #rrggbb » ; None : couleur choisie par l'affichage
 
 
 @dataclass(frozen=True)
 class ParamResultats:
     """`trajectories.cones.results` : réponse d'un cône, rattachée par son id ; sans réponse dans `fenetre`, rien trouvé."""
+
     regle: str
-    id: str                             # champ de l'id dans la ligne de réponse
-    valeur: str                         # champ du résultat
-    fenetre: datetime.timedelta         # au-delà : réponse tardive (encore rattachée tant que le cône est affiché)
-    valeurs: Tuple[TypeCone, ...]       # libellé et couleur de chaque valeur connue
-    aucun: TypeCone                     # libellé et couleur de « pas de réponse »
+    id: str  # champ de l'id dans la ligne de réponse
+    valeur: str  # champ du résultat
+    fenetre: datetime.timedelta  # au-delà : réponse tardive (encore rattachée tant que le cône est affiché)
+    valeurs: Tuple[TypeCone, ...]  # libellé et couleur de chaque valeur connue
+    aucun: TypeCone  # libellé et couleur de « pas de réponse »
 
 
 @dataclass(frozen=True)
 class ParamCones:
     """`trajectories.cones` : secteurs partant de l'origine, bornés en azimut et en élévation (degrés)."""
+
     regle: str
-    type: Optional[str]                 # champ du type de cône ; None : un seul type
+    type: Optional[str]  # champ du type de cône ; None : un seul type
     azimut_debut: str
     azimut_fin: str
     elevation_debut: str
     elevation_fin: str
-    portee: float                       # dans l'unité des positions
-    affichage: datetime.timedelta       # durée d'affichage d'un cône (temps du log)
+    portee: float  # dans l'unité des positions
+    affichage: datetime.timedelta  # durée d'affichage d'un cône (temps du log)
     types: Tuple[TypeCone, ...]
-    id: Optional[str] = None            # champ de l'id du cône (rattache les réponses)
+    id: Optional[str] = None  # champ de l'id du cône (rattache les réponses)
     resultats: Optional[ParamResultats] = None
 
 
 @dataclass(frozen=True)
 class ParamTrajectoires:
-    unite: str                          # unité des coordonnées et de la portée : « m » ou « km »
+    unite: str  # unité des coordonnées et de la portée : « m » ou « km »
     max_points: int
     max_entites: int
     max_cones: int
@@ -329,10 +364,10 @@ class Profil:
     version: int
     name: str
     start_line: "re.Pattern"
-    groupes: Tuple[str, ...]                 # groupes nommés de start_line, dans l'ordre
-    types_debut: Mapping[str, TypeChamp]     # un type par groupe (str par défaut) ; lecture seule
-    encoding: str                            # nom normalisé par codecs
-    encodage_lecture: str                    # "utf-8-sig" si encoding vaut utf-8 (BOM retiré)
+    groupes: Tuple[str, ...]  # groupes nommés de start_line, dans l'ordre
+    types_debut: Mapping[str, TypeChamp]  # un type par groupe (str par défaut) ; lecture seule
+    encoding: str  # nom normalisé par codecs
+    encodage_lecture: str  # "utf-8-sig" si encoding vaut utf-8 (BOM retiré)
     timestamp_field: Optional[str]
     level_field: Optional[str]
     levels: Optional[FrozenSet[str]]
@@ -343,24 +378,25 @@ class Profil:
     regles_entree: Tuple[RegleEntree, ...]
     fenetres: Tuple[RegleFenetre, ...]
     sequences: Tuple[RegleSequence, ...]
-    champs: Mapping[str, ChampConnu]         # registre final ; lecture seule
-    besoin_raw: bool                         # `_raw` est lu : le parser doit le construire
-    search_fields: Tuple[str, ...] = ()      # champs affichés par défaut par `search` (clé `search.fields`)
-    stats: Mapping[str, Any] = MappingProxyType({})   # préréglage de `stats` : seulement les clés présentes, validées
+    champs: Mapping[str, ChampConnu]  # registre final ; lecture seule
+    besoin_raw: bool  # `_raw` est lu : le parser doit le construire
+    search_fields: Tuple[str, ...] = ()  # champs affichés par défaut par `search` (clé `search.fields`)
+    stats: Mapping[str, Any] = MappingProxyType({})  # préréglage de `stats` : seulement les clés présentes, validées
     max_line_length: int = MAX_LIGNE_DEFAUT  # une ligne plus longue est coupée (le reste est lu mais ignoré)
-    max_entry_length: int = MAX_ENTREE_DEFAUT   # au-delà, les lignes de suite d'une entrée ne sont plus gardées
-    max_key_length: int = MAX_CLE_DEFAUT     # valeurs texte de group_by / correlate : coupées à cette longueur
-    avertissements: Tuple["ErreurValidation", ...] = ()   # regex à risque de lenteur extrême : le profil reste valide
-    preanalyse: Optional["ParamPreanalyse"] = None   # section `preanalyse` (None : le profil ne définit aucun contrôle)
-    trajectoires: Optional["ParamTrajectoires"] = None   # section `trajectories` (None : absente)
+    max_entry_length: int = MAX_ENTREE_DEFAUT  # au-delà, les lignes de suite d'une entrée ne sont plus gardées
+    max_key_length: int = MAX_CLE_DEFAUT  # valeurs texte de group_by / correlate : coupées à cette longueur
+    avertissements: Tuple["ErreurValidation", ...] = ()  # regex à risque de lenteur extrême : le profil reste valide
+    preanalyse: Optional["ParamPreanalyse"] = None  # section `preanalyse` (None : le profil ne définit aucun contrôle)
+    trajectoires: Optional["ParamTrajectoires"] = None  # section `trajectories` (None : absente)
 
 
 @dataclass(frozen=True)
 class ParamStats:
     """Paramètres de `stats` résolus : options de la ligne de commande > clé `stats` du profil > défauts."""
+
     count_by: Tuple[str, ...]
     summary: Tuple[str, ...]
-    by: Optional[datetime.timedelta]         # None : pas de série
+    by: Optional[datetime.timedelta]  # None : pas de série
     top: int
     max_keys: int
     max_buckets: int
@@ -369,19 +405,21 @@ class ParamStats:
 @dataclass(frozen=True)
 class Selection:
     """Critère de recherche validé contre un profil : ET entre `match` et `regles` (OU entre règles)."""
-    match: Optional[Noeud]                   # None : pas de critère de matcher
-    regles: Tuple[RegleEntree, ...]          # vide : pas de critère de règle
-    champs: Tuple[str, ...]                  # champs affichés ; vide : première ligne de l'entrée
-    besoin_raw: bool                         # le matcher lit `_raw` : le parser doit le construire
-    avertissements: Tuple["ErreurValidation", ...] = ()   # regex à risque de lenteur extrême
+
+    match: Optional[Noeud]  # None : pas de critère de matcher
+    regles: Tuple[RegleEntree, ...]  # vide : pas de critère de règle
+    champs: Tuple[str, ...]  # champs affichés ; vide : première ligne de l'entrée
+    besoin_raw: bool  # le matcher lit `_raw` : le parser doit le construire
+    avertissements: Tuple["ErreurValidation", ...] = ()  # regex à risque de lenteur extrême
 
 
 @dataclass(frozen=True)
 class SpecAction:
     """Grammaire d'une action ; son exécution est dans `actions.py` (qui importe ce module)."""
+
     nom: str
-    cles: FrozenSet[str]           # clés de règle propres à l'action
-    validateur: str = ""           # méthode de `_Validateur` qui valide ces clés et rend les champs extraits
+    cles: FrozenSet[str]  # clés de règle propres à l'action
+    validateur: str = ""  # méthode de `_Validateur` qui valide ces clés et rend les champs extraits
 
 
 ACTIONS = {"extract": SpecAction("extract", frozenset({"fields"}), "extract")}  # type: Dict[str, SpecAction]
@@ -394,6 +432,7 @@ def _cles_actions() -> Tuple[str, ...]:
 
 # ------------------------------------------------------------------ lecture
 
+
 def charger_profil(chemin: str) -> Profil:
     """Lit, valide et rend le profil du fichier `chemin` ; lève `ErreurConfig`."""
     return charger_profil_texte(lire_texte_profil(chemin), chemin)
@@ -401,8 +440,8 @@ def charger_profil(chemin: str) -> Profil:
 
 @dataclass(frozen=True)
 class ProfilLu:
-    texte: str      # UTF-8, BOM retiré
-    sha256: str     # empreinte des octets exacts du fichier (BOM compris) : celle de `sha256sum profil.json`
+    texte: str  # UTF-8, BOM retiré
+    sha256: str  # empreinte des octets exacts du fichier (BOM compris) : celle de `sha256sum profil.json`
 
 
 def lire_texte_profil(chemin: str) -> str:
@@ -420,8 +459,11 @@ def lire_profil(chemin: str) -> ProfilLu:
     try:
         etat = os.stat(chemin)
     except FileNotFoundError:
-        raise _erreur_fichier(chemin, "profil JSON introuvable : le premier argument de la commande doit être le "
-                                      "fichier de profil (exemple : profiles/exemple.json), suivi des fichiers de log")
+        raise _erreur_fichier(
+            chemin,
+            "profil JSON introuvable : le premier argument de la commande doit être le "
+            "fichier de profil (exemple : profiles/exemple.json), suivi des fichiers de log",
+        )
     except OSError as e:
         raise _erreur_fichier(chemin, "lecture impossible : %s" % (e.strerror or e))
     if stat.S_ISDIR(etat.st_mode):
@@ -429,8 +471,7 @@ def lire_profil(chemin: str) -> ProfilLu:
     if not stat.S_ISREG(etat.st_mode):
         raise _erreur_fichier(chemin, "ce n'est pas un fichier ordinaire")
     if etat.st_size > TAILLE_MAX_PROFIL:
-        raise _erreur_fichier(chemin, "profil trop gros (%d octets, maximum %d)"
-                              % (etat.st_size, TAILLE_MAX_PROFIL))
+        raise _erreur_fichier(chemin, "profil trop gros (%d octets, maximum %d)" % (etat.st_size, TAILLE_MAX_PROFIL))
     try:
         with open(chemin, "rb") as f:
             octets = f.read()
@@ -452,10 +493,14 @@ def charger_profil_texte(texte: str, source: str = "<texte>") -> Profil:
         donnees = json.loads(texte, object_pairs_hook=_sans_doublon, parse_constant=_refuser_constante)
     except json.JSONDecodeError as e:
         indice = ""
-        if not texte.lstrip().startswith("{"):   # souvent : un log (ou autre chose) donné à la place du profil
-            indice = (" ; ce fichier ne ressemble pas à un profil JSON : le premier argument de la commande doit être "
-                      "le profil (exemple : profiles/exemple.json), les fichiers de log viennent ensuite")
-        raise _erreur_fichier(source, "JSON mal formé, ligne %d, colonne %d : %s%s" % (e.lineno, e.colno, e.msg, indice))
+        if not texte.lstrip().startswith("{"):  # souvent : un log (ou autre chose) donné à la place du profil
+            indice = (
+                " ; ce fichier ne ressemble pas à un profil JSON : le premier argument de la commande doit être "
+                "le profil (exemple : profiles/exemple.json), les fichiers de log viennent ensuite"
+            )
+        raise _erreur_fichier(
+            source, "JSON mal formé, ligne %d, colonne %d : %s%s" % (e.lineno, e.colno, e.msg, indice)
+        )
     except ValueError as e:  # ex. entier de plusieurs milliers de chiffres
         raise _erreur_fichier(source, "JSON inutilisable : %s" % e)
     except _CleDouble as e:
@@ -505,7 +550,7 @@ def valider_selection(profil: Profil, donnees: Any, origine: str = "<recherche>"
     if not isinstance(donnees, dict):
         raise _erreur_fichier(origine, "la sélection doit être un objet")
     validateur = _Validateur(origine)
-    validateur.champs = dict(profil.champs)   # tout est visible : la recherche suit toutes les règles
+    validateur.champs = dict(profil.champs)  # tout est visible : la recherche suit toutes les règles
     validateur.groupes_connus = True
     selection = None
     try:
@@ -542,8 +587,9 @@ def valider_stats(profil: Profil, donnees: Any, origine: str = "<stats>") -> Par
     fusion = dict(profil.stats)
     fusion.update(valeurs)
     by = fusion["by"] if "by" in fusion else (PAS_PAR_DEFAUT if profil.timestamp_field is not None else None)
-    return ParamStats(fusion.get("count_by", ()), fusion.get("summary", ()), by, top, max_keys,
-                      fusion.get("max_buckets", 100000))
+    return ParamStats(
+        fusion.get("count_by", ()), fusion.get("summary", ()), by, top, max_keys, fusion.get("max_buckets", 100000)
+    )
 
 
 def _erreur_fichier(source: str, message: str) -> ErreurConfig:
@@ -565,13 +611,14 @@ def _refuser_constante(nom: str) -> Any:
 
 # ------------------------------------------------------------------ outils
 
+
 def _espaces(n: int) -> str:
     return "{:,}".format(n).replace(",", " ")
 
 
 def _taille_estimee(entrees: int) -> str:
     octets = entrees * OCTETS_PAR_ENTREE_FENETRE
-    return "%.1f Go" % (octets / 2 ** 30) if octets >= 2 ** 30 else "%d Mo" % max(1, octets // 2 ** 20)
+    return "%.1f Go" % (octets / 2**30) if octets >= 2**30 else "%d Mo" % max(1, octets // 2**20)
 
 
 def _cle(chemin: str, nom: str) -> str:
@@ -615,9 +662,12 @@ def _construction_posterieure(motif: str) -> Optional[str]:
     i, n = 0, len(motif)
     while i < n:
         if motif[i] == "\\":
-            suivant = motif[i + 1:i + 2]
+            suivant = motif[i + 1 : i + 2]
             if suivant.isascii() and suivant.isalpha() and suivant not in _ECHAPPEMENTS_312:
-                return "échappement « \\%s » inconnu de Python 3.12 (accepté seulement par des versions plus récentes)" % suivant
+                return (
+                    "échappement « \\%s » inconnu de Python 3.12 (accepté seulement par des versions plus récentes)"
+                    % suivant
+                )
             i += 2
             continue
         i += 1
@@ -642,16 +692,15 @@ def _compiler(motif: str, flags: int = 0) -> Tuple[Optional["re.Pattern"], Optio
 
 # -------------------------------------------------------------- validation
 
+
 class _Validateur:
     def __init__(self, source: str) -> None:
         self.source = source
         self.erreurs = []  # type: List[ErreurValidation]
         self.avertissements = []  # type: List[ErreurValidation]   # heuristique ReDoS : jamais bloquant
         self.tronque = False
-        self.champs = {
-            nom: ChampConnu(nom, TypeChamp(type_), "pseudo") for nom, type_ in PSEUDO_CHAMPS.items()
-        }  # type: Dict[str, ChampConnu]
-        self.groupes_connus = False      # start_line valide : l'ensemble des champs est fiable
+        self.champs = {nom: ChampConnu(nom, TypeChamp(type_), "pseudo") for nom, type_ in PSEUDO_CHAMPS.items()}  # type: Dict[str, ChampConnu]
+        self.groupes_connus = False  # start_line valide : l'ensemble des champs est fiable
         self.date_format = None  # type: Optional[str]
         self.date_format_ok = True
         self.horodatage_en_erreur = False
@@ -694,8 +743,12 @@ class _Validateur:
         max_line_length = self.entier(d, "max_line_length", "", MAX_LIGNE_DEFAUT, 1)
         max_entry_length = self.entier(d, "max_entry_length", "", MAX_ENTREE_DEFAUT, 1)
         max_key_length = self.entier(d, "max_key_length", "", MAX_CLE_DEFAUT, 1)
-        if (max_line_length is not None and max_entry_length is not None and max_entry_length < max_line_length
-                and "max_entry_length" in d):
+        if (
+            max_line_length is not None
+            and max_entry_length is not None
+            and max_entry_length < max_line_length
+            and "max_entry_length" in d
+        ):
             self.err("max_entry_length", "doit être supérieur ou égal à max_line_length (%d)" % max_line_length)
         regles = self.regles(d, timestamp_field)
         search_fields = self.search(d)
@@ -706,20 +759,34 @@ class _Validateur:
         if self.erreurs or regles is None or start_line is None:
             return None
         return Profil(
-            source=self.source, version=version or VERSION_GRAMMAIRE, name=name or "",
-            start_line=start_line, groupes=groupes, types_debut=MappingProxyType(types_debut),
-            encoding=encoding or "utf-8", encodage_lecture=encodage_lecture or "utf-8-sig",
-            timestamp_field=timestamp_field, level_field=level_field, levels=levels,
-            unmatched=unmatched or "liste", unmatched_limit=unmatched_limit or 1000,
-            max_entry_lines=max_entry_lines or 1000, rules=regles,
+            source=self.source,
+            version=version or VERSION_GRAMMAIRE,
+            name=name or "",
+            start_line=start_line,
+            groupes=groupes,
+            types_debut=MappingProxyType(types_debut),
+            encoding=encoding or "utf-8",
+            encodage_lecture=encodage_lecture or "utf-8-sig",
+            timestamp_field=timestamp_field,
+            level_field=level_field,
+            levels=levels,
+            unmatched=unmatched or "liste",
+            unmatched_limit=unmatched_limit or 1000,
+            max_entry_lines=max_entry_lines or 1000,
+            rules=regles,
             regles_entree=tuple(r for r in regles if isinstance(r, RegleEntree)),
             fenetres=tuple(r for r in regles if isinstance(r, RegleFenetre)),
             sequences=tuple(r for r in regles if isinstance(r, RegleSequence)),
-            champs=MappingProxyType(self.champs), besoin_raw=self.besoin_raw,
-            search_fields=search_fields, stats=MappingProxyType(stats),
-            max_line_length=max_line_length or MAX_LIGNE_DEFAUT, max_key_length=max_key_length or MAX_CLE_DEFAUT,
+            champs=MappingProxyType(self.champs),
+            besoin_raw=self.besoin_raw,
+            search_fields=search_fields,
+            stats=MappingProxyType(stats),
+            max_line_length=max_line_length or MAX_LIGNE_DEFAUT,
+            max_key_length=max_key_length or MAX_CLE_DEFAUT,
             max_entry_length=max(max_entry_length or MAX_ENTREE_DEFAUT, max_line_length or MAX_LIGNE_DEFAUT),
-            avertissements=tuple(self.avertissements), preanalyse=preanalyse, trajectoires=trajectoires,
+            avertissements=tuple(self.avertissements),
+            preanalyse=preanalyse,
+            trajectoires=trajectoires,
         )
 
     def version(self, d: Dict[str, Any]) -> Optional[int]:
@@ -743,8 +810,9 @@ class _Validateur:
             return v
         return None
 
-    def entier(self, d: Dict[str, Any], cle: str, parent: str, defaut: Optional[int], minimum: int,
-               obligatoire: bool = False) -> Optional[int]:
+    def entier(
+        self, d: Dict[str, Any], cle: str, parent: str, defaut: Optional[int], minimum: int, obligatoire: bool = False
+    ) -> Optional[int]:
         chemin = _cle(parent, cle)
         if cle not in d:
             if obligatoire:
@@ -822,8 +890,10 @@ class _Validateur:
                 for nom, definition in fields.items():
                     chemin = _cle("fields", nom)
                     if self.groupes_connus and nom not in groupes:
-                        self.err(chemin, "« %s » n'est pas un groupe nommé de start_line%s"
-                                 % (nom, suggestion_proche(nom, groupes)))
+                        self.err(
+                            chemin,
+                            "« %s » n'est pas un groupe nommé de start_line%s" % (nom, suggestion_proche(nom, groupes)),
+                        )
                         continue
                     type_ = self.definition_type(chemin, definition, CLES_CHAMP_DEBUT)
                     if self.groupes_connus:
@@ -835,7 +905,7 @@ class _Validateur:
     def definition_type(self, chemin: str, definition: Any, admises: Tuple[str, ...]) -> TypeChamp:
         """Valide `{"type": …, options}` ; rend un type INCONNU si la définition est fautive."""
         if not isinstance(definition, dict):
-            self.err(chemin, "objet attendu (ex. {\"type\": \"int\"})")
+            self.err(chemin, 'objet attendu (ex. {"type": "int"})')
             return TypeChamp(INCONNU)
         avant = len(self.erreurs)
         for cle in definition:
@@ -870,8 +940,11 @@ class _Validateur:
             if nom is not None and nom != "duration":
                 self.err(c, "option réservée au type duration")
             elif not isinstance(v, str) or v not in UNITES_CHAMP:
-                self.err(c, "unité inconnue %s (attendu : %s)%s"
-                         % (_montrer(v), ", ".join(UNITES_CHAMP), suggestion_proche(v, UNITES_CHAMP)))
+                self.err(
+                    c,
+                    "unité inconnue %s (attendu : %s)%s"
+                    % (_montrer(v), ", ".join(UNITES_CHAMP), suggestion_proche(v, UNITES_CHAMP)),
+                )
             else:
                 unit = v
         if "decimal" in definition:
@@ -904,8 +977,9 @@ class _Validateur:
             return TypeChamp(INCONNU)
         return TypeChamp(nom, format_, unit, decimal, exposant)
 
-    def champ_special(self, d: Dict[str, Any], cle: str, defaut: str, types: Dict[str, TypeChamp],
-                      exige_date: bool) -> Optional[str]:
+    def champ_special(
+        self, d: Dict[str, Any], cle: str, defaut: str, types: Dict[str, TypeChamp], exige_date: bool
+    ) -> Optional[str]:
         """`timestamp_field` ou `level_field` : un groupe de start_line (de type date pour le premier)."""
         if cle not in d:
             if self.groupes_connus and defaut in types and (not exige_date or types[defaut].nom == "date"):
@@ -930,8 +1004,9 @@ class _Validateur:
             self.niveau_en_erreur = True
         return None
 
-    def levels(self, d: Dict[str, Any], level_field: Optional[str],
-               types: Dict[str, TypeChamp]) -> Optional[FrozenSet[str]]:
+    def levels(
+        self, d: Dict[str, Any], level_field: Optional[str], types: Dict[str, TypeChamp]
+    ) -> Optional[FrozenSet[str]]:
         if "levels" not in d:
             return None
         v = d["levels"]
@@ -958,8 +1033,10 @@ class _Validateur:
     def unmatched(self, d: Dict[str, Any]) -> Optional[str]:
         v = d.get("unmatched", "liste")
         if not isinstance(v, str) or v not in MODES_UNMATCHED:
-            self.err("unmatched", "valeur attendue : %s%s"
-                     % (", ".join(MODES_UNMATCHED), suggestion_proche(v, MODES_UNMATCHED)))
+            self.err(
+                "unmatched",
+                "valeur attendue : %s%s" % (", ".join(MODES_UNMATCHED), suggestion_proche(v, MODES_UNMATCHED)),
+            )
             return None
         return v
 
@@ -1057,8 +1134,11 @@ class _Validateur:
                     conseil = " (le mettre dans « %s »)" % ailleurs
                 elif champ.type.nom in TYPES_COUNT_BY and types == TYPES_SUMMARY:
                     conseil = " (le mettre dans « %s »)" % ailleurs
-                self.err(ck, "champ « %s » de type %s : types admis ici : %s%s"
-                         % (nom, champ.type.nom, ", ".join(types), conseil))
+                self.err(
+                    ck,
+                    "champ « %s » de type %s : types admis ici : %s%s"
+                    % (nom, champ.type.nom, ", ".join(types), conseil),
+                )
         return tuple(v) if len(self.erreurs) == avant else None
 
     def champs_affiches(self, v: Any, chemin: str) -> Optional[Tuple[str, ...]]:
@@ -1087,8 +1167,11 @@ class _Validateur:
                 self.err(_cle("", cle), "clé inconnue" + suggestion_proche(cle, CLES_SELECTION))
         match = self.noeud(d["match"], "match", 0) if d.get("match") is not None else None
         regles = self.regles_choisies(profil, d.get("rules"))
-        champs = self.champs_affiches(d["fields"], "fields") if d.get("fields") is not None \
+        champs = (
+            self.champs_affiches(d["fields"], "fields")
+            if d.get("fields") is not None
             else champs_par_defaut(profil, regles or ())
+        )
         if self.erreurs or champs is None or regles is None:
             return None
         return Selection(match, regles, champs, self.besoin_raw, tuple(self.avertissements))
@@ -1110,8 +1193,11 @@ class _Validateur:
             elif regle is None:
                 self.err(ck, "règle inconnue « %s »%s" % (nom, suggestion_proche(nom, par_nom)))
             elif not isinstance(regle, RegleEntree):
-                self.err(ck, "« %s » est une règle « %s » : seules les règles d'entrée (kind « entry ») "
-                         "peuvent servir de critère" % (nom, regle.kind))
+                self.err(
+                    ck,
+                    "« %s » est une règle « %s » : seules les règles d'entrée (kind « entry ») "
+                    "peuvent servir de critère" % (nom, regle.kind),
+                )
             elif regle not in choisies:
                 choisies.append(regle)
         return tuple(choisies) if len(self.erreurs) == avant else None
@@ -1138,15 +1224,20 @@ class _Validateur:
                 resultat.append(regle)
         fenetres = [r for r in resultat if isinstance(r, RegleFenetre)]
         total = sum(r.count * r.max_groups for r in fenetres)
-        if total > PLAFOND_ETAT_FENETRES and len(fenetres) > 1 and all(
-                r.count * r.max_groups <= PLAFOND_ETAT_FENETRES for r in fenetres):
-            self.err("rules", "les fenêtres gardent ensemble au plus %s entrées (somme des count × max_groups), "
-                              "plafond %s (≈ %s) : réduire count ou max_groups"
-                     % (_espaces(total), _espaces(PLAFOND_ETAT_FENETRES), _taille_estimee(total)))
+        if (
+            total > PLAFOND_ETAT_FENETRES
+            and len(fenetres) > 1
+            and all(r.count * r.max_groups <= PLAFOND_ETAT_FENETRES for r in fenetres)
+        ):
+            self.err(
+                "rules",
+                "les fenêtres gardent ensemble au plus %s entrées (somme des count × max_groups), "
+                "plafond %s (≈ %s) : réduire count ou max_groups"
+                % (_espaces(total), _espaces(PLAFOND_ETAT_FENETRES), _taille_estimee(total)),
+            )
         return tuple(resultat)
 
-    def regle(self, i: int, r: Any, noms: Dict[str, int],
-              timestamp_field: Optional[str]) -> Optional[Regle]:
+    def regle(self, i: int, r: Any, noms: Dict[str, int], timestamp_field: Optional[str]) -> Optional[Regle]:
         chemin = "rules[%d]" % i
         self.regle_courante = i
         if not isinstance(r, dict):
@@ -1164,8 +1255,10 @@ class _Validateur:
             noms[name] = i
         kind = r.get("kind", "entry")
         if not isinstance(kind, str) or kind not in KINDS:
-            self.err(_cle(chemin, "kind"), "kind inconnu %s (attendu : %s)%s"
-                     % (_montrer(kind), ", ".join(KINDS), suggestion_proche(kind, KINDS)))
+            self.err(
+                _cle(chemin, "kind"),
+                "kind inconnu %s (attendu : %s)%s" % (_montrer(kind), ", ".join(KINDS), suggestion_proche(kind, KINDS)),
+            )
             self.declarer_inconnus(i, r)
             return None
         admises = CLES_REGLE[kind] + (_cles_actions() if kind == "entry" else ())
@@ -1174,8 +1267,10 @@ class _Validateur:
                 if cle == "action" or cle in _cles_actions():
                     self.err(_cle(chemin, cle), "« %s » n'existe que sur une règle d'entrée (kind « entry »)" % cle)
                 else:
-                    self.err(_cle(chemin, cle), "clé inconnue pour une règle « %s »%s"
-                             % (kind, suggestion_proche(cle, admises)))
+                    self.err(
+                        _cle(chemin, cle),
+                        "clé inconnue pour une règle « %s »%s" % (kind, suggestion_proche(cle, admises)),
+                    )
         if kind == "entry":
             regle = self.regle_entree(i, r, name if isinstance(name, str) else "")
         elif kind == "window":
@@ -1194,17 +1289,21 @@ class _Validateur:
 
     def horodatage_requis(self, chemin: str, timestamp_field: Optional[str]) -> None:
         if timestamp_field is None and not self.horodatage_en_erreur and self.groupes_connus:
-            self.err(_cle(chemin, "kind"),
-                     "cette règle exige un timestamp_field de type date (groupe « date » typé date, "
-                     "ou clé timestamp_field)")
+            self.err(
+                _cle(chemin, "kind"),
+                "cette règle exige un timestamp_field de type date (groupe « date » typé date, ou clé timestamp_field)",
+            )
 
     def regle_entree(self, i: int, r: Dict[str, Any], name: str) -> Optional[RegleEntree]:
         chemin = "rules[%d]" % i
         action = r.get("action")
         action_ok = True
         if "action" in r and (not isinstance(action, str) or action not in ACTIONS):
-            self.err(_cle(chemin, "action"), "action inconnue %s (attendu : %s)%s"
-                     % (_montrer(action), ", ".join(sorted(ACTIONS)), suggestion_proche(action, ACTIONS)))
+            self.err(
+                _cle(chemin, "action"),
+                "action inconnue %s (attendu : %s)%s"
+                % (_montrer(action), ", ".join(sorted(ACTIONS)), suggestion_proche(action, ACTIONS)),
+            )
             action_ok = False
             self.declarer_inconnus(i, r)
         elif "action" not in r and "fields" in r:
@@ -1212,14 +1311,17 @@ class _Validateur:
             self.declarer_inconnus(i, r)
         match = self.noeud_obligatoire(r, "match", chemin)
         extraits = ()  # type: Tuple[ChampExtrait, ...]
-        if action_ok and action in ACTIONS:   # chaque action porte son validateur : ajouter une action = ACTIONS + sa méthode
+        if (
+            action_ok and action in ACTIONS
+        ):  # chaque action porte son validateur : ajouter une action = ACTIONS + sa méthode
             extraits = getattr(self, ACTIONS[action].validateur)(i, r)
         if match is None:
             return None
         return RegleEntree(name, i, chemin, match, action if action_ok else None, extraits)
 
-    def regle_fenetre(self, i: int, r: Dict[str, Any], name: str,
-                      timestamp_field: Optional[str]) -> Optional[RegleFenetre]:
+    def regle_fenetre(
+        self, i: int, r: Dict[str, Any], name: str, timestamp_field: Optional[str]
+    ) -> Optional[RegleFenetre]:
         chemin = "rules[%d]" % i
         self.horodatage_requis(chemin, timestamp_field)
         match = self.noeud_obligatoire(r, "match", chemin)
@@ -1230,32 +1332,43 @@ class _Validateur:
         if match is None or count is None or within is None or group_by is None or max_groups is None:
             return None
         if count * max_groups > PLAFOND_ETAT_FENETRES:
-            self.err(_cle(chemin, "max_groups" if "max_groups" in r else "count"),
-                     "count × max_groups = %s dépasse le plafond de %s entrées gardées en mémoire (≈ %s) : "
-                     "réduire count ou max_groups"
-                     % (_espaces(count * max_groups), _espaces(PLAFOND_ETAT_FENETRES),
-                        _taille_estimee(count * max_groups)))
+            self.err(
+                _cle(chemin, "max_groups" if "max_groups" in r else "count"),
+                "count × max_groups = %s dépasse le plafond de %s entrées gardées en mémoire (≈ %s) : "
+                "réduire count ou max_groups"
+                % (_espaces(count * max_groups), _espaces(PLAFOND_ETAT_FENETRES), _taille_estimee(count * max_groups)),
+            )
             return None
         return RegleFenetre(name, i, chemin, match, count, within, group_by, max_groups)
 
-    def regle_sequence(self, i: int, r: Dict[str, Any], name: str,
-                       timestamp_field: Optional[str]) -> Optional[RegleSequence]:
+    def regle_sequence(
+        self, i: int, r: Dict[str, Any], name: str, timestamp_field: Optional[str]
+    ) -> Optional[RegleSequence]:
         chemin = "rules[%d]" % i
         self.horodatage_requis(chemin, timestamp_field)
         mode = r.get("mode", _MANQUANT)
         if mode is _MANQUANT:
             self.err(_cle(chemin, "mode"), "obligatoire (%s)" % ", ".join(MODES_SEQUENCE))
         elif not isinstance(mode, str) or mode not in MODES_SEQUENCE:
-            self.err(_cle(chemin, "mode"), "mode inconnu %s (attendu : %s)%s"
-                     % (_montrer(mode), ", ".join(MODES_SEQUENCE), suggestion_proche(mode, MODES_SEQUENCE)))
+            self.err(
+                _cle(chemin, "mode"),
+                "mode inconnu %s (attendu : %s)%s"
+                % (_montrer(mode), ", ".join(MODES_SEQUENCE), suggestion_proche(mode, MODES_SEQUENCE)),
+            )
             mode = None
         first = self.noeud_obligatoire(r, "first", chemin)
         then = self.noeud_obligatoire(r, "then", chemin)
         correlate = self.liste_champs(r, "correlate", chemin)
         within = self.duree(r, "within", chemin)
         max_pending = self.entier(r, "max_pending", chemin, 10000, 1)
-        if (not isinstance(mode, str) or first is None or then is None or correlate is None
-                or within is None or max_pending is None):
+        if (
+            not isinstance(mode, str)
+            or first is None
+            or then is None
+            or correlate is None
+            or within is None
+            or max_pending is None
+        ):
             return None
         return RegleSequence(name, i, chemin, mode, first, then, correlate, within, max_pending)
 
@@ -1267,8 +1380,9 @@ class _Validateur:
 
     # -- pré-analyse
 
-    def preanalyse(self, d: Dict[str, Any], regles: Optional[Tuple[Regle, ...]],
-                   timestamp_field: Optional[str]) -> Optional[ParamPreanalyse]:
+    def preanalyse(
+        self, d: Dict[str, Any], regles: Optional[Tuple[Regle, ...]], timestamp_field: Optional[str]
+    ) -> Optional[ParamPreanalyse]:
         """Section `preanalyse` : contrôles « interdit » / « attendu » sur des règles ou des matchers en ligne."""
         v = d.get("preanalyse", _MANQUANT)
         if v is _MANQUANT:
@@ -1287,11 +1401,14 @@ class _Validateur:
         if not isinstance(liste, list) or not liste:
             self.err("preanalyse.checks", "liste non vide attendue")
             return None
-        self.definis_plus_loin = {}   # les règles sont toutes lues : tous les champs extraits sont visibles
+        self.definis_plus_loin = {}  # les règles sont toutes lues : tous les champs extraits sont visibles
         self.regle_courante = -1
         brutes = d.get("rules")
-        noms_regles = set(r["name"] for r in brutes
-                          if isinstance(r, dict) and isinstance(r.get("name"), str)) if isinstance(brutes, list) else set()
+        noms_regles = (
+            set(r["name"] for r in brutes if isinstance(r, dict) and isinstance(r.get("name"), str))
+            if isinstance(brutes, list)
+            else set()
+        )
         par_nom = {r.name: r for r in regles or ()}
         noms = {}  # type: Dict[str, int]
         controles = []  # type: List[Controle]
@@ -1303,8 +1420,15 @@ class _Validateur:
             return None
         return ParamPreanalyse(tuple(controles), max_details)
 
-    def controle(self, i: int, c: Any, noms: Dict[str, int], noms_regles: Any, par_nom: Dict[str, Regle],
-                 timestamp_field: Optional[str]) -> Optional[Controle]:
+    def controle(
+        self,
+        i: int,
+        c: Any,
+        noms: Dict[str, int],
+        noms_regles: Any,
+        par_nom: Dict[str, Regle],
+        timestamp_field: Optional[str],
+    ) -> Optional[Controle]:
         chemin = "preanalyse.checks[%d]" % i
         if not isinstance(c, dict):
             self.err(chemin, "objet attendu")
@@ -1327,8 +1451,11 @@ class _Validateur:
             self.err(_cle(chemin, "kind"), "obligatoire (%s)" % ", ".join(KINDS_CONTROLE))
             kind = None
         elif not isinstance(kind, str) or kind not in KINDS_CONTROLE:
-            self.err(_cle(chemin, "kind"), "kind inconnu %s (attendu : %s)%s"
-                     % (_montrer(kind), ", ".join(KINDS_CONTROLE), suggestion_proche(kind, KINDS_CONTROLE)))
+            self.err(
+                _cle(chemin, "kind"),
+                "kind inconnu %s (attendu : %s)%s"
+                % (_montrer(kind), ", ".join(KINDS_CONTROLE), suggestion_proche(kind, KINDS_CONTROLE)),
+            )
             kind = None
         description = c.get("description", "")
         if not isinstance(description, str):
@@ -1343,10 +1470,12 @@ class _Validateur:
         elif "rule" in c:
             nom_regle = c["rule"]
             if not isinstance(nom_regle, str) or nom_regle not in noms_regles:
-                self.err(_cle(chemin, "rule"), "règle inconnue %s%s"
-                         % (_montrer(nom_regle), suggestion_proche(nom_regle, noms_regles)))
+                self.err(
+                    _cle(chemin, "rule"),
+                    "règle inconnue %s%s" % (_montrer(nom_regle), suggestion_proche(nom_regle, noms_regles)),
+                )
             else:
-                regle = par_nom.get(nom_regle)   # None : règle elle-même invalide, déjà signalée
+                regle = par_nom.get(nom_regle)  # None : règle elle-même invalide, déjà signalée
         else:
             match = self.noeud(c["match"], _cle(chemin, "match"), 0)
         seuil = 0
@@ -1354,7 +1483,10 @@ class _Validateur:
             propre, etranger = ("max", "min") if kind == "forbidden" else ("min", "max")
             seuil = 0 if kind == "forbidden" else 1
             if etranger in c:
-                self.err(_cle(chemin, etranger), "réservé aux contrôles « %s »" % ("required" if kind == "forbidden" else "forbidden"))
+                self.err(
+                    _cle(chemin, etranger),
+                    "réservé aux contrôles « %s »" % ("required" if kind == "forbidden" else "forbidden"),
+                )
             if propre in c:
                 lu = self.entier(c, propre, chemin, seuil, 0 if kind == "forbidden" else 1)
                 seuil = seuil if lu is None else lu
@@ -1364,9 +1496,14 @@ class _Validateur:
             if kind == "forbidden":
                 self.err(ch_gap, "réservé aux contrôles « required »")
             elif regle is not None and not isinstance(regle, RegleEntree):
-                self.err(ch_gap, "ne s'applique pas à une règle de fenêtre ou de séquence (règle d'entrée ou « match » attendu)")
+                self.err(
+                    ch_gap,
+                    "ne s'applique pas à une règle de fenêtre ou de séquence (règle d'entrée ou « match » attendu)",
+                )
             elif timestamp_field is None and not self.horodatage_en_erreur and self.groupes_connus:
-                self.err(ch_gap, "exige un timestamp_field de type date (groupe « date » typé date, ou clé timestamp_field)")
+                self.err(
+                    ch_gap, "exige un timestamp_field de type date (groupe « date » typé date, ou clé timestamp_field)"
+                )
             max_gap = self.duree(c, "max_gap", chemin)
         if len(self.erreurs) != avant or not isinstance(name, str) or kind is None:
             return None
@@ -1374,8 +1511,9 @@ class _Validateur:
 
     # -- trajectoires
 
-    def trajectoires(self, d: Dict[str, Any], regles: Optional[Tuple[Regle, ...]],
-                     timestamp_field: Optional[str]) -> Optional[ParamTrajectoires]:
+    def trajectoires(
+        self, d: Dict[str, Any], regles: Optional[Tuple[Regle, ...]], timestamp_field: Optional[str]
+    ) -> Optional[ParamTrajectoires]:
         """Section `trajectories` : positions d'entités et cônes, lus dans des champs extraits par des règles d'entrée."""
         v = d.get("trajectories", _MANQUANT)
         if v is _MANQUANT:
@@ -1388,18 +1526,25 @@ class _Validateur:
             if cle not in CLES_TRAJECTOIRES:
                 self.err(_cle("trajectories", cle), "clé inconnue" + suggestion_proche(cle, CLES_TRAJECTOIRES))
         if timestamp_field is None and not self.horodatage_en_erreur and self.groupes_connus:
-            self.err("trajectories", "exige un timestamp_field de type date (une position sans date ne se place pas "
-                                     "dans le temps)")
+            self.err(
+                "trajectories",
+                "exige un timestamp_field de type date (une position sans date ne se place pas dans le temps)",
+            )
         unite = v.get("unit", "km")
         if not isinstance(unite, str) or unite not in UNITES_DISTANCE:
-            self.err("trajectories.unit", "unité inconnue %s (attendu : %s)" % (_montrer(unite), ", ".join(UNITES_DISTANCE)))
+            self.err(
+                "trajectories.unit", "unité inconnue %s (attendu : %s)" % (_montrer(unite), ", ".join(UNITES_DISTANCE))
+            )
         max_points = self.entier(v, "max_points", "trajectories", MAX_POINTS_DEFAUT, 100)
         max_entites = self.entier(v, "max_entities", "trajectories", MAX_ENTITES_DEFAUT, 1)
         max_cones = self.entier(v, "max_cones", "trajectories", MAX_CONES_DEFAUT, 1)
         if max_points is not None and max_entites is not None and max_points * max_entites > PLAFOND_POINTS:
-            self.err("trajectories.max_points", "max_points × max_entities = %d dépasse %d (mémoire de l'affichage) : "
-                                                "réduire l'un des deux" % (max_points * max_entites, PLAFOND_POINTS))
-        self.definis_plus_loin = {}   # les règles sont toutes lues : tous les champs extraits sont visibles
+            self.err(
+                "trajectories.max_points",
+                "max_points × max_entities = %d dépasse %d (mémoire de l'affichage) : "
+                "réduire l'un des deux" % (max_points * max_entites, PLAFOND_POINTS),
+            )
+        self.definis_plus_loin = {}  # les règles sont toutes lues : tous les champs extraits sont visibles
         self.regle_courante = -1
         par_nom = {r.name: r for r in regles or ()}
         positions = None  # type: Optional[ParamPositions]
@@ -1410,8 +1555,14 @@ class _Validateur:
         cones = self.cones(v["cones"], par_nom) if "cones" in v else None
         if len(self.erreurs) != avant or positions is None or ("cones" in v and cones is None):
             return None
-        return ParamTrajectoires(unite, max_points or MAX_POINTS_DEFAUT, max_entites or MAX_ENTITES_DEFAUT,
-                                 max_cones or MAX_CONES_DEFAUT, positions, cones)
+        return ParamTrajectoires(
+            unite,
+            max_points or MAX_POINTS_DEFAUT,
+            max_entites or MAX_ENTITES_DEFAUT,
+            max_cones or MAX_CONES_DEFAUT,
+            positions,
+            cones,
+        )
 
     def regle_d_entree(self, v: Dict[str, Any], chemin: str, par_nom: Dict[str, Regle]) -> Optional[str]:
         nom = v.get("rule", _MANQUANT)
@@ -1421,7 +1572,7 @@ class _Validateur:
             return None
         if not isinstance(nom, str) or nom not in par_nom:
             if isinstance(nom, str) and self.erreurs_dans_regles():
-                return None   # la règle est peut-être invalide, déjà signalée
+                return None  # la règle est peut-être invalide, déjà signalée
             self.err(c, "règle inconnue %s%s" % (_montrer(nom), suggestion_proche(nom, list(par_nom))))
             return None
         if not isinstance(par_nom[nom], RegleEntree):
@@ -1432,8 +1583,15 @@ class _Validateur:
     def erreurs_dans_regles(self) -> bool:
         return any(e.chemin.startswith("rules") for e in self.erreurs)
 
-    def champ_lu(self, v: Dict[str, Any], cle: str, chemin: str, types: Tuple[str, ...],
-                 obligatoire: bool = True, chemin_complet: Optional[str] = None) -> Optional[str]:
+    def champ_lu(
+        self,
+        v: Dict[str, Any],
+        cle: str,
+        chemin: str,
+        types: Tuple[str, ...],
+        obligatoire: bool = True,
+        chemin_complet: Optional[str] = None,
+    ) -> Optional[str]:
         """Nom d'un champ connu (de start_line ou extrait par une règle), d'un des `types`. `chemin_complet` :
         chemin d'erreur à utiliser tel quel (élément de liste, `entity[1]`)."""
         c = chemin_complet or _cle(chemin, cle)
@@ -1451,7 +1609,11 @@ class _Validateur:
         connu = self.champs.get(nom)
         if connu is None:
             if self.groupes_connus and not self.erreurs_dans_regles():
-                self.err(c, "champ inconnu « %s »%s" % (nom, suggestion_proche(nom, [n for n in self.champs if not n.startswith("_")])))
+                self.err(
+                    c,
+                    "champ inconnu « %s »%s"
+                    % (nom, suggestion_proche(nom, [n for n in self.champs if not n.startswith("_")])),
+                )
             return None
         if connu.type.nom != INCONNU and connu.type.nom not in types:
             self.err(c, "le champ « %s » est de type %s (attendu : %s)" % (nom, connu.type.nom, " ou ".join(types)))
@@ -1478,7 +1640,7 @@ class _Validateur:
         coupure = self.duree(v, "break_after", chemin) if "break_after" in v else None
         if len(self.erreurs) != avant or None in (regle, entite, x, y):
             return None
-        return ParamPositions(regle, entite, x, y, z, coupure, separateur)   # type: ignore[arg-type]
+        return ParamPositions(regle, entite, x, y, z, coupure, separateur)  # type: ignore[arg-type]
 
     def champs_entite(self, v: Dict[str, Any], chemin: str) -> Optional[Tuple[str, ...]]:
         """`entity` : un nom de champ, ou une liste non vide de noms (valeurs jointes par `entity_separator`)."""
@@ -1510,12 +1672,16 @@ class _Validateur:
                 self.err(_cle(chemin, cle), "clé inconnue" + suggestion_proche(cle, CLES_CONES))
         regle = self.regle_d_entree(v, chemin, par_nom)
         type_ = self.champ_lu(v, "type", chemin, ("str", "int"), obligatoire=False)
-        angles = [self.champ_lu(v, cle, chemin, ("int", "float"))
-                  for cle in ("azimuth_start", "azimuth_end", "elevation_start", "elevation_end")]
+        angles = [
+            self.champ_lu(v, cle, chemin, ("int", "float"))
+            for cle in ("azimuth_start", "azimuth_end", "elevation_start", "elevation_end")
+        ]
         portee = v.get("range", _MANQUANT)
         if portee is _MANQUANT:
             self.err(_cle(chemin, "range"), "obligatoire (portée des cônes, dans l'unité des positions)")
-        elif isinstance(portee, bool) or not isinstance(portee, (int, float)) or not math.isfinite(portee) or portee <= 0:
+        elif (
+            isinstance(portee, bool) or not isinstance(portee, (int, float)) or not math.isfinite(portee) or portee <= 0
+        ):
             self.err(_cle(chemin, "range"), "nombre strictement positif attendu")
         affichage = self.duree(v, "display", chemin) if "display" in v else AFFICHAGE_CONE_DEFAUT
         types = self.types_cones(v.get("types", {}), _cle(chemin, "types"))
@@ -1529,8 +1695,19 @@ class _Validateur:
             resultats = self.resultats_cones(v["results"], _cle(chemin, "results"), par_nom)
         if len(self.erreurs) != avant or regle is None or None in angles or affichage is None:
             return None
-        return ParamCones(regle, type_, angles[0], angles[1], angles[2], angles[3], float(portee), affichage,  # type: ignore
-                          types, id_, resultats)
+        return ParamCones(
+            regle,
+            type_,
+            angles[0],
+            angles[1],
+            angles[2],
+            angles[3],
+            float(portee),
+            affichage,  # type: ignore
+            types,
+            id_,
+            resultats,
+        )
 
     def resultats_cones(self, v: Any, chemin: str, par_nom: Dict[str, Regle]) -> Optional[ParamResultats]:
         """`cones.results` : règle de la réponse, champs de l'id et du résultat, fenêtre, libellés des valeurs."""
@@ -1586,8 +1763,7 @@ class _Validateur:
             return None
         secondes = lire_duree(v) if isinstance(v, str) else None
         if secondes is None:
-            self.err(c, "durée mal formée %s : nombre + unité (ms, s, min, h, d) attendu, ex. « 30s »"
-                     % _montrer(v))
+            self.err(c, "durée mal formée %s : nombre + unité (ms, s, min, h, d) attendu, ex. « 30s »" % _montrer(v))
             return None
         try:
             delta = datetime.timedelta(seconds=secondes)
@@ -1630,11 +1806,15 @@ class _Validateur:
         if champ is not None:
             return champ
         if nom in self.definis_plus_loin and self.definis_plus_loin[nom] == self.regle_courante:
-            self.err(chemin, "champ « %s » extrait par cette même règle : il n'est visible qu'aux règles suivantes"
-                     % nom)
+            self.err(
+                chemin, "champ « %s » extrait par cette même règle : il n'est visible qu'aux règles suivantes" % nom
+            )
         elif nom in self.definis_plus_loin:
-            self.err(chemin, "champ « %s » défini plus loin, par rules[%d] : il doit être extrait avant"
-                     % (nom, self.definis_plus_loin[nom]))
+            self.err(
+                chemin,
+                "champ « %s » défini plus loin, par rules[%d] : il doit être extrait avant"
+                % (nom, self.definis_plus_loin[nom]),
+            )
         else:
             self.err(chemin, "champ inconnu « %s »%s" % (nom, suggestion_proche(nom, self.champs)))
         return None
@@ -1655,7 +1835,10 @@ class _Validateur:
             return None
         operateurs = [cle for cle in d if cle in OPERATEURS_LOGIQUES + OPERATEURS_FEUILLE]
         if not operateurs:
-            self.err(chemin, "nœud sans opérateur (attendu : un parmi %s)" % ", ".join(OPERATEURS_LOGIQUES + OPERATEURS_FEUILLE))
+            self.err(
+                chemin,
+                "nœud sans opérateur (attendu : un parmi %s)" % ", ".join(OPERATEURS_LOGIQUES + OPERATEURS_FEUILLE),
+            )
             return None
         if len(operateurs) > 1:
             self.err(chemin, "un seul opérateur par nœud (trouvé : %s)" % ", ".join(operateurs))
@@ -1729,12 +1912,14 @@ class _Validateur:
             if not isinstance(valeur, list) or not valeur:
                 self.err(cop, "liste non vide de valeurs attendue")
             else:
-                valeur = tuple(self.litteral("%s[%d]" % (cop, k), type_, v)
-                               for k, v in enumerate(valeur))
+                valeur = tuple(self.litteral("%s[%d]" % (cop, k), type_, v) for k, v in enumerate(valeur))
         elif operateur in OPERATEURS_ORDRE:
             if not indetermine and type_.nom not in TYPES_NUMERIQUES:
-                self.err(cop, "comparaison réservée aux champs int, float ou duration "
-                         "(le champ « %s » est de type %s)" % (nom_champ, type_.nom))
+                self.err(
+                    cop,
+                    "comparaison réservée aux champs int, float ou duration "
+                    "(le champ « %s » est de type %s)" % (nom_champ, type_.nom),
+                )
             else:
                 valeur = self.litteral(cop, type_, valeur)
         else:  # equals
@@ -1743,8 +1928,10 @@ class _Validateur:
         if ignore_case:
             texte = operateur in OPERATEURS_TEXTE + ("equals", "in")
             if not texte or (not indetermine and type_.nom != "str"):
-                self.err(_cle(chemin, "ignore_case"),
-                         "« ignore_case » s'applique aux opérateurs de texte sur un champ de type str")
+                self.err(
+                    _cle(chemin, "ignore_case"),
+                    "« ignore_case » s'applique aux opérateurs de texte sur un champ de type str",
+                )
         if len(self.erreurs) > avant:
             return None
         return Feuille(operateur, nom_champ, type_, valeur, regex, ignore_case, chemin)
@@ -1805,8 +1992,10 @@ class _Validateur:
             groupe = self.regex_extraction(cn, definition)
             precedent = self.extraits_vus.get(nom)
             if precedent is not None and type_.nom not in (INCONNU, precedent[0]):
-                self.err(_cle(cn, "type"), "type %s différent de celui de rules[%d] (%s)"
-                         % (type_.nom, precedent[1], precedent[0]))
+                self.err(
+                    _cle(cn, "type"),
+                    "type %s différent de celui de rules[%d] (%s)" % (type_.nom, precedent[1], precedent[0]),
+                )
             elif type_.nom != INCONNU:
                 self.extraits_vus.setdefault(nom, (type_.nom, i))
             nouveaux[nom] = ChampConnu(nom, type_, cn)
@@ -1833,7 +2022,9 @@ class _Validateur:
             return None
         return source
 
-    def regex_extraction(self, chemin: str, definition: Dict[str, Any]) -> Optional[Tuple["re.Pattern", Union[str, int]]]:
+    def regex_extraction(
+        self, chemin: str, definition: Dict[str, Any]
+    ) -> Optional[Tuple["re.Pattern", Union[str, int]]]:
         c = _cle(chemin, "regex")
         v = definition.get("regex", _MANQUANT)
         if v is _MANQUANT:
@@ -1851,14 +2042,13 @@ class _Validateur:
             return regex, "v"
         if regex.groups == 1:
             return regex, 1
-        self.err(c, "un groupe nommé « (?P<v>…) » ou un groupe unique est attendu (trouvé : %d groupes)"
-                 % regex.groups)
+        self.err(c, "un groupe nommé « (?P<v>…) » ou un groupe unique est attendu (trouvé : %d groupes)" % regex.groups)
         return None
 
 
 # ------------------------------------------------------------------ lectures du profil validé (rendus, synthèses)
 
-ClesRegles = Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...]]]   # index de règle -> (noms, types) de la clé
+ClesRegles = Dict[int, Tuple[Tuple[str, ...], Tuple[str, ...]]]  # index de règle -> (noms, types) de la clé
 
 
 def cles_des_regles(profil: Profil) -> ClesRegles:

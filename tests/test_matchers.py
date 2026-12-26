@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.matchers : feuilles, logique, court-circuit, banc sur les fixtures."""
+
 import collections
 import json
 import os
@@ -8,8 +9,7 @@ from unittest import mock
 from typing import Any, Dict, List, Optional
 
 from analyseur_logs import matchers
-from analyseur_logs.config import (INCONNU, Et, Feuille, Non, Ou, Profil, TypeChamp,
-                                   charger_profil, valider_profil)
+from analyseur_logs.config import INCONNU, Et, Feuille, Non, Ou, Profil, TypeChamp, charger_profil, valider_profil
 from analyseur_logs.matchers import Predicats, compiler, compiler_profil
 from analyseur_logs.moteur import Moteur
 from analyseur_logs.parser import Entree, Statistiques, lire_fichier
@@ -20,19 +20,21 @@ EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
 
 ABSENT = object()  # champ absent du dictionnaire (différent de None)
 
-START = (r"^(?P<message>.*?)(?P<s>)(?P<n>)(?P<f>)(?P<d>)$")
+START = r"^(?P<message>.*?)(?P<s>)(?P<n>)(?P<f>)(?P<d>)$"
 
 
 def profil_de(match: Any) -> Profil:
     """Profil minimal : champs str `s` et `message`, int `n`, float `f`, duration `d`."""
-    return valider_profil({
-        "version": 1,
-        "name": "t",
-        "start_line": START,
-        "fields": {"n": {"type": "int"}, "f": {"type": "float"},
-                   "d": {"type": "duration", "unit": "ms"}},
-        "rules": [{"name": "r", "match": match}],
-    }, "t")
+    return valider_profil(
+        {
+            "version": 1,
+            "name": "t",
+            "start_line": START,
+            "fields": {"n": {"type": "int"}, "f": {"type": "float"}, "d": {"type": "duration", "unit": "ms"}},
+            "rules": [{"name": "r", "match": match}],
+        },
+        "t",
+    )
 
 
 def noeud(match: Any) -> Any:
@@ -43,11 +45,25 @@ def pred(match: Any) -> Any:
     return compiler(noeud(match))
 
 
-def entree(champs: Optional[Dict[str, Any]] = None, lignes: Optional[List[str]] = None,
-           lineno: int = 1, nb_lignes: Optional[int] = None, tronquee: bool = False) -> Entree:
+def entree(
+    champs: Optional[Dict[str, Any]] = None,
+    lignes: Optional[List[str]] = None,
+    lineno: int = 1,
+    nb_lignes: Optional[int] = None,
+    tronquee: bool = False,
+) -> Entree:
     lignes = ["ligne"] if lignes is None else lignes
-    return Entree("t", lineno, lignes, len(lignes) if nb_lignes is None else nb_lignes, tronquee,
-                  dict(champs or {}), None, False, False)
+    return Entree(
+        "t",
+        lineno,
+        lignes,
+        len(lignes) if nb_lignes is None else nb_lignes,
+        tronquee,
+        dict(champs or {}),
+        None,
+        False,
+        False,
+    )
 
 
 def avec(champ: str, valeur: Any) -> Entree:
@@ -84,17 +100,25 @@ class TestOperateurs(unittest.TestCase):
 
     def test_champ_absent_ou_none_rend_faux(self) -> None:
         feuilles = [
-            {"field": "s", "regex": ""}, {"field": "s", "contains": ""},
-            {"field": "s", "starts_with": ""}, {"field": "s", "ends_with": ""},
-            {"field": "s", "equals": ""}, {"field": "s", "in": [""]},
+            {"field": "s", "regex": ""},
+            {"field": "s", "contains": ""},
+            {"field": "s", "starts_with": ""},
+            {"field": "s", "ends_with": ""},
+            {"field": "s", "equals": ""},
+            {"field": "s", "in": [""]},
             {"field": "s", "contains": "", "ignore_case": True},
             {"field": "s", "ends_with": "", "ignore_case": True},
             {"field": "s", "equals": "", "ignore_case": True},
             {"field": "s", "in": [""], "ignore_case": True},
             {"field": "s", "regex": "", "ignore_case": True},
-            {"field": "n", "gt": -1}, {"field": "n", "gte": 0}, {"field": "n", "lt": 9},
-            {"field": "n", "lte": 9}, {"field": "n", "equals": 0}, {"field": "n", "in": [0]},
-            {"field": "d", "lte": 99}, {"field": "f", "gte": -1.0},
+            {"field": "n", "gt": -1},
+            {"field": "n", "gte": 0},
+            {"field": "n", "lt": 9},
+            {"field": "n", "lte": 9},
+            {"field": "n", "equals": 0},
+            {"field": "n", "in": [0]},
+            {"field": "d", "lte": 99},
+            {"field": "f", "gte": -1.0},
             {"field": "s", "exists": True},
         ]
         for match in feuilles:
@@ -127,15 +151,27 @@ class TestOperateurs(unittest.TestCase):
         self.verifie({"not": {"field": "s", "contains": "z"}}, "s", "abc", True)
 
     def test_comparaisons_int(self) -> None:
-        for op, attendu in (("gt", (False, False, True)), ("gte", (False, True, True)),
-                            ("lt", (True, False, False)), ("lte", (True, True, False))):
+        for op, attendu in (
+            ("gt", (False, False, True)),
+            ("gte", (False, True, True)),
+            ("lt", (True, False, False)),
+            ("lte", (True, True, False)),
+        ):
             for v, a in zip((4, 5, 6), attendu):
                 with self.subTest(op=op, v=v):
                     self.verifie({"field": "n", op: 5}, "n", v, a)
 
     def test_comparaisons_float_bornes(self) -> None:
-        cas = [("gte", 0.5, True), ("gte", 0.499, False), ("gt", 0.5, False), ("gt", 0.501, True),
-               ("lt", 0.5, False), ("lt", 0.499, True), ("lte", 0.5, True), ("lte", 0.501, False)]
+        cas = [
+            ("gte", 0.5, True),
+            ("gte", 0.499, False),
+            ("gt", 0.5, False),
+            ("gt", 0.501, True),
+            ("lt", 0.5, False),
+            ("lt", 0.499, True),
+            ("lte", 0.5, True),
+            ("lte", 0.501, False),
+        ]
         for op, v, a in cas:
             with self.subTest(op=op, v=v):
                 self.verifie({"field": "f", op: 0.5}, "f", v, a)
@@ -145,8 +181,14 @@ class TestOperateurs(unittest.TestCase):
         self.verifie({"field": "f", "lt": 1}, "f", 0.999, True)
 
     def test_duree_litterale_contre_secondes(self) -> None:
-        cas = [("gte", 0.5, True), ("gte", 0.499, False), ("gt", 0.5, False),
-               ("lte", 0.5, True), ("lt", 0.5, False), ("lt", 0.25, True)]
+        cas = [
+            ("gte", 0.5, True),
+            ("gte", 0.499, False),
+            ("gt", 0.5, False),
+            ("lte", 0.5, True),
+            ("lt", 0.5, False),
+            ("lt", 0.25, True),
+        ]
         for op, v, a in cas:
             with self.subTest(op=op, v=v):
                 self.verifie({"field": "d", op: "500ms"}, "d", v, a)
@@ -265,9 +307,12 @@ class TestPseudoChamps(unittest.TestCase):
         self.assertTrue(pred({"exists": True})(entree()))
 
     def test_raw_une_ligne_ne_construit_pas_raw(self) -> None:
-        for match in ({"field": "_raw", "contains": "bc"}, {"field": "_raw", "regex": "^a.c$"},
-                      {"field": "_raw", "equals": "abcd", "ignore_case": True},
-                      {"field": "_raw", "ends_with": "cd"}):
+        for match in (
+            {"field": "_raw", "contains": "bc"},
+            {"field": "_raw", "regex": "^a.c$"},
+            {"field": "_raw", "equals": "abcd", "ignore_case": True},
+            {"field": "_raw", "ends_with": "cd"},
+        ):
             e = entree(lignes=["abcd"])
             with self.subTest(match=match):
                 pred(match)(e)
@@ -330,10 +375,22 @@ class TestPseudoChamps(unittest.TestCase):
 class TestCheminsRapidesTexte(unittest.TestCase):
     """_raw et _line : chemins rapides, entrées d'une ou plusieurs lignes, ignore_case."""
 
-    OPS = [("regex", "b.d"), ("contains", "bc"), ("starts_with", "ab"), ("ends_with", "cd"),
-           ("equals", "abcd"), ("in", ["x", "abcd"])]
-    FAUX = [("regex", "^z"), ("contains", "zz"), ("starts_with", "b"), ("ends_with", "c"),
-            ("equals", "abc"), ("in", ["x", "y"])]
+    OPS = [
+        ("regex", "b.d"),
+        ("contains", "bc"),
+        ("starts_with", "ab"),
+        ("ends_with", "cd"),
+        ("equals", "abcd"),
+        ("in", ["x", "abcd"]),
+    ]
+    FAUX = [
+        ("regex", "^z"),
+        ("contains", "zz"),
+        ("starts_with", "b"),
+        ("ends_with", "c"),
+        ("equals", "abc"),
+        ("in", ["x", "y"]),
+    ]
 
     def feuille(self, champ: Optional[str], op: str, lit: Any, casse: bool = False) -> Any:
         m = {op: lit}  # type: Dict[str, Any]
@@ -362,11 +419,20 @@ class TestCheminsRapidesTexte(unittest.TestCase):
 
     def test_multi_lignes_raw_voit_le_texte_joint(self) -> None:
         e = entree(lignes=["abcd", "efgh"])
-        cas = [("regex", "d\ne", True), ("regex", "^abcd$", False), ("contains", "d\ne", True),
-               ("contains", "dXe", False), ("starts_with", "abcd\n", True),
-               ("starts_with", "abcd\nefgh", True), ("ends_with", "\nefgh", True),
-               ("ends_with", "abcd", False), ("equals", "abcd\nefgh", True),
-               ("equals", "abcd", False), ("in", ["abcd\nefgh"], True), ("in", ["abcd"], False)]
+        cas = [
+            ("regex", "d\ne", True),
+            ("regex", "^abcd$", False),
+            ("contains", "d\ne", True),
+            ("contains", "dXe", False),
+            ("starts_with", "abcd\n", True),
+            ("starts_with", "abcd\nefgh", True),
+            ("ends_with", "\nefgh", True),
+            ("ends_with", "abcd", False),
+            ("equals", "abcd\nefgh", True),
+            ("equals", "abcd", False),
+            ("in", ["abcd\nefgh"], True),
+            ("in", ["abcd"], False),
+        ]
         for op, lit, attendu in cas:
             for champ in ("_raw", None):
                 with self.subTest(champ=champ, op=op, lit=lit):
@@ -374,11 +440,19 @@ class TestCheminsRapidesTexte(unittest.TestCase):
 
     def test_multi_lignes_line_voit_la_premiere(self) -> None:
         e = entree(lignes=["abcd", "efgh"])
-        cas = [("regex", "d$", True), ("regex", "efgh", False), ("contains", "bc", True),
-               ("contains", "efgh", False), ("starts_with", "abcd", True),
-               ("ends_with", "abcd", True), ("ends_with", "efgh", False),
-               ("equals", "abcd", True), ("equals", "abcd\nefgh", False),
-               ("in", ["abcd"], True), ("in", ["efgh", "abcd\nefgh"], False)]
+        cas = [
+            ("regex", "d$", True),
+            ("regex", "efgh", False),
+            ("contains", "bc", True),
+            ("contains", "efgh", False),
+            ("starts_with", "abcd", True),
+            ("ends_with", "abcd", True),
+            ("ends_with", "efgh", False),
+            ("equals", "abcd", True),
+            ("equals", "abcd\nefgh", False),
+            ("in", ["abcd"], True),
+            ("in", ["efgh", "abcd\nefgh"], False),
+        ]
         for op, lit, attendu in cas:
             with self.subTest(op=op, lit=lit):
                 e2 = entree(lignes=["abcd", "efgh"])
@@ -397,8 +471,14 @@ class TestCheminsRapidesTexte(unittest.TestCase):
         self.assertTrue(self.feuille("_line", "starts_with", "ab")(e1))
 
     def test_ignore_case_memes_resultats(self) -> None:
-        majuscule = [("regex", "B.D"), ("contains", "BC"), ("starts_with", "AB"),
-                     ("ends_with", "CD"), ("equals", "ABCD"), ("in", ["X", "ABCD"])]
+        majuscule = [
+            ("regex", "B.D"),
+            ("contains", "BC"),
+            ("starts_with", "AB"),
+            ("ends_with", "CD"),
+            ("equals", "ABCD"),
+            ("in", ["X", "ABCD"]),
+        ]
         for champ in ("_raw", "_line", None):
             for lignes in (["abcd"], ["abcd", "efgh"]):
                 for op, lit in majuscule:
@@ -406,8 +486,7 @@ class TestCheminsRapidesTexte(unittest.TestCase):
                         e = entree(lignes=list(lignes))
                         r = self.feuille(champ, op, lit, casse=True)(e)
                         # sur _raw multi-lignes, equals / in / ends_with voient « abcd\nefgh »
-                        attendu = not (len(lignes) > 1 and champ != "_line"
-                                       and op in ("equals", "in", "ends_with"))
+                        attendu = not (len(lignes) > 1 and champ != "_line" and op in ("equals", "in", "ends_with"))
                         self.assertIs(r, attendu)
                         # sans ignore_case, la majuscule ne correspond plus (sauf regex)
                         if op != "regex":
@@ -506,8 +585,10 @@ class TestEndsWithChampOrdinaire(unittest.TestCase):
 class TestLinenoOperateurs(unittest.TestCase):
     def test_bornes(self) -> None:
         cas = {
-            "lte": {9: True, 10: True, 11: False}, "gte": {9: False, 10: True, 11: True},
-            "gt": {9: False, 10: False, 11: True}, "lt": {9: True, 10: False, 11: False},
+            "lte": {9: True, 10: True, 11: False},
+            "gte": {9: False, 10: True, 11: True},
+            "gt": {9: False, 10: False, 11: True},
+            "lt": {9: True, 10: False, 11: False},
             "equals": {9: False, 10: True, 11: False},
         }
         for op, table in cas.items():
@@ -530,38 +611,64 @@ class TestLinenoOperateurs(unittest.TestCase):
 
     def test_sous_not_et_dans_all(self) -> None:
         p = pred({"all": [{"field": "_lineno", "gte": 2}, {"not": {"field": "_lineno", "gt": 4}}]})
-        self.assertEqual([p(entree(lineno=n)) for n in range(1, 7)],
-                         [False, True, True, True, False, False])
+        self.assertEqual([p(entree(lineno=n)) for n in range(1, 7)], [False, True, True, True, False, False])
 
 
 class TestIgnoreCaseCompose(unittest.TestCase):
     def test_all_contains_et_not_equals(self) -> None:
-        p = pred({"all": [{"field": "s", "contains": "err", "ignore_case": True},
-                          {"not": {"field": "s", "equals": "x", "ignore_case": True}}]})
+        p = pred(
+            {
+                "all": [
+                    {"field": "s", "contains": "err", "ignore_case": True},
+                    {"not": {"field": "s", "equals": "x", "ignore_case": True}},
+                ]
+            }
+        )
         self.assertIs(p(avec("s", "une ERREUR")), True)
         self.assertIs(p(avec("s", "Err")), True)
         self.assertIs(p(avec("s", "ok")), False)
         self.assertIs(p(avec("s", None)), False)
-        p2 = pred({"all": [{"field": "s", "contains": "x", "ignore_case": True},
-                           {"not": {"field": "s", "equals": "x", "ignore_case": True}}]})
+        p2 = pred(
+            {
+                "all": [
+                    {"field": "s", "contains": "x", "ignore_case": True},
+                    {"not": {"field": "s", "equals": "x", "ignore_case": True}},
+                ]
+            }
+        )
         self.assertIs(p2(avec("s", "X")), False)
         self.assertIs(p2(avec("s", "xX")), True)
 
     def test_any_et_not(self) -> None:
-        p = pred({"any": [{"field": "s", "starts_with": "AB", "ignore_case": True},
-                          {"field": "s", "in": ["Zz"], "ignore_case": True}]})
+        p = pred(
+            {
+                "any": [
+                    {"field": "s", "starts_with": "AB", "ignore_case": True},
+                    {"field": "s", "in": ["Zz"], "ignore_case": True},
+                ]
+            }
+        )
         self.assertIs(p(avec("s", "abc")), True)
         self.assertIs(p(avec("s", "ZZ")), True)
         self.assertIs(p(avec("s", "zzz")), False)
-        pn = pred({"not": {"any": [{"field": "s", "ends_with": "FIN", "ignore_case": True},
-                                   {"field": "_raw", "contains": "STOP", "ignore_case": True}]}})
+        pn = pred(
+            {
+                "not": {
+                    "any": [
+                        {"field": "s", "ends_with": "FIN", "ignore_case": True},
+                        {"field": "_raw", "contains": "STOP", "ignore_case": True},
+                    ]
+                }
+            }
+        )
         self.assertIs(pn(entree({"s": "la fin"}, lignes=["x"])), False)
         self.assertIs(pn(entree({"s": "debut"}, lignes=["un stop"])), False)
         self.assertIs(pn(entree({"s": "debut"}, lignes=["rien"])), True)
 
     def test_casse_par_feuille_independante(self) -> None:
-        p = pred({"all": [{"field": "s", "contains": "ab", "ignore_case": True},
-                          {"field": "message", "contains": "ab"}]})
+        p = pred(
+            {"all": [{"field": "s", "contains": "ab", "ignore_case": True}, {"field": "message", "contains": "ab"}]}
+        )
         self.assertIs(p(entree({"s": "AB", "message": "ab"})), True)
         self.assertIs(p(entree({"s": "AB", "message": "AB"})), False)
 
@@ -569,12 +676,62 @@ class TestIgnoreCaseCompose(unittest.TestCase):
 class TestCoherenceNaif(unittest.TestCase):
     """Le prédicat compilé doit égaler la définition naïve Python, sur tous les chemins."""
 
-    TEXTES = ["", "abc", "ABC", "Straße", "STRASSE", "strasse", "école", "ÉCOLE", "İstanbul",
-              "istanbul", "I", "i", "ı", "ß", "ss", "SS", "a\nb", "\n", "a\n", "\nb",
-              "ligne1\nligne2\nligne3", "a.b", "A.B", "aXb", "x" * 5000, "x" * 4999 + "y",
-              "y" + "x" * 4999, "é", "É", "é"]
-    LITTERAUX = ["", "a", "i", "I", "ss", "SS", "ß", "é", "É", "İ", "ı", "abc", "ABC",
-                 "a.b", "(", "\n", "a\n", "b", "x" * 5000, "x" * 4999, "straße", "İstanbul"]
+    TEXTES = [
+        "",
+        "abc",
+        "ABC",
+        "Straße",
+        "STRASSE",
+        "strasse",
+        "école",
+        "ÉCOLE",
+        "İstanbul",
+        "istanbul",
+        "I",
+        "i",
+        "ı",
+        "ß",
+        "ss",
+        "SS",
+        "a\nb",
+        "\n",
+        "a\n",
+        "\nb",
+        "ligne1\nligne2\nligne3",
+        "a.b",
+        "A.B",
+        "aXb",
+        "x" * 5000,
+        "x" * 4999 + "y",
+        "y" + "x" * 4999,
+        "é",
+        "É",
+        "é",
+    ]
+    LITTERAUX = [
+        "",
+        "a",
+        "i",
+        "I",
+        "ss",
+        "SS",
+        "ß",
+        "é",
+        "É",
+        "İ",
+        "ı",
+        "abc",
+        "ABC",
+        "a.b",
+        "(",
+        "\n",
+        "a\n",
+        "b",
+        "x" * 5000,
+        "x" * 4999,
+        "straße",
+        "İstanbul",
+    ]
     REGEX = ["", "a", "i", "^a", "b$", "ß", "ss", r"a\nb", r"^\w+$", r"x{10}", "É", "İ"]
 
     @staticmethod
@@ -619,8 +776,12 @@ class TestCoherenceNaif(unittest.TestCase):
             for t in self.TEXTES:
                 e, vu = self.entrees(champ, t)
                 attendu = self.naif(op, lit, vu, casse)
-                self.assertIs(p(e), attendu, "%s %r ic=%s champ=%s texte=%r"
-                              % (op, lit[:12] if isinstance(lit, str) else lit, casse, champ, t[:12]))
+                self.assertIs(
+                    p(e),
+                    attendu,
+                    "%s %r ic=%s champ=%s texte=%r"
+                    % (op, lit[:12] if isinstance(lit, str) else lit, casse, champ, t[:12]),
+                )
 
     def test_operateurs_litteraux(self) -> None:
         for op in ("contains", "starts_with", "ends_with", "equals"):
@@ -630,8 +791,15 @@ class TestCoherenceNaif(unittest.TestCase):
                         self.verifie(op, lit, casse)
 
     def test_in(self) -> None:
-        jeux = [[""], ["abc", "ß"], ["ss", "SS", "É"], ["a.b", "(", "\n"], ["İstanbul", "i"],
-                ["x" * 5000], ["a", "a\nb", "ligne1\nligne2\nligne3"]]
+        jeux = [
+            [""],
+            ["abc", "ß"],
+            ["ss", "SS", "É"],
+            ["a.b", "(", "\n"],
+            ["İstanbul", "i"],
+            ["x" * 5000],
+            ["a", "a\nb", "ligne1\nligne2\nligne3"],
+        ]
         for casse in (False, True):
             for lit in jeux:
                 with self.subTest(casse=casse, lit=[x[:6] for x in lit]):
@@ -648,8 +816,7 @@ class TestCoherenceNaif(unittest.TestCase):
                         p = pred(match)
                         for t in self.TEXTES:
                             e, vu = self.entrees(champ, t)
-                            self.assertIs(p(e), self.naif("regex", lit, vu, casse),
-                                          (champ, lit, t[:12]))
+                            self.assertIs(p(e), self.naif("regex", lit, vu, casse), (champ, lit, t[:12]))
 
 
 class TestIgnoreCaseSuitReIgnorecase(unittest.TestCase):
@@ -657,10 +824,8 @@ class TestIgnoreCaseSuitReIgnorecase(unittest.TestCase):
         attendu = re.fullmatch("i", "İ", re.IGNORECASE) is not None
         for champ in ("s", "_raw", "_line"):
             with self.subTest(champ=champ):
-                r1 = pred({"field": champ, "equals": "i", "ignore_case": True})(
-                    entree({"s": "İ"}, lignes=["İ"]))
-                r2 = pred({"field": champ, "contains": "i", "ignore_case": True})(
-                    entree({"s": "İ"}, lignes=["İ"]))
+                r1 = pred({"field": champ, "equals": "i", "ignore_case": True})(entree({"s": "İ"}, lignes=["İ"]))
+                r2 = pred({"field": champ, "contains": "i", "ignore_case": True})(entree({"s": "İ"}, lignes=["İ"]))
                 self.assertIs(r1, attendu)
                 self.assertIs(r2, attendu)
 
@@ -684,14 +849,16 @@ class Espions:
     def __init__(self, valeurs_: List[bool]) -> None:
         self.valeurs = valeurs_
         self.appels = []  # type: List[int]
-        self.noeuds = [Feuille("exists", "s", TypeChamp("str"), True, None, False, "c%d" % i)
-                       for i in range(len(valeurs_))]
+        self.noeuds = [
+            Feuille("exists", "s", TypeChamp("str"), True, None, False, "c%d" % i) for i in range(len(valeurs_))
+        ]
         self.predicats = {n.chemin: self.faire(i) for i, n in enumerate(self.noeuds)}
 
     def faire(self, i: int) -> Any:
         def p(e: Any) -> bool:
             self.appels.append(i)
             return self.valeurs[i]
+
         return p
 
     def compiler(self, noeud_: Any) -> Any:
@@ -782,11 +949,15 @@ class TestLogique(unittest.TestCase):
         self.assertIs(p(entree()), True)
 
     def test_imbrications_via_profil(self) -> None:
-        p = pred({"all": [
-            {"any": [{"field": "s", "equals": "a"}, {"field": "s", "equals": "b"}]},
-            {"not": {"all": [{"field": "n", "gt": 5}, {"field": "s", "equals": "b"}]}},
-            {"not": {"not": {"field": "n", "exists": True}}},
-        ]})
+        p = pred(
+            {
+                "all": [
+                    {"any": [{"field": "s", "equals": "a"}, {"field": "s", "equals": "b"}]},
+                    {"not": {"all": [{"field": "n", "gt": 5}, {"field": "s", "equals": "b"}]}},
+                    {"not": {"not": {"field": "n", "exists": True}}},
+                ]
+            }
+        )
         self.assertIs(p(entree({"s": "a", "n": 9})), True)
         self.assertIs(p(entree({"s": "b", "n": 9})), False)
         self.assertIs(p(entree({"s": "b", "n": 1})), True)
@@ -794,19 +965,30 @@ class TestLogique(unittest.TestCase):
         self.assertIs(p(entree({"s": "a"})), False)
 
     def test_resultat_toujours_bool(self) -> None:
-        cas = [{"field": "s", "regex": "a"}, {"field": "s", "contains": "a"},
-               {"field": "s", "starts_with": "a"}, {"field": "s", "ends_with": "a"},
-               {"field": "s", "equals": "a"}, {"field": "s", "in": ["a"]},
-               {"field": "s", "exists": True}, {"field": "n", "gt": 0},
-               {"field": "s", "equals": "a", "ignore_case": True},
-               {"all": [{"field": "s", "equals": "a"}, {"field": "n", "gt": 0}]},
-               {"any": [{"field": "s", "equals": "a"}, {"field": "n", "gt": 0}]},
-               {"not": {"field": "s", "equals": "a"}},
-               {"field": "_raw", "contains": "a"}, {"field": "_lineno", "gt": 0}]
+        cas = [
+            {"field": "s", "regex": "a"},
+            {"field": "s", "contains": "a"},
+            {"field": "s", "starts_with": "a"},
+            {"field": "s", "ends_with": "a"},
+            {"field": "s", "equals": "a"},
+            {"field": "s", "in": ["a"]},
+            {"field": "s", "exists": True},
+            {"field": "n", "gt": 0},
+            {"field": "s", "equals": "a", "ignore_case": True},
+            {"all": [{"field": "s", "equals": "a"}, {"field": "n", "gt": 0}]},
+            {"any": [{"field": "s", "equals": "a"}, {"field": "n", "gt": 0}]},
+            {"not": {"field": "s", "equals": "a"}},
+            {"field": "_raw", "contains": "a"},
+            {"field": "_lineno", "gt": 0},
+        ]
         for match in cas:
             p = pred(match)
-            for e in (entree({"s": "a", "n": 1}), entree({"s": "b", "n": 0}), entree({}),
-                      entree({"s": None, "n": None})):
+            for e in (
+                entree({"s": "a", "n": 1}),
+                entree({"s": "b", "n": 0}),
+                entree({}),
+                entree({"s": None, "n": None}),
+            ):
                 with self.subTest(match=match):
                     self.assertIs(type(p(e)), bool)
 
@@ -928,8 +1110,9 @@ class TestBancFixtures(unittest.TestCase):
         compte = self.selections("valeurs_invalides.log")
         self.assertEqual(compte["erreur-lente"], 0)
         self.assertEqual(compte["extraire-mesures"], 11)
-        erreurs = [e for e in lire_fichier(self.chemin("valeurs_invalides.log"), self.profil)
-                   if e.champs["level"] == "ERROR"]
+        erreurs = [
+            e for e in lire_fichier(self.chemin("valeurs_invalides.log"), self.profil) if e.champs["level"] == "ERROR"
+        ]
         self.assertEqual(len(erreurs), 1)
         stats = Statistiques("m")
         moteur = Moteur(self.profil, stats, predicats=self.preds)
@@ -943,10 +1126,19 @@ class TestBancFixtures(unittest.TestCase):
         self.assertFalse(any("duree=999ms" in e.champs["message"] for e in entrees))
         self.assertEqual(self.selections("multilignes.log")["extraire-mesures"], 0)
         # mais une feuille sur _raw la verrait
-        voit = compiler(valider_profil({
-            "version": 1, "name": "t", "start_line": self.profil.start_line.pattern,
-            "rules": [{"name": "r", "match": {"field": "_raw", "contains": "duree=999ms"}}],
-        }, "t").regles_entree[0].match)
+        voit = compiler(
+            valider_profil(
+                {
+                    "version": 1,
+                    "name": "t",
+                    "start_line": self.profil.start_line.pattern,
+                    "rules": [{"name": "r", "match": {"field": "_raw", "contains": "duree=999ms"}}],
+                },
+                "t",
+            )
+            .regles_entree[0]
+            .match
+        )
         self.assertEqual(sum(1 for e in entrees if voit(e)), 1)
 
     def test_entree_geante_erreur_lente_malgre_troncature(self) -> None:

@@ -6,6 +6,7 @@ aiguille les événements de silence vers leur `Trou` et les autres vers le `Det
 processus de lecture ; ce module-ci lit le flux trié d'une `Analyse` et ne doit donc jamais être importé par
 `ordre`. `synthese_preanalyse` réunit verdicts et contexte pour les rendus, sans dépendre de `report`.
 """
+
 import os
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -14,8 +15,19 @@ from analyseur_logs.config import Controle, cles_des_regles, date_a_milliseconde
 from analyseur_logs.detection import INCOMPLET, Detection
 from analyseur_logs.ordre import noms_fichiers_courts
 from analyseur_logs.moteur import FICHIER, LIGNE, REGLE, T, Evenement, microsecondes
-from analyseur_logs.preanalyse import (INCERTAIN, KO, OK, CalculPreanalyse, ConstatEntree, Constats,
-                                       DemandePreanalyse, SynthesePreanalyse, Trou, Verdict, _en_microsecondes)
+from analyseur_logs.preanalyse import (
+    INCERTAIN,
+    KO,
+    OK,
+    CalculPreanalyse,
+    ConstatEntree,
+    Constats,
+    DemandePreanalyse,
+    SynthesePreanalyse,
+    Trou,
+    Verdict,
+    _en_microsecondes,
+)
 from analyseur_logs.provenance import construire_provenance
 
 
@@ -39,8 +51,12 @@ class Verificateur:
         self.debut, self.fin = debut, fin
         noms_regles = [c.regle.name for c in calcul.sur_flux if c.regle is not None]
         self.detecteur = Detecteur(calcul.profil, noms_regles) if noms_regles else None
-        self.trous = {nom: Trou(_en_microsecondes(c.max_gap), calcul.details, debut)
-                      for c in calcul.silences for nom in [c.name] if c.max_gap is not None}   # type: Dict[str, Trou]
+        self.trous = {
+            nom: Trou(_en_microsecondes(c.max_gap), calcul.details, debut)
+            for c in calcul.silences
+            for nom in [c.name]
+            if c.max_gap is not None
+        }  # type: Dict[str, Trou]
         self._par_index = {calcul.index_silence[nom]: self.trous[nom] for nom in self.trous}
         self.detections = {}  # type: Dict[str, List[Detection]]
         self.incomplets = {}  # type: Dict[str, int]
@@ -114,19 +130,37 @@ def verifier(analyse: Any) -> List[Verdict]:
     return verificateur.verdicts(analyse, analyse.constats)
 
 
-def synthese_preanalyse(analyse: Any, bilan: Any, demande: DemandePreanalyse, chemin_profil: str, sha256: str,
-                        commande: Optional[List[str]], genere_le: str) -> SynthesePreanalyse:
+def synthese_preanalyse(
+    analyse: Any,
+    bilan: Any,
+    demande: DemandePreanalyse,
+    chemin_profil: str,
+    sha256: str,
+    commande: Optional[List[str]],
+    genere_le: str,
+) -> SynthesePreanalyse:
     """Verdicts d'une pré-analyse terminée et leur contexte, communs à la CLI et à l'interface.
 
     `commande` : la ligne de commande à consigner dans la provenance, ou None pour s'en passer (`pre-analyse` en
     texte reste sans en-tête, comme `anomalies`). `genere_le` : date de génération, fournie par l'appelant."""
-    synthese = SynthesePreanalyse(analyse.profil.name, verifier(analyse), noms_fichiers_courts(analyse.fichiers),
-                                  cles_des_regles(analyse.profil), date_a_millisecondes(analyse.profil),
-                                  periode_effective(analyse, demande), bilan.total.entrees)
+    synthese = SynthesePreanalyse(
+        analyse.profil.name,
+        verifier(analyse),
+        noms_fichiers_courts(analyse.fichiers),
+        cles_des_regles(analyse.profil),
+        date_a_millisecondes(analyse.profil),
+        periode_effective(analyse, demande),
+        bilan.total.entrees,
+    )
     if commande is not None:
         # `par_fichier` suit l'ordre de `analyse.fichiers` (un bilan par fichier lu)
         synthese.provenance = construire_provenance(
-            commande, os.getcwd(), chemin_profil, sha256, analyse.profil.version,
+            commande,
+            os.getcwd(),
+            chemin_profil,
+            sha256,
+            analyse.profil.version,
             [(chemin, s.octets_total, s.modifie_ns) for chemin, s in zip(analyse.fichiers, bilan.par_fichier)],
-            genere_le)
+            genere_le,
+        )
     return synthese

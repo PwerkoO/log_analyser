@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.recherche : critère, étape de collecte du moteur, décodage."""
+
 import datetime
 import json
 import os
@@ -23,14 +24,16 @@ def profil(**extra: Any) -> Profil:
     return valider_profil(d, "exemple")
 
 
-def chercher(log: str, demande: DemandeRecherche, p: Optional[Profil] = None, multi: bool = False,
-             fichier: int = 0) -> Tuple[List[Trouvaille], Statistiques]:
+def chercher(
+    log: str, demande: DemandeRecherche, p: Optional[Profil] = None, multi: bool = False, fichier: int = 0
+) -> Tuple[List[Trouvaille], Statistiques]:
     """Événements de recherche d'un fichier de fixtures, déjà triés par le test (ordre du fichier)."""
     p = p or profil()
     recherche = Recherche(p, demande)
     evenements = []  # type: List[Evenement]
-    resultat = analyser_fichier(os.path.join(FIXTURES, log), p, fichier=fichier, sortie=evenements.append,
-                                collecte=recherche.etape, multi=multi)
+    resultat = analyser_fichier(
+        os.path.join(FIXTURES, log), p, fichier=fichier, sortie=evenements.append, collecte=recherche.etape, multi=multi
+    )
     reservees = [e for e in evenements if e[3] == len(p.rules)]
     return [recherche.decoder(e) for e in reservees], resultat.stats
 
@@ -48,19 +51,21 @@ class TestCritere(unittest.TestCase):
 
     def test_regex_sur_tout_l_entree(self) -> None:
         trouvees, _ = chercher("multilignes.log", DemandeRecherche(match={"regex": "ValueError: échec"}))
-        self.assertEqual(lignes(trouvees), [2])   # trouvée dans une ligne de suite, affichée à la première
+        self.assertEqual(lignes(trouvees), [2])  # trouvée dans une ligne de suite, affichée à la première
 
     def test_regex_sur_un_champ(self) -> None:
-        trouvees, _ = chercher("simple.log", DemandeRecherche(
-            match={"field": "host", "equals": "web-02"}, champs=("host",)))
+        trouvees, _ = chercher(
+            "simple.log", DemandeRecherche(match={"field": "host", "equals": "web-02"}, champs=("host",))
+        )
         self.assertTrue(trouvees)
         self.assertEqual({t.valeurs for t in trouvees}, {("web-02",)})
 
     def test_et_entre_match_et_regle(self) -> None:
         # erreur-lente : ERROR, duree >= 500ms, sans « timeout »
         seule, _ = chercher("simple.log", DemandeRecherche(regles=("erreur-lente",)))
-        avec_match, _ = chercher("simple.log", DemandeRecherche(
-            regles=("erreur-lente",), match={"field": "host", "equals": "inexistant"}))
+        avec_match, _ = chercher(
+            "simple.log", DemandeRecherche(regles=("erreur-lente",), match={"field": "host", "equals": "inexistant"})
+        )
         self.assertTrue(seule)
         self.assertEqual(avec_match, [])
 
@@ -71,8 +76,9 @@ class TestCritere(unittest.TestCase):
         self.assertEqual(sorted(lignes(ab)), sorted(set(lignes(a)) | set(lignes(b))))
 
     def test_champ_extrait_visible_apres_toutes_les_regles(self) -> None:
-        trouvees, _ = chercher("sans_fin_ligne.log", DemandeRecherche(
-            match={"field": "duree", "gte": "500ms"}, champs=("duree", "level")))
+        trouvees, _ = chercher(
+            "sans_fin_ligne.log", DemandeRecherche(match={"field": "duree", "gte": "500ms"}, champs=("duree", "level"))
+        )
         self.assertEqual([t.valeurs for t in trouvees], [(0.6, "ERROR")])
 
     def test_erreur_de_critere_levee_a_la_construction(self) -> None:
@@ -93,7 +99,7 @@ class TestCritere(unittest.TestCase):
     def test_max_entry_lines_limite_la_recherche(self) -> None:
         p = profil(max_entry_lines=2)
         trouvees, _ = chercher("multilignes.log", DemandeRecherche(match={"regex": "ValueError: échec"}), p)
-        self.assertEqual(trouvees, [])   # la 6e ligne n'est pas gardée
+        self.assertEqual(trouvees, [])  # la 6e ligne n'est pas gardée
 
     def test_derniere_entree_sans_fin_de_ligne(self) -> None:
         trouvees, _ = chercher("sans_fin_ligne.log", DemandeRecherche(match={"regex": "détail sans saut"}))
@@ -107,7 +113,7 @@ class TestCritere(unittest.TestCase):
 class TestDates(unittest.TestCase):
     def test_sans_date_exclue_et_comptee(self) -> None:
         trouvees, stats = chercher("dates_invalides.log", DemandeRecherche(match={"regex": "ERROR"}))
-        self.assertEqual(lignes(trouvees), [8])        # les lignes 2 à 6 ont une date impossible
+        self.assertEqual(lignes(trouvees), [8])  # les lignes 2 à 6 ont une date impossible
         self.assertEqual(stats.sans_date, 5)
 
     def test_sans_date_non_comptee_si_elle_ne_correspond_pas(self) -> None:
@@ -122,6 +128,7 @@ class TestDates(unittest.TestCase):
     def test_bornes_depuis_inclus_jusqua_exclu(self) -> None:
         def t(h: int, m: int, s: int) -> int:
             return microsecondes(datetime.datetime(2026, 10, 28, h, m, s))
+
         trouvees, _ = chercher("simple.log", DemandeRecherche(depuis=t(10, 0, 1), jusqua=t(10, 0, 3)))
         self.assertEqual(lignes(trouvees), [2, 3])
         self.assertEqual(trouvees[0].horodatage, datetime.datetime(2026, 10, 28, 10, 0, 1))
@@ -133,8 +140,12 @@ class TestDates(unittest.TestCase):
 
 class TestValeurs(unittest.TestCase):
     def test_date_duree_flottant_et_absent(self) -> None:
-        trouvees, _ = chercher("simple.log", DemandeRecherche(
-            match={"field": "code", "exists": True}, champs=("date", "duree", "cpu", "code", "req_id")))
+        trouvees, _ = chercher(
+            "simple.log",
+            DemandeRecherche(
+                match={"field": "code", "exists": True}, champs=("date", "duree", "cpu", "code", "req_id")
+            ),
+        )
         premiere = trouvees[0]
         self.assertIsInstance(premiere.valeurs[0], datetime.datetime)
         self.assertEqual(premiere.valeurs[1], 0.75)
@@ -172,22 +183,31 @@ class TestMoteur(unittest.TestCase):
     def test_multi_faux_sans_fenetres_ni_sequences(self) -> None:
         p = profil()
         evenements = []  # type: List[Evenement]
-        analyser_fichier(os.path.join(FIXTURES, "rafale.log"), p, sortie=evenements.append,
-                         collecte=Recherche(p, DemandeRecherche()).etape, multi=False)
+        analyser_fichier(
+            os.path.join(FIXTURES, "rafale.log"),
+            p,
+            sortie=evenements.append,
+            collecte=Recherche(p, DemandeRecherche()).etape,
+            multi=False,
+        )
         self.assertEqual({e[3] for e in evenements}, {len(p.rules)})
 
     def test_multi_vrai_garde_les_autres_evenements(self) -> None:
         p = profil()
         evenements = []  # type: List[Evenement]
-        analyser_fichier(os.path.join(FIXTURES, "rafale.log"), p, sortie=evenements.append,
-                         collecte=Recherche(p, DemandeRecherche()).etape, multi=True)
+        analyser_fichier(
+            os.path.join(FIXTURES, "rafale.log"),
+            p,
+            sortie=evenements.append,
+            collecte=Recherche(p, DemandeRecherche()).etape,
+            multi=True,
+        )
         self.assertGreater(len({e[3] for e in evenements}), 1)
 
     def test_collecte_exige_une_sortie(self) -> None:
         p = profil()
         with self.assertRaises(ValueError):
-            analyser_fichier(os.path.join(FIXTURES, "simple.log"), p,
-                             collecte=Recherche(p, DemandeRecherche()).etape)
+            analyser_fichier(os.path.join(FIXTURES, "simple.log"), p, collecte=Recherche(p, DemandeRecherche()).etape)
 
     def test_sans_collecte_rien_ne_change(self) -> None:
         p = profil()

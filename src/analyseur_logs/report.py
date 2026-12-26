@@ -4,6 +4,7 @@ Logique pure, partagée par la CLI et l'interface graphique (et plus tard par `s
 traces) : même rendu partout. Rien de propre à un logiciel : les noms de champs et leurs types
 viennent du profil, les couleurs ne dépendent d'aucune valeur du log.
 """
+
 import csv
 import datetime
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, TextIO, Tuple
@@ -19,16 +20,23 @@ from analyseur_logs.stats import PERCENTILES, Agregat, Frequences, Resume, Serie
 from analyseur_logs.provenance import Provenance
 from analyseur_logs.synthese import Synthese
 
-ABSENT = "?"                         # champ absent ou invalide
-_DEBUTS_FORMULE = ("=", "+", "-", "@", "\t", "\r")   # un tableur les lirait comme une formule
+ABSENT = "?"  # champ absent ou invalide
+_DEBUTS_FORMULE = ("=", "+", "-", "@", "\t", "\r")  # un tableur les lirait comme une formule
 
 
 # ------------------------------------------------------------------ valeurs
 
+
 def formater_date(horodatage: datetime.datetime, avec_ms: bool = False) -> str:
     """`AAAA-MM-JJ HH:MM:SS`, plus `.mmm` si `avec_ms`."""
-    texte = "%04d-%02d-%02d %02d:%02d:%02d" % (horodatage.year, horodatage.month, horodatage.day,
-                                                horodatage.hour, horodatage.minute, horodatage.second)
+    texte = "%04d-%02d-%02d %02d:%02d:%02d" % (
+        horodatage.year,
+        horodatage.month,
+        horodatage.day,
+        horodatage.hour,
+        horodatage.minute,
+        horodatage.second,
+    )
     if avec_ms:
         texte += ".%03d" % (horodatage.microsecond // 1000)
     return texte
@@ -54,7 +62,7 @@ def formater_duree_arrondie(secondes: float) -> str:
 
 def formater_octets(octets: float) -> str:
     """`512 o`, `1,2 Mo`, `3,4 Go` (virgule décimale, comme le reste de l'affichage français)."""
-    for facteur, unite in ((2 ** 30, "Go"), (2 ** 20, "Mo"), (2 ** 10, "Ko")):
+    for facteur, unite in ((2**30, "Go"), (2**20, "Mo"), (2**10, "Ko")):
         if octets >= facteur:
             return ("%.1f %s" % (octets / facteur, unite)).replace(".", ",")
     return "%d o" % octets
@@ -70,9 +78,9 @@ def formater_reste(secondes: float) -> str:
     return "%d h %02d" % (secondes // 3600, secondes % 3600 // 60)
 
 
-SEUIL_DEBIT_S = 0.5            # pas de débit avant ce temps écoulé (valeur absurde sinon)
-SEUIL_ESTIMATION_S = 2.0       # pas d'estimation avant ce temps écoulé...
-SEUIL_ESTIMATION_PART = 0.01   # ... ni avant cette part lue
+SEUIL_DEBIT_S = 0.5  # pas de débit avant ce temps écoulé (valeur absurde sinon)
+SEUIL_ESTIMATION_S = 2.0  # pas d'estimation avant ce temps écoulé...
+SEUIL_ESTIMATION_PART = 0.01  # ... ni avant cette part lue
 
 
 def texte_progression(p: Progression, ecoule: float) -> str:
@@ -81,7 +89,7 @@ def texte_progression(p: Progression, ecoule: float) -> str:
     texte = "lecture : %d/%d fichier(s), %s" % (p.fichiers_finis, p.fichiers_total, formater_octets(p.octets_lus))
     if p.octets_total <= 0:
         return texte
-    total = max(p.octets_total, p.octets_lus)   # un fichier qui a grossi : jamais « 1,3 Go/1,2 Go »
+    total = max(p.octets_total, p.octets_lus)  # un fichier qui a grossi : jamais « 1,3 Go/1,2 Go »
     part = p.octets_lus / total
     fini = p.fichiers_finis >= p.fichiers_total > 0
     pourcent = 100 if fini else min(99, int(part * 100))
@@ -115,6 +123,7 @@ def formater_valeur(type_: str, valeur: Any, avec_ms: bool = False) -> str:
 
 # ------------------------------------------------------------------ couleurs
 
+
 def couleur_active(option: Optional[bool], flux: TextIO, environ: Mapping[str, str]) -> bool:
     """`--color` / `--no-color` (True / False) l'emportent ; sinon couleur si le flux est un terminal,
     `NO_COLOR` absent et `TERM` différent de `dumb`."""
@@ -135,6 +144,7 @@ def attenuer(texte: str, actif: bool) -> str:
 
 # ------------------------------------------------------------------ résultats
 
+
 def nettoyer(texte: str) -> str:
     """Une ligne = un résultat : tout caractère de contrôle (hors espace) devient une espace."""
     if texte.isprintable():
@@ -142,28 +152,50 @@ def nettoyer(texte: str) -> str:
     return "".join([c if c.isprintable() else " " for c in texte])
 
 
-def ligne_condensee(t: Trouvaille, champs: Sequence[str], types: Sequence[str], fichier_court: str,
-                    avec_ms: bool = False, couleur: bool = False) -> str:
+def ligne_condensee(
+    t: Trouvaille,
+    champs: Sequence[str],
+    types: Sequence[str],
+    fichier_court: str,
+    avec_ms: bool = False,
+    couleur: bool = False,
+) -> str:
     """`date  fichier:ligne  valeurs`. La première ligne de l'entrée s'affiche telle quelle ;
     les champs choisis s'affichent `nom=valeur`."""
     debut = "%s  %s:%d" % (formater_date(t.horodatage, avec_ms), nettoyer(fichier_court), t.lineno)
     if tuple(champs) == (CHAMP_PAR_DEFAUT,):
         reste = nettoyer(formater_valeur("str", t.valeurs[0]))
     else:
-        reste = "  ".join(["%s=%s" % (nom, nettoyer(formater_valeur(type_, v, avec_ms)))
-                           for nom, type_, v in zip(champs, types, t.valeurs)])
+        reste = "  ".join(
+            [
+                "%s=%s" % (nom, nettoyer(formater_valeur(type_, v, avec_ms)))
+                for nom, type_, v in zip(champs, types, t.valeurs)
+            ]
+        )
     return "%s  %s" % (attenuer(debut, couleur), reste)
 
 
-def lignes_entree_complete(t: Trouvaille, champs: Sequence[str], types: Sequence[str], fichier_court: str,
-                           lignes: Sequence[str], tronquee: bool, avec_ms: bool = False, couleur: bool = False,
-                           maximum: int = 0) -> List[str]:
+def lignes_entree_complete(
+    t: Trouvaille,
+    champs: Sequence[str],
+    types: Sequence[str],
+    fichier_court: str,
+    lignes: Sequence[str],
+    tronquee: bool,
+    avec_ms: bool = False,
+    couleur: bool = False,
+    maximum: int = 0,
+) -> List[str]:
     """`search --full` : `date  fichier:ligne` (plus les champs demandés), puis l'entrée complète indentée.
     Les tabulations deviennent quatre espaces (piles d'appels) ; tout autre caractère de contrôle est remplacé."""
     entete = "%s  %s:%d" % (formater_date(t.horodatage, avec_ms), nettoyer(fichier_court), t.lineno)
-    if tuple(champs) != (CHAMP_PAR_DEFAUT,):   # la première ligne figure déjà dans l'entrée complète
-        entete += "  " + "  ".join(["%s=%s" % (nom, nettoyer(formater_valeur(type_, v, avec_ms)))
-                                    for nom, type_, v in zip(champs, types, t.valeurs)])
+    if tuple(champs) != (CHAMP_PAR_DEFAUT,):  # la première ligne figure déjà dans l'entrée complète
+        entete += "  " + "  ".join(
+            [
+                "%s=%s" % (nom, nettoyer(formater_valeur(type_, v, avec_ms)))
+                for nom, type_, v in zip(champs, types, t.valeurs)
+            ]
+        )
     sortie = [attenuer(entete, couleur)]
     sortie.extend(["  " + nettoyer(ligne.replace("\t", "    ")) for ligne in lignes])
     if tronquee:
@@ -183,9 +215,16 @@ def _cellule(type_: str, valeur: Any, avec_ms: bool) -> Any:
     return "'" + texte if texte.startswith(_DEBUTS_FORMULE) else texte
 
 
-def ecrire_csv(trouvailles: Sequence[Trouvaille], sortie: TextIO, fichiers_courts: Sequence[str],
-               champs: Sequence[str], types: Sequence[str], avec_ms: bool = False,
-               entete: bool = True, entree: Optional[Callable[[Trouvaille], str]] = None) -> int:
+def ecrire_csv(
+    trouvailles: Sequence[Trouvaille],
+    sortie: TextIO,
+    fichiers_courts: Sequence[str],
+    champs: Sequence[str],
+    types: Sequence[str],
+    avec_ms: bool = False,
+    entete: bool = True,
+    entree: Optional[Callable[[Trouvaille], str]] = None,
+) -> int:
     """Écrit les résultats en CSV (`date,fichier,ligne,<champs>`) ; rend le nombre de lignes écrites.
 
     `trouvailles` peut être n'importe quel itérable (flux paresseux). Les durées sont en secondes,
@@ -198,26 +237,31 @@ def ecrire_csv(trouvailles: Sequence[Trouvaille], sortie: TextIO, fichiers_court
         ecrivain.writerow(["date", "fichier", "ligne"] + list(champs) + (["entree"] if entree is not None else []))
     n = 0
     for t in trouvailles:
-        ecrivain.writerow([formater_date(t.horodatage, avec_ms), _texte_csv(fichiers_courts[t.fichier]), t.lineno]
-                          + [_cellule(type_, v, avec_ms) for type_, v in zip(types, t.valeurs)]
-                          + ([_texte_csv(entree(t))] if entree is not None else []))
+        ecrivain.writerow(
+            [formater_date(t.horodatage, avec_ms), _texte_csv(fichiers_courts[t.fichier]), t.lineno]
+            + [_cellule(type_, v, avec_ms) for type_, v in zip(types, t.valeurs)]
+            + ([_texte_csv(entree(t))] if entree is not None else [])
+        )
         n += 1
     return n
 
 
 # ------------------------------------------------------------------ bilan
 
+
 def lignes_bilan(bilan: Bilan, trouvees: int, limite_atteinte: bool = False) -> List[str]:
     """Bilan d'une recherche (pour la sortie d'erreur / la barre d'état), une phrase par ligne."""
     total = bilan.total
-    lignes = ["%d résultat(s)%s dans %d fichier(s) — %d entrée(s) lue(s)"
-              % (trouvees, " (limite atteinte)" if limite_atteinte else "", len(bilan.fichiers), total.entrees)]
+    lignes = [
+        "%d résultat(s)%s dans %d fichier(s) — %d entrée(s) lue(s)"
+        % (trouvees, " (limite atteinte)" if limite_atteinte else "", len(bilan.fichiers), total.entrees)
+    ]
     if total.sans_date:
         lignes.append("%d résultat(s) sans date valide, non affiché(s)" % total.sans_date)
     return lignes + lignes_diagnostic(bilan)
 
 
-LONGUEUR_EXEMPLE = 120   # caractères de la ligne fautive montrés dans le bilan
+LONGUEUR_EXEMPLE = 120  # caractères de la ligne fautive montrés dans le bilan
 
 
 def _lignes_exemples(bilan: Bilan) -> List[str]:
@@ -255,11 +299,15 @@ def lignes_diagnostic(bilan: Bilan) -> List[str]:
     if total.desordre:
         lignes.append("%d entrée(s) plus ancienne(s) que la précédente (fichier dans le désordre)" % total.desordre)
     if total.lignes_coupees:
-        lignes.append("%d ligne(s) coupée(s) : plus longues que max_line_length du profil (début gardé, fin ignorée)"
-                      % total.lignes_coupees)
+        lignes.append(
+            "%d ligne(s) coupée(s) : plus longues que max_line_length du profil (début gardé, fin ignorée)"
+            % total.lignes_coupees
+        )
     if total.cles_coupees:
-        lignes.append("%d valeur(s) de clé group_by / correlate coupée(s) à max_key_length du profil "
-                      "(deux clés qui ne diffèrent qu'après sont confondues)" % total.cles_coupees)
+        lignes.append(
+            "%d valeur(s) de clé group_by / correlate coupée(s) à max_key_length du profil "
+            "(deux clés qui ne diffèrent qu'après sont confondues)" % total.cles_coupees
+        )
     if not bilan.complet:
         lignes.append("analyse incomplète (annulée)")
     lignes.extend(bilan.avertissements)
@@ -269,12 +317,14 @@ def lignes_diagnostic(bilan: Bilan) -> List[str]:
 # ------------------------------------------------------------------ détections (anomalies)
 
 
-
 def cle_texte(d: Detection, cles: ClesRegles, avec_ms: bool) -> str:
     noms, types = cles.get(d.index, ((), ()))
-    return " ".join(["%s=%s" % (nom, nettoyer(formater_valeur(type_, horodatage_de(v) if type_ == "date" else v,
-                                                               avec_ms)))
-                     for nom, type_, v in zip(noms, types, d.cle)])
+    return " ".join(
+        [
+            "%s=%s" % (nom, nettoyer(formater_valeur(type_, horodatage_de(v) if type_ == "date" else v, avec_ms)))
+            for nom, type_, v in zip(noms, types, d.cle)
+        ]
+    )
 
 
 def entree_texte(e: Tuple[int, int, int], fichiers_courts: Sequence[str]) -> str:
@@ -284,7 +334,7 @@ def entree_texte(e: Tuple[int, int, int], fichiers_courts: Sequence[str]) -> str
 def fin_texte(d: Detection, avec_ms: bool) -> str:
     """Date de fin : l'heure seule si c'est le même jour que le début."""
     debut, fin = formater_date(horodatage_de(d.debut), avec_ms), formater_date(horodatage_de(d.fin), avec_ms)
-    return fin[len("AAAA-MM-JJ "):] if fin[:10] == debut[:10] else fin
+    return fin[len("AAAA-MM-JJ ") :] if fin[:10] == debut[:10] else fin
 
 
 def description_detection(d: Detection) -> str:
@@ -314,8 +364,14 @@ def _localisation(d: Detection, fichiers_courts: Sequence[str], details: bool) -
     return " → ".join(textes)
 
 
-def ligne_detection(d: Detection, cles: ClesRegles, fichiers_courts: Sequence[str], avec_ms: bool = False,
-                    couleur: bool = False, details: bool = False) -> str:
+def ligne_detection(
+    d: Detection,
+    cles: ClesRegles,
+    fichiers_courts: Sequence[str],
+    avec_ms: bool = False,
+    couleur: bool = False,
+    details: bool = False,
+) -> str:
     """`début → fin  règle  clé  description  fichier:ligne …` (première et dernière entrée, ou toutes
     avec `details`)."""
     debut = "%s → %s" % (formater_date(horodatage_de(d.debut), avec_ms), fin_texte(d, avec_ms))
@@ -332,16 +388,33 @@ def _texte_csv(texte: str) -> str:
     return "'" + texte if texte.startswith(_DEBUTS_FORMULE) else texte
 
 
-def ecrire_csv_detections(detections: Iterable[Detection], sortie: TextIO, cles: ClesRegles,
-                          fichiers_courts: Sequence[str], avec_ms: bool = False, details: bool = False,
-                          entete: bool = True) -> int:
+def ecrire_csv_detections(
+    detections: Iterable[Detection],
+    sortie: TextIO,
+    cles: ClesRegles,
+    fichiers_courts: Sequence[str],
+    avec_ms: bool = False,
+    details: bool = False,
+    entete: bool = True,
+) -> int:
     """CSV `type,regle,debut,fin,duree_s,cle,nb_entrees,fichier_debut,ligne_debut,fichier_fin,ligne_fin`
     (plus `entrees` avec `details`) ; rend le nombre de lignes. Les textes sont protégés comme dans
     `ecrire_csv`."""
     ecrivain = csv.writer(sortie, lineterminator="\n")
     if entete:
-        colonnes = ["type", "regle", "debut", "fin", "duree_s", "cle", "nb_entrees", "fichier_debut",
-                    "ligne_debut", "fichier_fin", "ligne_fin"]
+        colonnes = [
+            "type",
+            "regle",
+            "debut",
+            "fin",
+            "duree_s",
+            "cle",
+            "nb_entrees",
+            "fichier_debut",
+            "ligne_debut",
+            "fichier_fin",
+            "ligne_fin",
+        ]
         ecrivain.writerow(colonnes + (["entrees"] if details else []))
     n = 0
     for d in detections:
@@ -356,11 +429,19 @@ def ecrire_csv_detections(detections: Iterable[Detection], sortie: TextIO, cles:
 def _colonnes_detection(d: Detection, cles: ClesRegles, fichiers_courts: Sequence[str], avec_ms: bool) -> List[Any]:
     """Les 11 premières colonnes du CSV d'une détection (voir `ecrire_csv_detections`)."""
     premiere, derniere = d.entrees[0], d.entrees[-1]
-    return [d.genre, _texte_csv(d.regle), formater_date(horodatage_de(d.debut), avec_ms),
-            formater_date(horodatage_de(d.fin), avec_ms), "%.3f" % ((d.fin - d.debut) / 1e6),
-            _texte_csv(cle_texte(d, cles, avec_ms)), d.nb_entrees,
-            _texte_csv(fichiers_courts[premiere[1]]), premiere[2],
-            _texte_csv(fichiers_courts[derniere[1]]), derniere[2]]
+    return [
+        d.genre,
+        _texte_csv(d.regle),
+        formater_date(horodatage_de(d.debut), avec_ms),
+        formater_date(horodatage_de(d.fin), avec_ms),
+        "%.3f" % ((d.fin - d.debut) / 1e6),
+        _texte_csv(cle_texte(d, cles, avec_ms)),
+        d.nb_entrees,
+        _texte_csv(fichiers_courts[premiere[1]]),
+        premiere[2],
+        _texte_csv(fichiers_courts[derniere[1]]),
+        derniere[2],
+    ]
 
 
 # ------------------------------------------------------------------ run (résultat par règle)
@@ -392,72 +473,129 @@ def ligne_pied_section(section: Any, affichees: int) -> str:
 def lignes_bilan_run(bilan: Bilan, sections: Sequence[Any]) -> List[str]:
     """Bilan de `run` (sortie d'erreur) : règles exécutées, ce qui a été perdu ou non listé, diagnostic de lecture."""
     total = bilan.total
-    lignes = ["%d règle(s) exécutée(s) dans %d fichier(s) — %d entrée(s) lue(s)"
-              % (len(sections), len(bilan.fichiers), total.entrees)]
+    lignes = [
+        "%d règle(s) exécutée(s) dans %d fichier(s) — %d entrée(s) lue(s)"
+        % (len(sections), len(bilan.fichiers), total.entrees)
+    ]
     for section in sections:
         if section.genre == "entry" and section.sans_date:
-            lignes.append("%s : %d résultat(s) sans date valide, non affiché(s)" % (nettoyer(section.regle), section.sans_date))
+            lignes.append(
+                "%s : %d résultat(s) sans date valide, non affiché(s)" % (nettoyer(section.regle), section.sans_date)
+            )
         if section.pertes:
-            lignes.append("%s : %d perte(s) d'état, détections possiblement incomplètes (augmenter max_groups ou max_pending)"
-                          % (nettoyer(section.regle), section.pertes))
+            lignes.append(
+                "%s : %d perte(s) d'état, détections possiblement incomplètes (augmenter max_groups ou max_pending)"
+                % (nettoyer(section.regle), section.pertes)
+            )
     sans_cle = {nom: c for nom, c in total.sans_cle.items() if c}
     if sans_cle:
-        lignes.append("%d entrée(s) sans clé, ignorée(s) par la règle : %s"
-                      % (sum(sans_cle.values()), ", ".join(["%s : %d" % kv for kv in sans_cle.items()])))
+        lignes.append(
+            "%d entrée(s) sans clé, ignorée(s) par la règle : %s"
+            % (sum(sans_cle.values()), ", ".join(["%s : %d" % kv for kv in sans_cle.items()]))
+        )
     return lignes + lignes_diagnostic(bilan)
 
 
-COLONNES_EXECUTION = ["regle", "type", "debut", "fin", "duree_s", "cle", "nb_entrees", "fichier_debut", "ligne_debut",
-                      "fichier_fin", "ligne_fin", "entrees"]
+COLONNES_EXECUTION = [
+    "regle",
+    "type",
+    "debut",
+    "fin",
+    "duree_s",
+    "cle",
+    "nb_entrees",
+    "fichier_debut",
+    "ligne_debut",
+    "fichier_fin",
+    "ligne_fin",
+    "entrees",
+]
 
 
 def colonnes_csv_execution(champs: Sequence[str], avec_entree: bool) -> List[str]:
     return list(COLONNES_EXECUTION) + list(champs) + (["entree"] if avec_entree else [])
 
 
-def ligne_csv_execution(section: Any, element: Any, cles: ClesRegles, fichiers_courts: Sequence[str],
-                        champs: Sequence[str], types: Sequence[str], avec_ms: bool, details: bool,
-                        entree: Optional[str] = None) -> List[Any]:
+def ligne_csv_execution(
+    section: Any,
+    element: Any,
+    cles: ClesRegles,
+    fichiers_courts: Sequence[str],
+    champs: Sequence[str],
+    types: Sequence[str],
+    avec_ms: bool,
+    details: bool,
+    entree: Optional[str] = None,
+) -> List[Any]:
     """Une ligne du CSV de `run` : colonnes des détections (type `entree` pour une entrée retenue), puis les
     champs affichés (vides pour une détection), puis l'entrée complète (`--full`)."""
     supplement = [""] * len(champs)
     if section.genre == "entry":
         date = formater_date(element.horodatage, avec_ms)
         nom = _texte_csv(fichiers_courts[element.fichier])
-        ligne = [_texte_csv(section.regle), "entree", date, date, "0.000", "", 1, nom, element.lineno, nom,
-                 element.lineno, ""]   # type: List[Any]
+        ligne = [
+            _texte_csv(section.regle),
+            "entree",
+            date,
+            date,
+            "0.000",
+            "",
+            1,
+            nom,
+            element.lineno,
+            nom,
+            element.lineno,
+            "",
+        ]  # type: List[Any]
         supplement = [_cellule(type_, v, avec_ms) for type_, v in zip(types, element.valeurs)]
     else:
-        colonnes = _colonnes_detection(element, cles, fichiers_courts, avec_ms)   # type, règle, début...
-        ligne = [colonnes[1], colonnes[0]] + colonnes[2:] + [
-            _texte_csv(_localisation(element, fichiers_courts, True)) if details else ""]
+        colonnes = _colonnes_detection(element, cles, fichiers_courts, avec_ms)  # type, règle, début...
+        ligne = (
+            [colonnes[1], colonnes[0]]
+            + colonnes[2:]
+            + [_texte_csv(_localisation(element, fichiers_courts, True)) if details else ""]
+        )
     return ligne + supplement + ([_texte_csv(entree)] if entree is not None else [])
 
 
-def lignes_bilan_anomalies(bilan: Bilan, detections: Mapping[str, int], incomplets: Mapping[str, int],
-                           evictions: int = 0, debordements: int = 0, then_seuls: int = 0,
-                           afficher_incomplets: bool = True) -> List[str]:
+def lignes_bilan_anomalies(
+    bilan: Bilan,
+    detections: Mapping[str, int],
+    incomplets: Mapping[str, int],
+    evictions: int = 0,
+    debordements: int = 0,
+    then_seuls: int = 0,
+    afficher_incomplets: bool = True,
+) -> List[str]:
     """Bilan de `anomalies` : détections par règle, incomplets, entrées sans clé, limites d'état atteintes."""
     total = bilan.total
     n = sum(detections.values())
     detail = ", ".join(["%s : %d" % (nom, c) for nom, c in detections.items() if c])
-    lignes = ["%d détection(s)%s dans %d fichier(s) — %d entrée(s) lue(s)"
-              % (n, " (%s)" % detail if detail else "", len(bilan.fichiers), total.entrees)]
+    lignes = [
+        "%d détection(s)%s dans %d fichier(s) — %d entrée(s) lue(s)"
+        % (n, " (%s)" % detail if detail else "", len(bilan.fichiers), total.entrees)
+    ]
     if incomplets:
-        lignes.append("%d incomplet(s) (délai encore ouvert à la fin des fichiers), non comptés comme détections : %s"
-                      % (sum(incomplets.values()), ", ".join(["%s : %d" % kv for kv in incomplets.items()])))
+        lignes.append(
+            "%d incomplet(s) (délai encore ouvert à la fin des fichiers), non comptés comme détections : %s"
+            % (sum(incomplets.values()), ", ".join(["%s : %d" % kv for kv in incomplets.items()]))
+        )
         if not afficher_incomplets:
             lignes[-1] += " (non affichés)"
     sans_cle = {nom: c for nom, c in total.sans_cle.items() if c}
     if sans_cle:
-        lignes.append("%d entrée(s) sans clé, ignorée(s) par la règle : %s"
-                      % (sum(sans_cle.values()), ", ".join(["%s : %d" % kv for kv in sans_cle.items()])))
+        lignes.append(
+            "%d entrée(s) sans clé, ignorée(s) par la règle : %s"
+            % (sum(sans_cle.values()), ", ".join(["%s : %d" % kv for kv in sans_cle.items()]))
+        )
     if evictions:
-        lignes.append("%d groupe(s) de fenêtre évincé(s) : un comptage partiel a été perdu (augmenter max_groups)"
-                      % evictions)
+        lignes.append(
+            "%d groupe(s) de fenêtre évincé(s) : un comptage partiel a été perdu (augmenter max_groups)" % evictions
+        )
     if debordements:
-        lignes.append("%d séquence(s) en attente abandonnée(s) : trop de A sans B (augmenter max_pending)"
-                      % debordements)
+        lignes.append(
+            "%d séquence(s) en attente abandonnée(s) : trop de A sans B (augmenter max_pending)" % debordements
+        )
     if then_seuls:
         lignes.append("%d B sans A en attente" % then_seuls)
     return lignes + lignes_diagnostic(bilan)
@@ -476,26 +614,30 @@ def compte_texte(f: Frequences, n: int) -> str:
 def format_case(debut: int, pas: int) -> str:
     """Début de case de série : l'heure s'arrête à la précision du pas."""
     try:
-        texte = formater_date(horodatage_de(debut), avec_ms=pas % 10 ** 6 != 0)   # pas sous la seconde : millisecondes
-    except OverflowError:   # case de la première année, arrondie avant la date minimale
+        texte = formater_date(horodatage_de(debut), avec_ms=pas % 10**6 != 0)  # pas sous la seconde : millisecondes
+    except OverflowError:  # case de la première année, arrondie avant la date minimale
         return "(date hors plage)"
-    if pas % (86400 * 10 ** 6) == 0:
+    if pas % (86400 * 10**6) == 0:
         return texte[:10]
-    if pas % (3600 * 10 ** 6) == 0 or pas % (60 * 10 ** 6) == 0:
+    if pas % (3600 * 10**6) == 0 or pas % (60 * 10**6) == 0:
         return texte[:16]
     return texte
 
 
 def lignes_frequences(nom: str, f: Frequences, type_: str, top: int) -> List[str]:
-    lignes = ["%s : %d valeur(s) comptée(s)%s" % (nom, f.total, "" if not f.approx else
-                                                   ", plus de %d valeurs distinctes : comptes approchés" % f.max_keys)]
+    lignes = [
+        "%s : %d valeur(s) comptée(s)%s"
+        % (nom, f.total, "" if not f.approx else ", plus de %d valeurs distinctes : comptes approchés" % f.max_keys)
+    ]
     if not f.approx:
         lignes[0] += ", %d distincte(s)" % f.distinctes()
     classees = f.top(top)
     largeur = max([len(compte_texte(f, n)) for _, n in classees] + [1])
     for valeur, n in classees:
         part = 100.0 * n / f.total if f.total else 0.0
-        lignes.append("  %*s  %5.1f %%  %s" % (largeur, compte_texte(f, n), part, nettoyer(formater_valeur(type_, valeur))))
+        lignes.append(
+            "  %*s  %5.1f %%  %s" % (largeur, compte_texte(f, n), part, nettoyer(formater_valeur(type_, valeur)))
+        )
     reste = f.distinctes() - len(classees)
     if reste > 0:
         lignes.append("  … et %d autre(s) valeur(s)" % reste)
@@ -508,32 +650,46 @@ def lignes_resume(nom: str, r: Resume, type_: str) -> List[str]:
     en_tete = "%s : %d valeur(s)" % (nom, r.n) + (", %d sans valeur" % r.sans_valeur if r.sans_valeur else "")
     if not r.n:
         return [en_tete]
-    exact = "min %s  max %s  moyenne %s" % (formater_valeur(type_, r.minimum), formater_valeur(type_, r.maximum),
-                                             formater_valeur("float" if type_ == "int" else type_, r.moyenne()))
-    approche = "  ".join(["p%d ≈ %s" % (q, formater_valeur(type_ if type_ != "int" else "float", r.percentile(q)))
-                         for q in PERCENTILES])
+    exact = "min %s  max %s  moyenne %s" % (
+        formater_valeur(type_, r.minimum),
+        formater_valeur(type_, r.maximum),
+        formater_valeur("float" if type_ == "int" else type_, r.moyenne()),
+    )
+    approche = "  ".join(
+        ["p%d ≈ %s" % (q, formater_valeur(type_ if type_ != "int" else "float", r.percentile(q))) for q in PERCENTILES]
+    )
     return [en_tete, "  " + exact, "  " + approche]
 
 
 def lignes_serie(serie: Serie, avec_barres: bool = True) -> List[str]:
     cases, complete = serie.lignes()
-    lignes = ["série par pas de %s : %d case(s)%s" % (formater_duree(serie.pas / 1e6), len(cases),
-                                                       "" if complete else " (série creuse : intervalle trop grand pour être complété par des zéros)")]
+    lignes = [
+        "série par pas de %s : %d case(s)%s"
+        % (
+            formater_duree(serie.pas / 1e6),
+            len(cases),
+            "" if complete else " (série creuse : intervalle trop grand pour être complété par des zéros)",
+        )
+    ]
     plus_grand = max([n for _, n in cases] + [1])
     largeur = len(str(plus_grand))
     for debut, n in cases:
         barre = "#" * int(round(LARGEUR_BARRE * n / plus_grand)) if avec_barres else ""
         lignes.append("  %s  %*d  %s" % (format_case(debut, serie.pas), largeur, n, barre))
     if serie.hors_plafond:
-        lignes.append("  %d entrée(s) dans des cases au-delà du plafond de %d cases : augmenter le pas (--by) ou max_buckets"
-                      % (serie.hors_plafond, serie.max_buckets))
+        lignes.append(
+            "  %d entrée(s) dans des cases au-delà du plafond de %d cases : augmenter le pas (--by) ou max_buckets"
+            % (serie.hors_plafond, serie.max_buckets)
+        )
     return lignes
 
 
 def lignes_stats(agregat: Agregat, params: ParamStats, types: Mapping[str, str]) -> List[str]:
     """Rendu texte des statistiques (stdout) : total, comptages, résumés, série."""
-    lignes = ["%d entrée(s) comptée(s)" % agregat.entrees + (
-        ", dont %d sans date valide (hors série)" % agregat.sans_date if agregat.sans_date else "")]
+    lignes = [
+        "%d entrée(s) comptée(s)" % agregat.entrees
+        + (", dont %d sans date valide (hors série)" % agregat.sans_date if agregat.sans_date else "")
+    ]
     for nom in params.count_by:
         lignes.append("")
         lignes.extend(lignes_frequences(nom, agregat.frequences[nom], types[nom], params.top))
@@ -546,8 +702,9 @@ def lignes_stats(agregat: Agregat, params: ParamStats, types: Mapping[str, str])
     return lignes
 
 
-def ecrire_csv_stats(agregat: Agregat, params: ParamStats, types: Mapping[str, str], sortie: TextIO,
-                     entete: bool = True) -> int:
+def ecrire_csv_stats(
+    agregat: Agregat, params: ParamStats, types: Mapping[str, str], sortie: TextIO, entete: bool = True
+) -> int:
     """CSV long `section,champ,cle,valeur,erreur_max` (sections de `SECTIONS_CSV`) ; rend le nombre de lignes.
 
     `frequence` : les `top` valeurs ; `valeur` est le compte (un minorant, à `erreur_max` près, si le champ
@@ -568,8 +725,9 @@ def ecrire_csv_stats(agregat: Agregat, params: ParamStats, types: Mapping[str, s
         lignes.append(["resume", _texte_csv(nom), "n", r.n, ""])
         lignes.append(["sans_valeur", _texte_csv(nom), "", r.sans_valeur, ""])
         if r.n:
-            for cle, valeur in [("min", r.minimum), ("max", r.maximum), ("moyenne", r.moyenne())] + \
-                    [("p%d" % q, r.percentile(q)) for q in PERCENTILES]:
+            for cle, valeur in [("min", r.minimum), ("max", r.maximum), ("moyenne", r.moyenne())] + [
+                ("p%d" % q, r.percentile(q)) for q in PERCENTILES
+            ]:
                 lignes.append(["resume", _texte_csv(nom), cle, valeur, ""])
     if agregat.serie is not None:
         cases, _ = agregat.serie.lignes()
@@ -586,15 +744,21 @@ def ecrire_csv_stats(agregat: Agregat, params: ParamStats, types: Mapping[str, s
 def lignes_bilan_stats(bilan: Bilan, agregat: Agregat, periode: bool = False) -> List[str]:
     """Bilan de `stats` (stderr) : entrées comptées, sans date, champs invalides, approximations."""
     total = bilan.total
-    lignes = ["%d entrée(s) comptée(s) sur %d lue(s), dans %d fichier(s)"
-              % (agregat.entrees, total.entrees, len(bilan.fichiers))]
+    lignes = [
+        "%d entrée(s) comptée(s) sur %d lue(s), dans %d fichier(s)"
+        % (agregat.entrees, total.entrees, len(bilan.fichiers))
+    ]
     if agregat.sans_date:
-        lignes.append("%d entrée(s) retenue(s) sans date valide : %s" % (
-            agregat.sans_date, "exclues de la période" if periode else "comptées, mais hors de la série"))
+        lignes.append(
+            "%d entrée(s) retenue(s) sans date valide : %s"
+            % (agregat.sans_date, "exclues de la période" if periode else "comptées, mais hors de la série")
+        )
     invalides = {nom: n for nom, n in total.invalides.items() if n}
     if invalides:
-        lignes.append("valeurs invalides (devenues « sans valeur », sur toutes les entrées lues) : %s"
-                      % ", ".join(["%s : %d" % kv for kv in sorted(invalides.items())]))
+        lignes.append(
+            "valeurs invalides (devenues « sans valeur », sur toutes les entrées lues) : %s"
+            % ", ".join(["%s : %d" % kv for kv in sorted(invalides.items())])
+        )
     approchees = [nom for nom, f in agregat.frequences.items() if f.approx]
     if approchees:
         lignes.append("comptes approchés (plus de valeurs distinctes que max_keys) : %s" % ", ".join(approchees))
@@ -602,6 +766,7 @@ def lignes_bilan_stats(bilan: Bilan, agregat: Agregat, periode: bool = False) ->
 
 
 # ------------------------------------------------------------------ synthèse (report)
+
 
 def lignes_detections_synthese(syn: Synthese, couleur: bool = False, details: bool = False) -> List[str]:
     """Section « anomalies » du rapport : par règle, total exact puis détections gardées, puis incomplets."""
@@ -615,15 +780,17 @@ def lignes_detections_synthese(syn: Synthese, couleur: bool = False, details: bo
             lignes.append("  " + ligne_detection(d, syn.cles, syn.fichiers_courts, syn.avec_ms, couleur, details))
         reste = syn.tronquees(nom)
         if reste:
-            lignes.append("  … et %d autre(s) (liste complète : analyseur_logs anomalies --rule %s --format csv)"
-                          % (reste, nom))
+            lignes.append(
+                "  … et %d autre(s) (liste complète : analyseur_logs anomalies --rule %s --format csv)" % (reste, nom)
+            )
     for nom in syn.regles_anomalies:
         liste = syn.incomplets.get(nom, [])
         total = syn.totaux_incomplets.get(nom, 0)
         if total:
             lignes.append("%s : %d incomplet(s) (délai encore ouvert à la fin des fichiers)" % (nom, total))
-            lignes.extend(["  " + ligne_detection(d, syn.cles, syn.fichiers_courts, syn.avec_ms, couleur, details)
-                           for d in liste])
+            lignes.extend(
+                ["  " + ligne_detection(d, syn.cles, syn.fichiers_courts, syn.avec_ms, couleur, details) for d in liste]
+            )
             if total > len(liste):
                 lignes.append("  … et %d autre(s)" % (total - len(liste)))
     return lignes
@@ -633,23 +800,26 @@ def lignes_bilan_synthese(syn: Synthese) -> List[str]:
     """Bilan complet du rapport : statistiques puis anomalies (sans doublon des lignes de diagnostic)."""
     lignes = lignes_bilan_stats(syn.bilan, syn.agregat, syn.periode)
     if syn.regles_anomalies:
-        anomalies = lignes_bilan_anomalies(syn.bilan, syn.totaux, syn.totaux_incomplets, syn.evictions,
-                                           syn.debordements, syn.then_seuls)
+        anomalies = lignes_bilan_anomalies(
+            syn.bilan, syn.totaux, syn.totaux_incomplets, syn.evictions, syn.debordements, syn.then_seuls
+        )
         diagnostic = set(lignes_diagnostic(syn.bilan))
-        lignes.extend([l for l in anomalies[1:] if l not in diagnostic])   # [0] répète le total des entrées lues
+        lignes.extend([l for l in anomalies[1:] if l not in diagnostic])  # [0] répète le total des entrées lues
     return lignes
 
 
 def lignes_provenance(p: Provenance) -> List[str]:
     """Bloc « Provenance » du rapport texte : de quoi refaire la même exécution."""
-    lignes = ["== Provenance ==",
-              "outil : %s (Python %s)" % (nettoyer(p.outil), nettoyer(p.python)),
-              "généré le : %s" % nettoyer(p.genere_le),
-              "profil : %s (grammaire %d)" % (nettoyer(p.profil), p.grammaire),
-              "empreinte SHA-256 du profil : %s" % nettoyer(p.profil_sha256),
-              "dossier : %s" % nettoyer(p.dossier),
-              "commande : %s" % nettoyer(p.commande),
-              "fichiers : %d (%d octets)" % (len(p.fichiers), p.octets_total)]
+    lignes = [
+        "== Provenance ==",
+        "outil : %s (Python %s)" % (nettoyer(p.outil), nettoyer(p.python)),
+        "généré le : %s" % nettoyer(p.genere_le),
+        "profil : %s (grammaire %d)" % (nettoyer(p.profil), p.grammaire),
+        "empreinte SHA-256 du profil : %s" % nettoyer(p.profil_sha256),
+        "dossier : %s" % nettoyer(p.dossier),
+        "commande : %s" % nettoyer(p.commande),
+        "fichiers : %d (%d octets)" % (len(p.fichiers), p.octets_total),
+    ]
     for f in p.fichiers:
         modifie = ", modifié le %s" % nettoyer(f.modifie) if f.modifie else ""
         lignes.append("  %s : %d octets%s" % (nettoyer(f.chemin), f.octets, modifie))
@@ -658,11 +828,19 @@ def lignes_provenance(p: Provenance) -> List[str]:
 
 def lignes_csv_provenance(p: Provenance) -> List[List[Any]]:
     """Lignes de la section `provenance` du CSV du rapport (mêmes 5 colonnes que le reste)."""
-    champs = [("outil", p.outil), ("python", p.python), ("genere_le", p.genere_le), ("dossier", p.dossier),
-              ("commande", p.commande), ("profil", p.profil), ("profil_sha256", p.profil_sha256),
-              ("grammaire", p.grammaire)]
-    lignes = [["provenance", "", cle, _texte_csv(valeur) if isinstance(valeur, str) else valeur, ""]
-              for cle, valeur in champs]  # type: List[List[Any]]
+    champs = [
+        ("outil", p.outil),
+        ("python", p.python),
+        ("genere_le", p.genere_le),
+        ("dossier", p.dossier),
+        ("commande", p.commande),
+        ("profil", p.profil),
+        ("profil_sha256", p.profil_sha256),
+        ("grammaire", p.grammaire),
+    ]
+    lignes = [
+        ["provenance", "", cle, _texte_csv(valeur) if isinstance(valeur, str) else valeur, ""] for cle, valeur in champs
+    ]  # type: List[List[Any]]
     for f in p.fichiers:
         lignes.append(["provenance", "fichier", _texte_csv(f.chemin), f.octets, ""])
         if f.modifie:
@@ -680,7 +858,10 @@ def lignes_regles_entree(syn: Synthese) -> List[str]:
 def lignes_rapport(syn: Synthese, couleur: bool = False, details: bool = False) -> List[str]:
     """Rapport texte : en-tête, bilan, statistiques, anomalies."""
     entete = "Rapport — profil « %s » — %d fichier(s) : %s" % (
-        nettoyer(syn.profil), len(syn.bilan.fichiers), ", ".join([nettoyer(n) for n in syn.fichiers_courts]))
+        nettoyer(syn.profil),
+        len(syn.bilan.fichiers),
+        ", ".join([nettoyer(n) for n in syn.fichiers_courts]),
+    )
     lignes = [entete, ""]
     if syn.provenance is not None:
         lignes.extend(lignes_provenance(syn.provenance))
@@ -703,7 +884,7 @@ def ecrire_csv_synthese(syn: Synthese, sortie: TextIO) -> int:
     ecrivain = csv.writer(sortie, lineterminator="\n")
     if syn.provenance is None:
         n = ecrire_csv_stats(syn.agregat, syn.params, syn.types, sortie)
-    else:   # l'en-tête reste la première ligne ; la provenance vient juste après, avant les statistiques
+    else:  # l'en-tête reste la première ligne ; la provenance vient juste après, avant les statistiques
         ecrivain.writerow(["section", "champ", "cle", "valeur", "erreur_max"])
         provenance = lignes_csv_provenance(syn.provenance)
         ecrivain.writerows(provenance)
@@ -716,9 +897,14 @@ def ecrire_csv_synthese(syn: Synthese, sortie: TextIO) -> int:
         lignes.append(["anomalie_total", _texte_csv(nom), "incomplets", syn.totaux_incomplets.get(nom, 0), ""])
         for d in syn.detections.get(nom, []) + syn.incomplets.get(nom, []):
             localisation = _localisation(d, syn.fichiers_courts, True)
-            cle = ";".join([formater_date(horodatage_de(d.debut), syn.avec_ms),
-                            formater_date(horodatage_de(d.fin), syn.avec_ms), cle_texte(d, syn.cles, syn.avec_ms),
-                            localisation])
+            cle = ";".join(
+                [
+                    formater_date(horodatage_de(d.debut), syn.avec_ms),
+                    formater_date(horodatage_de(d.fin), syn.avec_ms),
+                    cle_texte(d, syn.cles, syn.avec_ms),
+                    localisation,
+                ]
+            )
             lignes.append(["anomalie", _texte_csv(nom), _texte_csv(cle), d.genre, ""])
     ecrivain.writerows(lignes)
     return n + len(lignes)
@@ -726,7 +912,7 @@ def ecrire_csv_synthese(syn: Synthese, sortie: TextIO) -> int:
 
 # ------------------------------------------------------------------ pré-analyse
 
-_COULEURS_VERDICT = {OK: "32", KO: "31", INCERTAIN: "33"}   # vert, rouge, jaune : le mot est toujours écrit aussi
+_COULEURS_VERDICT = {OK: "32", KO: "31", INCERTAIN: "33"}  # vert, rouge, jaune : le mot est toujours écrit aussi
 
 
 def _verdict_colore(statut: str, couleur: bool) -> str:
@@ -734,8 +920,9 @@ def _verdict_colore(statut: str, couleur: bool) -> str:
     return "\x1b[%sm%s\x1b[0m" % (_COULEURS_VERDICT[statut], marque) if couleur else marque
 
 
-def position_texte(position: Tuple[int, Optional[int], Optional[int]], fichiers_courts: Sequence[str],
-                    avec_ms: bool, debut: bool) -> str:
+def position_texte(
+    position: Tuple[int, Optional[int], Optional[int]], fichiers_courts: Sequence[str], avec_ms: bool, debut: bool
+) -> str:
     t, fichier, ligne = position
     date = formater_date(horodatage_de(t), avec_ms)
     if fichier is None or ligne is None:
@@ -779,8 +966,11 @@ def raison_verdict(v: Verdict) -> str:
             if n:
                 texte += ", aucun%s n'est permis%s" % (e, e)
         else:
-            texte += ", %d au plus %s permis%s" % (c.seuil, accord(c.seuil, "est", "sont"),
-                                                  e + accord(c.seuil, "", "s") if feminin else "")
+            texte += ", %d au plus %s permis%s" % (
+                c.seuil,
+                accord(c.seuil, "est", "sont"),
+                e + accord(c.seuil, "", "s") if feminin else "",
+            )
     else:
         texte += ", au moins %d attendu%s" % (c.seuil, e + accord(c.seuil, "", "s"))
     if v.trous:
@@ -790,12 +980,17 @@ def raison_verdict(v: Verdict) -> str:
             texte += " (le plus long : %s)" % formater_duree_arrondie(max(d for d, _, _ in v.plus_longs) / 1e6)
     if v.incomplets:
         texte += " ; %d %s non compté%s (délai encore ouvert à la fin des fichiers)" % (
-            v.incomplets, accord(v.incomplets, "incomplet", "incomplets"), accord(v.incomplets, "", "s"))
+            v.incomplets,
+            accord(v.incomplets, "incomplet", "incomplets"),
+            accord(v.incomplets, "", "s"),
+        )
     if v.sans_date:
         texte += " ; dont %d sans date valide" % v.sans_date
     if v.statut == INCERTAIN:
-        texte += (" ; résultat incertain : %d %s par la limite de mémoire (augmenter max_groups ou max_pending)"
-                  % (v.pertes, accord(v.pertes, "groupe ou attente perdu", "groupes ou attentes perdus")))
+        texte += " ; résultat incertain : %d %s par la limite de mémoire (augmenter max_groups ou max_pending)" % (
+            v.pertes,
+            accord(v.pertes, "groupe ou attente perdu", "groupes ou attentes perdus"),
+        )
     return texte
 
 
@@ -804,42 +999,73 @@ def titre_controle(v: Verdict) -> str:
     return v.controle.description or v.controle.name
 
 
-def lignes_details(v: Verdict, fichiers_courts: Sequence[str], cles: ClesRegles, avec_ms: bool,
-                    couleur: bool) -> List[str]:
+def lignes_details(
+    v: Verdict, fichiers_courts: Sequence[str], cles: ClesRegles, avec_ms: bool, couleur: bool
+) -> List[str]:
     nom = nettoyer(v.controle.name)
     lignes = []  # type: List[str]
     if v.cas:
-        lignes.append("-- %s : %d cas, %s --" % (nom, v.nombre, "les %d plus anciens" % len(v.cas) if v.reste else "tous"))
+        lignes.append(
+            "-- %s : %d cas, %s --" % (nom, v.nombre, "les %d plus anciens" % len(v.cas) if v.reste else "tous")
+        )
         for t, fichier, ligne, extrait in v.cas:
-            lignes.append("  %s  %s:%d  %s" % (attenuer(formater_date(horodatage_de(t), avec_ms), couleur),
-                                               nettoyer(fichiers_courts[fichier]), ligne, nettoyer(extrait)))
+            lignes.append(
+                "  %s  %s:%d  %s"
+                % (
+                    attenuer(formater_date(horodatage_de(t), avec_ms), couleur),
+                    nettoyer(fichiers_courts[fichier]),
+                    ligne,
+                    nettoyer(extrait),
+                )
+            )
     elif v.detections:
-        lignes.append("-- %s : %d détection(s), %s --"
-                      % (nom, v.nombre, "les %d premières" % len(v.detections) if v.reste else "toutes"))
+        lignes.append(
+            "-- %s : %d détection(s), %s --"
+            % (nom, v.nombre, "les %d premières" % len(v.detections) if v.reste else "toutes")
+        )
         for d in v.detections:
             lignes.append("  " + ligne_detection(d, cles, fichiers_courts, avec_ms, couleur))
     if v.reste:
         lignes.append("  … et %d autre(s)" % v.reste)
     if v.plus_longs:
-        lignes.append("-- %s : %d silence(s), %s --"
-                      % (nom, v.trous, "les %d plus longs" % len(v.plus_longs) if v.trous > len(v.plus_longs) else "tous"))
+        lignes.append(
+            "-- %s : %d silence(s), %s --"
+            % (nom, v.trous, "les %d plus longs" % len(v.plus_longs) if v.trous > len(v.plus_longs) else "tous")
+        )
         for duree, de, a in v.plus_longs:
-            lignes.append("  %s  de %s à %s" % (formater_duree(duree / 1e6),
-                                                position_texte(de, fichiers_courts, avec_ms, True),
-                                                position_texte(a, fichiers_courts, avec_ms, False)))
+            lignes.append(
+                "  %s  de %s à %s"
+                % (
+                    formater_duree(duree / 1e6),
+                    position_texte(de, fichiers_courts, avec_ms, True),
+                    position_texte(a, fichiers_courts, avec_ms, False),
+                )
+            )
     return lignes
 
 
-def lignes_preanalyse(nom_profil: str, verdicts: Sequence[Verdict], fichiers_courts: Sequence[str],
-                      cles: ClesRegles, avec_ms: bool = False, couleur: bool = False,
-                      periode: Optional[Tuple[Optional[int], Optional[int]]] = None,
-                      entrees: int = 0) -> List[str]:
+def lignes_preanalyse(
+    nom_profil: str,
+    verdicts: Sequence[Verdict],
+    fichiers_courts: Sequence[str],
+    cles: ClesRegles,
+    avec_ms: bool = False,
+    couleur: bool = False,
+    periode: Optional[Tuple[Optional[int], Optional[int]]] = None,
+    entrees: int = 0,
+) -> List[str]:
     """Rendu texte de la pré-analyse : un verdict par contrôle, puis le détail des seuls contrôles non OK."""
     lignes = ["== Pré-analyse : %s ==" % nettoyer(nom_profil)]
     if periode is not None and periode[0] is not None and periode[1] is not None:
-        lignes.append("Période : %s → %s (%d fichier(s), %d entrée(s))"
-                      % (formater_date(horodatage_de(periode[0]), avec_ms),
-                         formater_date(horodatage_de(periode[1]), avec_ms), len(fichiers_courts), entrees))
+        lignes.append(
+            "Période : %s → %s (%d fichier(s), %d entrée(s))"
+            % (
+                formater_date(horodatage_de(periode[0]), avec_ms),
+                formater_date(horodatage_de(periode[1]), avec_ms),
+                len(fichiers_courts),
+                entrees,
+            )
+        )
     lignes.append("")
     largeur = max([len(v.controle.name) for v in verdicts] + [1])
     marques = len("[INCERTAIN]") if any(v.statut == INCERTAIN for v in verdicts) else len("[OK]") + 1
@@ -858,8 +1084,10 @@ def lignes_preanalyse(nom_profil: str, verdicts: Sequence[Verdict], fichiers_cou
                 lignes.extend(details)
     ok, ko, incertain = resume(list(verdicts))
     lignes.append("")
-    lignes.append("Verdict : %d KO, %d OK%s sur %d contrôle(s)"
-                  % (ko, ok, ", %d INCERTAIN" % incertain if incertain else "", len(verdicts)))
+    lignes.append(
+        "Verdict : %d KO, %d OK%s sur %d contrôle(s)"
+        % (ko, ok, ", %d INCERTAIN" % incertain if incertain else "", len(verdicts))
+    )
     return lignes
 
 
@@ -878,30 +1106,66 @@ def ecrire_csv_preanalyse(syn: SynthesePreanalyse, sortie: TextIO) -> int:
     for v in syn.verdicts:
         c = v.controle
         nom = _texte_csv(c.name)
-        for cle, valeur in (("type", c.kind), ("verdict", v.statut), ("cas", v.nombre), ("seuil", c.seuil),
-                            ("silences", v.trous), ("incomplets", v.incomplets), ("sans_date", v.sans_date),
-                            ("pertes", v.pertes), ("raison", raison_verdict(v))):
+        for cle, valeur in (
+            ("type", c.kind),
+            ("verdict", v.statut),
+            ("cas", v.nombre),
+            ("seuil", c.seuil),
+            ("silences", v.trous),
+            ("incomplets", v.incomplets),
+            ("sans_date", v.sans_date),
+            ("pertes", v.pertes),
+            ("raison", raison_verdict(v)),
+        ):
             lignes.append(["controle", nom, cle, valeur, ""])
         for t, fichier, ligne, extrait in v.cas:
-            lignes.append(["cas", nom, _texte_csv("%s;%s:%d" % (formater_date(horodatage_de(t), syn.avec_ms),
-                                                                syn.fichiers_courts[fichier], ligne)),
-                           _texte_csv(extrait), ""])
+            lignes.append(
+                [
+                    "cas",
+                    nom,
+                    _texte_csv(
+                        "%s;%s:%d" % (formater_date(horodatage_de(t), syn.avec_ms), syn.fichiers_courts[fichier], ligne)
+                    ),
+                    _texte_csv(extrait),
+                    "",
+                ]
+            )
         for d in v.detections:
-            cle = ";".join([formater_date(horodatage_de(d.debut), syn.avec_ms),
-                            formater_date(horodatage_de(d.fin), syn.avec_ms), cle_texte(d, syn.cles, syn.avec_ms),
-                            _localisation(d, syn.fichiers_courts, True)])
+            cle = ";".join(
+                [
+                    formater_date(horodatage_de(d.debut), syn.avec_ms),
+                    formater_date(horodatage_de(d.fin), syn.avec_ms),
+                    cle_texte(d, syn.cles, syn.avec_ms),
+                    _localisation(d, syn.fichiers_courts, True),
+                ]
+            )
             lignes.append(["detection", nom, _texte_csv(cle), d.genre, ""])
         for duree, de, a in v.plus_longs:
-            lignes.append(["silence", nom, _texte_csv("%s;%s" % (position_texte(de, syn.fichiers_courts, syn.avec_ms, True),
-                                                                position_texte(a, syn.fichiers_courts, syn.avec_ms, False))),
-                           duree / 1e6, ""])
+            lignes.append(
+                [
+                    "silence",
+                    nom,
+                    _texte_csv(
+                        "%s;%s"
+                        % (
+                            position_texte(de, syn.fichiers_courts, syn.avec_ms, True),
+                            position_texte(a, syn.fichiers_courts, syn.avec_ms, False),
+                        )
+                    ),
+                    duree / 1e6,
+                    "",
+                ]
+            )
     ok, ko, incertain = resume(syn.verdicts)
-    lignes.extend([["resume", "", "ok", ok, ""], ["resume", "", "ko", ko, ""], ["resume", "", "incertain", incertain, ""]])
+    lignes.extend(
+        [["resume", "", "ok", ok, ""], ["resume", "", "ko", ko, ""], ["resume", "", "incertain", incertain, ""]]
+    )
     ecrivain.writerows(lignes)
     return len(lignes)
 
 
 # ------------------------------------------------------------------ trajectoires
+
 
 def _distance(valeur: float, unite: str) -> str:
     return "%s %s" % (("%.3f" % valeur).rstrip("0").rstrip(".") or "0", unite)
@@ -913,30 +1177,51 @@ def lignes_trajectoires(scene: Any, avec_ms: bool = False) -> List[str]:
         lignes = ["aucune position lue"]
     else:
         largeur = max(len(nettoyer(e.nom)) for e in scene.entites)
-        lignes = ["%s  %s → %s  %d position(s), %d gardée(s) pour l'affichage, %d morceau(x), portée %s"
-                  % (nettoyer(e.nom).ljust(largeur), formater_date(horodatage_de(e.debut), avec_ms),
-                     formater_date(horodatage_de(e.fin), avec_ms), e.positions, len(e.reduction.points()), e.segments,
-                     _distance(e.portee, scene.unite)) for e in scene.entites]
+        lignes = [
+            "%s  %s → %s  %d position(s), %d gardée(s) pour l'affichage, %d morceau(x), portée %s"
+            % (
+                nettoyer(e.nom).ljust(largeur),
+                formater_date(horodatage_de(e.debut), avec_ms),
+                formater_date(horodatage_de(e.fin), avec_ms),
+                e.positions,
+                len(e.reduction.points()),
+                e.segments,
+                _distance(e.portee, scene.unite),
+            )
+            for e in scene.entites
+        ]
     if scene.portee_cones is not None:
         par_type = {}  # type: Dict[Optional[str], int]
         for c in scene.cones:
             par_type[c.type] = par_type.get(c.type, 0) + 1
         libelles = {cle: libelle for cle, libelle, _ in scene.types_cones}
-        detail = ", ".join("%s : %d" % (nettoyer(libelles.get(cle, cle) or "sans type"), n) for cle, n in par_type.items())
-        lignes.append("%d cône(s) (portée %s)%s" % (len(scene.cones), _distance(scene.portee_cones, scene.unite),
-                                                     " — " + detail if detail else ""))
+        detail = ", ".join(
+            "%s : %d" % (nettoyer(libelles.get(cle, cle) or "sans type"), n) for cle, n in par_type.items()
+        )
+        lignes.append(
+            "%d cône(s) (portée %s)%s"
+            % (len(scene.cones), _distance(scene.portee_cones, scene.unite), " — " + detail if detail else "")
+        )
     return lignes
 
 
 def lignes_bilan_trajectoires(scene: Any, bilan: Bilan) -> List[str]:
-    lignes = ["%d entité(s), %d cône(s) dans %d fichier(s) — %d entrée(s) lue(s)"
-              % (len(scene.entites), len(scene.cones), len(bilan.fichiers), bilan.total.entrees)]
-    for n, texte in ((scene.positions_incompletes, "position(s) incomplète(s) ignorée(s) (identifiant ou coordonnée "
-                                                    "absent ou invalide)"),
-                     (scene.entites_ignorees, "entité(s) au-delà de max_entities ignorée(s) (%d position(s))"
-                      % scene.positions_ignorees),
-                     (scene.cones_incomplets, "cône(s) incomplet(s) ignoré(s) (angle ou type absent ou invalide)"),
-                     (scene.cones_ignores, "cône(s) au-delà de max_cones ignoré(s)")):
+    lignes = [
+        "%d entité(s), %d cône(s) dans %d fichier(s) — %d entrée(s) lue(s)"
+        % (len(scene.entites), len(scene.cones), len(bilan.fichiers), bilan.total.entrees)
+    ]
+    for n, texte in (
+        (
+            scene.positions_incompletes,
+            "position(s) incomplète(s) ignorée(s) (identifiant ou coordonnée absent ou invalide)",
+        ),
+        (
+            scene.entites_ignorees,
+            "entité(s) au-delà de max_entities ignorée(s) (%d position(s))" % scene.positions_ignorees,
+        ),
+        (scene.cones_incomplets, "cône(s) incomplet(s) ignoré(s) (angle ou type absent ou invalide)"),
+        (scene.cones_ignores, "cône(s) au-delà de max_cones ignoré(s)"),
+    ):
         if n:
             lignes.append("%d %s" % (n, texte))
     return lignes + lignes_diagnostic(bilan)
@@ -947,7 +1232,15 @@ def ecrire_csv_trajectoires(scene: Any, sortie: TextIO, avec_ms: bool = False) -
     ecrivain = csv.writer(sortie, lineterminator="\n")
     ecrivain.writerow(["entite", "debut", "fin", "positions", "gardees", "morceaux", "portee_" + scene.unite])
     for e in scene.entites:
-        ecrivain.writerow([_texte_csv(e.nom), formater_date(horodatage_de(e.debut), avec_ms),
-                           formater_date(horodatage_de(e.fin), avec_ms), e.positions, len(e.reduction.points()),
-                           e.segments, "%.3f" % e.portee])
+        ecrivain.writerow(
+            [
+                _texte_csv(e.nom),
+                formater_date(horodatage_de(e.debut), avec_ms),
+                formater_date(horodatage_de(e.fin), avec_ms),
+                e.positions,
+                len(e.reduction.points()),
+                e.segments,
+                "%.3f" % e.portee,
+            ]
+        )
     return len(scene.entites)

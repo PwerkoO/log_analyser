@@ -1,4 +1,5 @@
 """Tests des routes de l'onglet Règles (analyseur_logs.api : /api/regles…)."""
+
 import datetime
 import json
 import os
@@ -28,8 +29,9 @@ class Base(unittest.TestCase):
         os.mkdir(self.dossier)
         self.chemin = os.path.join(self.dossier, "exemple.json")
         shutil.copy(EXEMPLE, self.chemin)
-        self.api = Api({"HOME": self.tmp.name, "SENTINELLE_PROFILS": self.dossier},
-                       Reglages(processus=1, dossier=self.tmp.name))
+        self.api = Api(
+            {"HOME": self.tmp.name, "SENTINELLE_PROFILS": self.dossier}, Reglages(processus=1, dossier=self.tmp.name)
+        )
         self.api.maintenant = lambda: datetime.datetime(2026, 12, 22, 3, 4)
 
     def tearDown(self) -> None:
@@ -54,7 +56,9 @@ class TestOuvrir(Base):
         vue = self.ouvrir()
         self.assertTrue(vue["valide"] and vue["modifiable"] and vue["lisible"])
         self.assertEqual(vue["chemin"], self.chemin)
-        self.assertEqual([r["nom"] for r in vue["regles"]][:3], ["extraire-requete", "extraire-mesures", "erreur-lente"])
+        self.assertEqual(
+            [r["nom"] for r in vue["regles"]][:3], ["extraire-requete", "extraire-mesures", "erreur-lente"]
+        )
         self.assertEqual(vue["regles"][3]["kind"], "window")
         self.assertEqual(vue["regles"][2]["en_clair"]["texte"], "Règle « erreur-lente »")
         self.assertEqual(vue["texte"], self.lire())
@@ -72,8 +76,9 @@ class TestOuvrir(Base):
         vue = self.ouvrir(self.chemin)
         self.assertTrue(vue["modifiable"], vue.get("raison"))
         texte = self.lire().replace('"count": 5', '"count": 6')
-        reponse = self.appeler("POST", "/api/regles/enregistrer", {"profil": self.chemin, "sha256": vue["sha256"],
-                                                                   "texte": texte})
+        reponse = self.appeler(
+            "POST", "/api/regles/enregistrer", {"profil": self.chemin, "sha256": vue["sha256"], "texte": texte}
+        )
         self.assertEqual(reponse.code, 200, reponse.donnees)
         self.assertEqual(self.lire(), texte)
 
@@ -103,15 +108,21 @@ class TestOuvrir(Base):
 class TestVerifier(Base):
     def test_regles_editees_converties_et_racontees(self) -> None:
         regles = [r["json"] for r in self.ouvrir()["regles"]]
-        regles[2] = {"name": "erreur-lente", "match": {"all": [
-            {"feuille": {"field": "level", "op": "equals", "valeur": "ERROR"}},
-            {"feuille": {"field": "duree", "op": "gte", "valeur": "2s"}},
-            {"feuille": {"field": "code", "op": "gte", "valeur": "500"}}]}}
+        regles[2] = {
+            "name": "erreur-lente",
+            "match": {
+                "all": [
+                    {"feuille": {"field": "level", "op": "equals", "valeur": "ERROR"}},
+                    {"feuille": {"field": "duree", "op": "gte", "valeur": "2s"}},
+                    {"feuille": {"field": "code", "op": "gte", "valeur": "500"}},
+                ]
+            },
+        }
         reponse = self.appeler("POST", "/api/regles/verifier", {"profil": "exemple", "regles": regles})
         self.assertEqual(reponse.code, 200, reponse.donnees)
         self.assertEqual(reponse.donnees["regles"][2]["json"]["match"]["all"][2], {"field": "code", "gte": 500})
         self.assertIn("« code » ≥ 500", json.dumps(reponse.donnees["regles"][2]["en_clair"], ensure_ascii=False))
-        self.assertNotEqual(reponse.donnees["texte"], self.lire())   # rien n'est écrit par une vérification
+        self.assertNotEqual(reponse.donnees["texte"], self.lire())  # rien n'est écrit par une vérification
         self.assertEqual(self.lire(), lire_fichier(EXEMPLE))
 
     def test_erreurs_avec_leur_chemin(self) -> None:
@@ -120,7 +131,9 @@ class TestVerifier(Base):
         regles.append({"name": "x", "match": {"feuille": {"field": "message", "op": "regex", "valeur": "("}}})
         reponse = self.appeler("POST", "/api/regles/verifier", {"profil": "exemple", "regles": regles})
         self.assertEqual(reponse.code, 422)
-        self.assertEqual([e["champ"] for e in reponse.donnees["erreurs"]], ["rules[2].match.gte", "rules[6].match.regex"])
+        self.assertEqual(
+            [e["champ"] for e in reponse.donnees["erreurs"]], ["rules[2].match.gte", "rules[6].match.regex"]
+        )
 
     def test_renommer_une_regle_citee_ailleurs_refuse(self) -> None:
         texte = self.lire()
@@ -153,44 +166,52 @@ class TestEnregistrer(Base):
     def test_enregistre_puis_conflit(self) -> None:
         vue = self.ouvrir()
         origine = self.lire()
-        regles = [r["json"] for r in vue["regles"]][:3]   # sans fenêtre ni séquences
-        reponse = self.appeler("POST", "/api/regles/enregistrer", {"profil": "exemple", "sha256": vue["sha256"],
-                                                                   "regles": regles})
+        regles = [r["json"] for r in vue["regles"]][:3]  # sans fenêtre ni séquences
+        reponse = self.appeler(
+            "POST", "/api/regles/enregistrer", {"profil": "exemple", "sha256": vue["sha256"], "regles": regles}
+        )
         self.assertEqual(reponse.code, 200, reponse.donnees)
         self.assertEqual(reponse.donnees["sauvegarde"], self.chemin + ".2026-12-22-0304.bak")
-        self.assertEqual([r["nom"] for r in reponse.donnees["regles"]], ["extraire-requete", "extraire-mesures", "erreur-lente"])
+        self.assertEqual(
+            [r["nom"] for r in reponse.donnees["regles"]], ["extraire-requete", "extraire-mesures", "erreur-lente"]
+        )
         self.assertEqual(len(json.loads(self.lire())["rules"]), 3)
         with open(reponse.donnees["sauvegarde"], encoding="utf-8") as f:
             self.assertEqual(f.read(), origine)
         # Deuxième enregistrement avec l'ancienne empreinte : le fichier a changé entre-temps.
-        reponse = self.appeler("POST", "/api/regles/enregistrer", {"profil": "exemple", "sha256": vue["sha256"],
-                                                                   "regles": regles[:1]})
+        reponse = self.appeler(
+            "POST", "/api/regles/enregistrer", {"profil": "exemple", "sha256": vue["sha256"], "regles": regles[:1]}
+        )
         self.assertEqual(reponse.code, 409)
         self.assertEqual(len(json.loads(self.lire())["rules"]), 3)
 
     def test_profil_refuse_rien_n_est_ecrit(self) -> None:
         vue = self.ouvrir()
-        reponse = self.appeler("POST", "/api/regles/enregistrer", {"profil": "exemple", "sha256": vue["sha256"],
-                                                                   "texte": '{"version": 1}'})
+        reponse = self.appeler(
+            "POST", "/api/regles/enregistrer", {"profil": "exemple", "sha256": vue["sha256"], "texte": '{"version": 1}'}
+        )
         self.assertEqual(reponse.code, 422)
         self.assertEqual(self.lire(), vue["texte"])
         self.assertEqual(os.listdir(self.dossier), ["exemple.json"])
 
     def test_lecture_seule_par_chemin(self) -> None:
         vue = self.ouvrir(EXEMPLE)
-        reponse = self.appeler("POST", "/api/regles/enregistrer", {"profil": EXEMPLE, "sha256": vue["sha256"],
-                                                                   "texte": vue["texte"]})
+        reponse = self.appeler(
+            "POST", "/api/regles/enregistrer", {"profil": EXEMPLE, "sha256": vue["sha256"], "texte": vue["texte"]}
+        )
         self.assertEqual(reponse.code, 403)
 
     def test_lecture_seule_avant_validation(self) -> None:
         vue = self.ouvrir(EXEMPLE)
-        reponse = self.appeler("POST", "/api/regles/enregistrer", {"profil": EXEMPLE, "sha256": vue["sha256"],
-                                                                   "texte": "{"})
+        reponse = self.appeler(
+            "POST", "/api/regles/enregistrer", {"profil": EXEMPLE, "sha256": vue["sha256"], "texte": "{"}
+        )
         self.assertEqual(reponse.code, 403)
 
     def test_autre_travail_en_cours(self) -> None:
         import threading
         from unittest import mock
+
         bloque = threading.Event()
         with mock.patch("analyseur_logs.api.tache_recherche", side_effect=lambda f, r, ctx: bloque.wait(5)):
             corps = {"profil": "exemple", "texte": self.lire(), "regle": "erreur-lente", "files": [SIMPLE]}
@@ -214,7 +235,10 @@ class TestTester(Base):
         regles = [r["json"] for r in self.ouvrir()["regles"]]
         avant = self.lancer_test(regles=regles, regle="erreur-lente")
         self.assertEqual(avant["statut"], "termine", avant)
-        regles[2] = {"name": "erreur-lente", "match": {"feuille": {"field": "level", "op": "equals", "valeur": "ERROR"}}}
+        regles[2] = {
+            "name": "erreur-lente",
+            "match": {"feuille": {"field": "level", "op": "equals", "valeur": "ERROR"}},
+        }
         apres = self.lancer_test(regles=regles, regle="erreur-lente")
         self.assertGreater(apres["resultat"]["retenues"], avant["resultat"]["retenues"])
         self.assertLessEqual(apres["resultat"]["total"], 20)
@@ -236,14 +260,28 @@ class TestTester(Base):
         self.assertEqual(travail["statut"], "erreur")
 
     def test_demandes_refusees(self) -> None:
-        self.assertEqual(self.appeler("POST", "/api/regles/tester", {"profil": "exemple", "texte": self.lire(),
-                                                                    "files": [SIMPLE]}).code, 400)
-        reponse = self.appeler("POST", "/api/regles/tester", {"profil": "exemple", "texte": self.lire(),
-                                                             "regle": "erreur-lente", "files": [SIMPLE], "from": "2026-13-01"})
+        self.assertEqual(
+            self.appeler(
+                "POST", "/api/regles/tester", {"profil": "exemple", "texte": self.lire(), "files": [SIMPLE]}
+            ).code,
+            400,
+        )
+        reponse = self.appeler(
+            "POST",
+            "/api/regles/tester",
+            {
+                "profil": "exemple",
+                "texte": self.lire(),
+                "regle": "erreur-lente",
+                "files": [SIMPLE],
+                "from": "2026-13-01",
+            },
+        )
         self.assertEqual(reponse.code, 400)
         self.assertEqual(reponse.donnees["erreurs"][0]["champ"], "from")
-        reponse = self.appeler("POST", "/api/regles/tester", {"profil": "exemple", "texte": "{", "regle": "x",
-                                                             "files": [SIMPLE]})
+        reponse = self.appeler(
+            "POST", "/api/regles/tester", {"profil": "exemple", "texte": "{", "regle": "x", "files": [SIMPLE]}
+        )
         self.assertEqual(reponse.code, 422)
 
     def test_fichier_vide(self) -> None:

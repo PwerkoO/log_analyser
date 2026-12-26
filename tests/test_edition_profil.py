@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.edition_profil (texte recomposé, saisies typées, enregistrement sûr)."""
+
 import datetime
 import hashlib
 import json
@@ -9,8 +10,17 @@ import unittest
 from unittest import mock
 
 from analyseur_logs.config import charger_profil_texte
-from analyseur_logs.edition_profil import (Conflit, ErreurEdition, cible_modifiable, depuis_editeur, enregistrer,
-                                           nom_sauvegarde, portee_regles, recomposer, scalaire)
+from analyseur_logs.edition_profil import (
+    Conflit,
+    ErreurEdition,
+    cible_modifiable,
+    depuis_editeur,
+    enregistrer,
+    nom_sauvegarde,
+    portee_regles,
+    recomposer,
+    scalaire,
+)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
@@ -41,11 +51,11 @@ class TestRecomposer(unittest.TestCase):
         self.assertEqual(json.loads(nouveau)["rules"], regles)
         # Les autres règles gardent leur texte exact (mise en forme d'origine sur plusieurs lignes).
         d, f, portees = portee_regles(self.texte)
-        self.assertIn(self.texte[portees[0][0]:portees[0][1]], nouveau)
-        self.assertIn(self.texte[portees[5][0]:portees[5][1]], nouveau)
+        self.assertIn(self.texte[portees[0][0] : portees[0][1]], nouveau)
+        self.assertIn(self.texte[portees[5][0] : portees[5][1]], nouveau)
         self.assertIn('    {\n      "name": "erreur-tres-lente",\n      "match": {"all": [', nouveau)
-        self.assertEqual(nouveau[:d], self.texte[:d])          # tout ce qui précède « rules » est intact
-        self.assertTrue(nouveau.endswith(self.texte[f:]))     # et tout ce qui suit
+        self.assertEqual(nouveau[:d], self.texte[:d])  # tout ce qui précède « rules » est intact
+        self.assertTrue(nouveau.endswith(self.texte[f:]))  # et tout ce qui suit
         charger_profil_texte(nouveau)
 
     def test_regle_modifiee_ecrite_comme_les_exemples(self) -> None:
@@ -57,16 +67,20 @@ class TestRecomposer(unittest.TestCase):
         nouveau = recomposer(self.texte, regles)
         differences = [(a, b) for a, b in zip(self.texte.splitlines(), nouveau.splitlines()) if a != b]
         self.assertEqual(len(self.texte.splitlines()), len(nouveau.splitlines()))
-        self.assertEqual([b.strip() for _, b in differences], [
-            r'"code": {"source": "message", "regex": "code=(?P<v>\\S+)", "type": "str"}',
-            '{"field": "duree", "gte": "2s"},'])
+        self.assertEqual(
+            [b.strip() for _, b in differences],
+            [
+                r'"code": {"source": "message", "regex": "code=(?P<v>\\S+)", "type": "str"}',
+                '{"field": "duree", "gte": "2s"},',
+            ],
+        )
 
     def test_ajout_suppression_ordre(self) -> None:
         nouvelle = {"name": "nouvelle", "match": {"contains": "é"}}
         regles = [self.regles[1], self.regles[0], nouvelle] + self.regles[3:]
         nouveau = recomposer(self.texte, regles)
         self.assertEqual(json.loads(nouveau)["rules"], regles)
-        self.assertIn('"match": {"contains": "é"}', nouveau)   # pas d'échappement é
+        self.assertIn('"match": {"contains": "é"}', nouveau)  # pas d'échappement é
         charger_profil_texte(nouveau)
 
     def test_tableau_vide_puis_rempli(self) -> None:
@@ -89,7 +103,7 @@ class TestRecomposer(unittest.TestCase):
         nouveau = recomposer(texte, regles)
         self.assertTrue(nouveau.startswith("﻿{"))
         self.assertFalse(nouveau.endswith("\n"))
-        self.assertNotIn("\n", nouveau.replace("\r\n", ""))   # aucun \n isolé
+        self.assertNotIn("\n", nouveau.replace("\r\n", ""))  # aucun \n isolé
         self.assertEqual(json.loads(nouveau[1:])["rules"], regles)
 
     def test_un_et_un_point_zero_distingues(self) -> None:
@@ -113,7 +127,7 @@ class TestSaisies(unittest.TestCase):
         self.assertEqual(scalaire("0,5", "float"), 0.5)
         self.assertEqual(scalaire("2s", "duration"), "2s")
         self.assertEqual(scalaire("2", "duration"), 2)
-        self.assertEqual(scalaire("abc", "int"), "abc")   # refusé ensuite par la validation, avec son chemin
+        self.assertEqual(scalaire("abc", "int"), "abc")  # refusé ensuite par la validation, avec son chemin
         self.assertEqual(scalaire("1.5", None), 1.5)
         self.assertEqual(scalaire("2026-12-22", "date"), "2026-12-22")
         # Jamais Infinity / NaN dans le JSON écrit, ni d'erreur sur un entier géant : la saisie reste un texte.
@@ -121,50 +135,87 @@ class TestSaisies(unittest.TestCase):
         self.assertEqual(scalaire("1e999", None), "1e999")
         self.assertEqual(scalaire("nan", "float"), "nan")
         geant = "9" * 5000
-        self.assertEqual(scalaire(geant, "int"), geant)   # texte : limite de conversion des grands entiers (3.11+)
+        self.assertEqual(scalaire(geant, "int"), geant)  # texte : limite de conversion des grands entiers (3.11+)
 
     def test_conditions_converties(self) -> None:
-        regles = [{"name": "x", "match": {"all": [
-            {"feuille": {"field": "code", "op": "gte", "valeur": "500"}},
-            {"feuille": {"field": "duree", "op": "gt", "valeur": "2s"}},
-            {"not": {"feuille": {"field": "message", "op": "contains", "valeur": "Timeout", "ignore_case": True}}},
-            {"feuille": {"field": "", "op": "regex", "valeur": "ERR"}},
-            {"feuille": {"field": "level", "op": "in", "valeur": "WARN\n\nERROR\n"}},
-            {"feuille": {"field": "req_id", "op": "exists", "valeur": "false"}},
-            {"any": [{"field": "host", "equals": "deja-dans-la-grammaire"}]},
-        ]}}]
-        attendu = [{"name": "x", "match": {"all": [
-            {"field": "code", "gte": 500},
-            {"field": "duree", "gt": "2s"},
-            {"not": {"field": "message", "contains": "Timeout", "ignore_case": True}},
-            {"regex": "ERR"},
-            {"field": "level", "in": ["WARN", "ERROR"]},
-            {"field": "req_id", "exists": False},
-            {"any": [{"field": "host", "equals": "deja-dans-la-grammaire"}]},
-        ]}}]
+        regles = [
+            {
+                "name": "x",
+                "match": {
+                    "all": [
+                        {"feuille": {"field": "code", "op": "gte", "valeur": "500"}},
+                        {"feuille": {"field": "duree", "op": "gt", "valeur": "2s"}},
+                        {
+                            "not": {
+                                "feuille": {
+                                    "field": "message",
+                                    "op": "contains",
+                                    "valeur": "Timeout",
+                                    "ignore_case": True,
+                                }
+                            }
+                        },
+                        {"feuille": {"field": "", "op": "regex", "valeur": "ERR"}},
+                        {"feuille": {"field": "level", "op": "in", "valeur": "WARN\n\nERROR\n"}},
+                        {"feuille": {"field": "req_id", "op": "exists", "valeur": "false"}},
+                        {"any": [{"field": "host", "equals": "deja-dans-la-grammaire"}]},
+                    ]
+                },
+            }
+        ]
+        attendu = [
+            {
+                "name": "x",
+                "match": {
+                    "all": [
+                        {"field": "code", "gte": 500},
+                        {"field": "duree", "gt": "2s"},
+                        {"not": {"field": "message", "contains": "Timeout", "ignore_case": True}},
+                        {"regex": "ERR"},
+                        {"field": "level", "in": ["WARN", "ERROR"]},
+                        {"field": "req_id", "exists": False},
+                        {"any": [{"field": "host", "equals": "deja-dans-la-grammaire"}]},
+                    ]
+                },
+            }
+        ]
         self.assertEqual(depuis_editeur(regles, self.profil), attendu)
 
     def test_champ_extrait_par_une_regle_editee(self) -> None:
-        regles = [{"name": "e", "match": {"contains": "n="}, "action": "extract",
-                   "fields": {"n": {"source": "message", "regex": "n=(?P<v>\\d+)", "type": "int"}}},
-                  {"name": "s", "kind": "sequence", "mode": "missing", "within": "1s",
-                   "first": {"feuille": {"field": "n", "op": "equals", "valeur": "3"}},
-                   "then": {"feuille": {"field": "n", "op": "equals", "valeur": "4"}}}]
+        regles = [
+            {
+                "name": "e",
+                "match": {"contains": "n="},
+                "action": "extract",
+                "fields": {"n": {"source": "message", "regex": "n=(?P<v>\\d+)", "type": "int"}},
+            },
+            {
+                "name": "s",
+                "kind": "sequence",
+                "mode": "missing",
+                "within": "1s",
+                "first": {"feuille": {"field": "n", "op": "equals", "valeur": "3"}},
+                "then": {"feuille": {"field": "n", "op": "equals", "valeur": "4"}},
+            },
+        ]
         resultat = depuis_editeur(regles, self.profil)
         self.assertEqual(resultat[1]["first"], {"field": "n", "equals": 3})
         self.assertEqual(resultat[1]["then"], {"field": "n", "equals": 4})
-        self.assertEqual(resultat[0], regles[0])   # sans condition à convertir : inchangée
+        self.assertEqual(resultat[0], regles[0])  # sans condition à convertir : inchangée
 
     def test_groupes_de_l_editeur(self) -> None:
         f = lambda v: {"feuille": {"field": "level", "op": "equals", "valeur": v}}
         g = lambda op, *e: {"groupe": {"op": op, "enfants": list(e)}}
         cas = [
-            (g("all", f("A")), {"field": "level", "equals": "A"}),   # une seule condition : sans groupe
+            (g("all", f("A")), {"field": "level", "equals": "A"}),  # une seule condition : sans groupe
             (g("all", f("A"), f("B")), {"all": [{"field": "level", "equals": "A"}, {"field": "level", "equals": "B"}]}),
             (g("not", f("A")), {"not": {"field": "level", "equals": "A"}}),
-            (g("not", f("A"), f("B")), {"not": {"all": [{"field": "level", "equals": "A"}, {"field": "level", "equals": "B"}]}}),
-            (g("all", g("any", f("A"))), {"any": [{"field": "level", "equals": "A"}]}),   # seule la racine s'efface
-            (g("any"), {"any": []}),   # groupe vide : refusé ensuite par la validation, avec son chemin
+            (
+                g("not", f("A"), f("B")),
+                {"not": {"all": [{"field": "level", "equals": "A"}, {"field": "level", "equals": "B"}]}},
+            ),
+            (g("all", g("any", f("A"))), {"any": [{"field": "level", "equals": "A"}]}),  # seule la racine s'efface
+            (g("any"), {"any": []}),  # groupe vide : refusé ensuite par la validation, avec son chemin
         ]
         for saisie, attendu in cas:
             self.assertEqual(depuis_editeur([{"name": "x", "match": saisie}], self.profil)[0]["match"], attendu)
@@ -172,21 +223,31 @@ class TestSaisies(unittest.TestCase):
     def test_action_posee_ou_retiree_selon_les_champs(self) -> None:
         champs = {"n": {"regex": "n=(?P<v>\\d+)", "type": "int"}}
         regle = lambda **k: dict({"_editeur": True, "name": "x", "match": {"contains": "a"}}, **k)
-        self.assertEqual(depuis_editeur([regle(fields=champs)], self.profil)[0],
-                         {"name": "x", "match": {"contains": "a"}, "action": "extract", "fields": champs})
-        self.assertEqual(depuis_editeur([regle(action="extract", fields={})], self.profil)[0],
-                         {"name": "x", "match": {"contains": "a"}})
+        self.assertEqual(
+            depuis_editeur([regle(fields=champs)], self.profil)[0],
+            {"name": "x", "match": {"contains": "a"}, "action": "extract", "fields": champs},
+        )
+        self.assertEqual(
+            depuis_editeur([regle(action="extract", fields={})], self.profil)[0],
+            {"name": "x", "match": {"contains": "a"}},
+        )
         # Une autre action (inconnue ici) n'est jamais retirée en silence : la validation la jugera.
-        self.assertEqual(depuis_editeur([regle(action="autre", fields={})], self.profil)[0],
-                         {"name": "x", "match": {"contains": "a"}, "action": "autre"})
+        self.assertEqual(
+            depuis_editeur([regle(action="autre", fields={})], self.profil)[0],
+            {"name": "x", "match": {"contains": "a"}, "action": "autre"},
+        )
         # Sans marque de l'éditeur (règle en JSON), rien n'est touché.
-        self.assertEqual(depuis_editeur([{"name": "x", "match": {"contains": "a"}, "fields": {}}], self.profil)[0],
-                         {"name": "x", "match": {"contains": "a"}, "fields": {}})
+        self.assertEqual(
+            depuis_editeur([{"name": "x", "match": {"contains": "a"}, "fields": {}}], self.profil)[0],
+            {"name": "x", "match": {"contains": "a"}, "fields": {}},
+        )
 
     def test_formes_abimees_laissees_a_la_validation(self) -> None:
         regles = [3, {"name": "x", "match": {"feuille": {"op": 1}}}, {"name": "y", "match": {"feuille": "a"}}]
-        self.assertEqual(depuis_editeur(regles, self.profil), [3, {"name": "x", "match": {"op": 1}},
-                                                               {"name": "y", "match": {"feuille": "a"}}])
+        self.assertEqual(
+            depuis_editeur(regles, self.profil),
+            [3, {"name": "x", "match": {"op": 1}}, {"name": "y", "match": {"feuille": "a"}}],
+        )
 
 
 class TestEnregistrement(unittest.TestCase):
@@ -233,7 +294,7 @@ class TestEnregistrement(unittest.TestCase):
     def test_lien_vers_un_profil_des_dossiers(self) -> None:
         lien = os.path.join(self.tmp.name, "lien.json")
         os.symlink(self.chemin, lien)
-        self.assertEqual(cible_modifiable(lien, self.env), (self.chemin, ""))   # écrit le fichier de la liste
+        self.assertEqual(cible_modifiable(lien, self.env), (self.chemin, ""))  # écrit le fichier de la liste
 
     def test_raison_dit_comment_faire(self) -> None:
         self.assertIn("n'est pas défini", cible_modifiable("exemple", {})[1])
@@ -285,7 +346,7 @@ class TestEnregistrement(unittest.TestCase):
         self.assertIn("No space left", str(contexte.exception))
         with open(self.chemin, "rb") as f:
             self.assertEqual(f.read(), self.origine)
-        self.assertEqual(os.listdir(self.dossier), ["exemple.json"])   # ni temporaire ni copie .bak
+        self.assertEqual(os.listdir(self.dossier), ["exemple.json"])  # ni temporaire ni copie .bak
 
     def test_bom_d_origine_conserve(self) -> None:
         with open(self.chemin, "wb") as f:

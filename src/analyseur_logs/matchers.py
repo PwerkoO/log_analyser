@@ -12,6 +12,7 @@ regex d'un opérateur `regex` reste sensible à la casse tant que `ignore_case` 
 Les enfants d'un `all` / `any` sont évalués dans l'ordre du profil (court-circuit) :
 mettre en premier le test le moins coûteux ou le plus sélectif.
 """
+
 import re
 from dataclasses import dataclass
 from typing import Any, Callable, List, Optional, Tuple
@@ -25,9 +26,10 @@ Predicat = Callable[[Entree], bool]
 @dataclass(frozen=True)
 class Predicats:
     """Prédicats compilés d'un profil, alignés sur les listes de règles du `Profil`."""
-    entree: Tuple[Predicat, ...]                        # profil.regles_entree
-    fenetres: Tuple[Predicat, ...]                      # profil.fenetres
-    sequences: Tuple[Tuple[Predicat, Predicat], ...]    # (first, then) de profil.sequences
+
+    entree: Tuple[Predicat, ...]  # profil.regles_entree
+    fenetres: Tuple[Predicat, ...]  # profil.fenetres
+    sequences: Tuple[Tuple[Predicat, Predicat], ...]  # (first, then) de profil.sequences
 
 
 def compiler_profil(profil: Profil) -> Predicats:
@@ -56,6 +58,7 @@ def compiler(noeud: Noeud) -> Predicat:
 
 # ------------------------------------------------------------------ logique
 
+
 def _et(ps: List[Predicat]) -> Predicat:
     if len(ps) == 1:
         return ps[0]
@@ -72,6 +75,7 @@ def _et(ps: List[Predicat]) -> Predicat:
             if not p(e):
                 return False
         return True
+
     return tous
 
 
@@ -91,10 +95,12 @@ def _ou(ps: List[Predicat]) -> Predicat:
             if p(e):
                 return True
         return False
+
     return un
 
 
 # ------------------------------------------------------------------- feuilles
+
 
 def _feuille(f: Feuille) -> Predicat:
     if f.type_champ.nom == INCONNU:
@@ -118,9 +124,11 @@ def _feuille(f: Feuille) -> Predicat:
         return rapide
     operation = _operation(f)
     if nom == "_raw":
+
         def sur_raw(e: Entree) -> bool:
             lignes = e.lignes
             return operation(lignes[0] if len(lignes) == 1 else e.raw)
+
         return sur_raw
     if nom == "_line":
         return lambda e: operation(e.lignes[0])
@@ -130,6 +138,7 @@ def _feuille(f: Feuille) -> Predicat:
     def sur_champ(e: Entree) -> bool:
         v = e.champs.get(nom)
         return v is not None and operation(v)
+
     return sur_champ
 
 
@@ -143,28 +152,37 @@ def _feuille_rapide(f: Feuille) -> Optional[Predicat]:
         def regex(e: Entree) -> bool:
             v = e.champs.get(nom)
             return v is not None and recherche(v) is not None
+
         return regex
     if f.ignore_case:
         return None
     if operateur == "contains":
+
         def contient(e: Entree) -> bool:
             v = e.champs.get(nom)
             return v is not None and valeur in v
+
         return contient
     if operateur == "starts_with":
+
         def commence(e: Entree) -> bool:
             v = e.champs.get(nom)
             return v is not None and v.startswith(valeur)
+
         return commence
     if operateur == "ends_with":
+
         def finit(e: Entree) -> bool:
             v = e.champs.get(nom)
             return v is not None and v.endswith(valeur)
+
         return finit
     if operateur == "equals":
+
         def egal(e: Entree) -> bool:
             v = e.champs.get(nom)
             return v is not None and v == valeur
+
         return egal
     if operateur == "in":
         ensemble = frozenset(valeur)
@@ -172,6 +190,7 @@ def _feuille_rapide(f: Feuille) -> Optional[Predicat]:
         def dans(e: Entree) -> bool:
             v = e.champs.get(nom)
             return v is not None and v in ensemble
+
         return dans
     return None
 
@@ -188,28 +207,37 @@ def _feuille_texte_rapide(f: Feuille) -> Optional[Predicat]:
         def regex(e: Entree) -> bool:
             v = (e.raw if len(e.lignes) > 1 else e.lignes[0]) if est_raw else e.lignes[0]
             return recherche(v) is not None
+
         return regex
     if f.ignore_case:
         return None
     if operateur == "contains":
+
         def contient(e: Entree) -> bool:
             v = (e.raw if len(e.lignes) > 1 else e.lignes[0]) if est_raw else e.lignes[0]
             return valeur in v
+
         return contient
     if operateur == "starts_with":
+
         def commence(e: Entree) -> bool:
             v = (e.raw if len(e.lignes) > 1 else e.lignes[0]) if est_raw else e.lignes[0]
             return v.startswith(valeur)
+
         return commence
     if operateur == "ends_with":
+
         def finit(e: Entree) -> bool:
             v = (e.raw if len(e.lignes) > 1 else e.lignes[0]) if est_raw else e.lignes[0]
             return v.endswith(valeur)
+
         return finit
     if operateur == "equals":
+
         def egal(e: Entree) -> bool:
             v = (e.raw if len(e.lignes) > 1 else e.lignes[0]) if est_raw else e.lignes[0]
             return v == valeur
+
         return egal
     if operateur == "in":
         ensemble = frozenset(valeur)
@@ -217,6 +245,7 @@ def _feuille_texte_rapide(f: Feuille) -> Optional[Predicat]:
         def dans(e: Entree) -> bool:
             v = (e.raw if len(e.lignes) > 1 else e.lignes[0]) if est_raw else e.lignes[0]
             return v in ensemble
+
         return dans
     return None
 

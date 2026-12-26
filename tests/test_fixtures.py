@@ -1,4 +1,5 @@
 """Tests de scripts/generer_fixtures.py et de la cohérence des fixtures commitées."""
+
 import contextlib
 import io
 import json
@@ -144,8 +145,7 @@ class TestAttentes(unittest.TestCase):
                 if "taille_entrees" in att:
                     self.assertEqual(len(att["taille_entrees"]), att["entrees"])
                     self.assertLessEqual(sum(att["taille_entrees"]), att["lignes"])
-                    self.assertEqual(sum(att["taille_entrees"]) + att["non_reconnus"]["orpheline"],
-                                     att["lignes"])
+                    self.assertEqual(sum(att["taille_entrees"]) + att["non_reconnus"]["orpheline"], att["lignes"])
 
     def test_profils_et_attentes_correspondent(self) -> None:
         sur_disque = set(n for n in os.listdir(PROFILS_FIXTURES) if n.endswith(".json"))

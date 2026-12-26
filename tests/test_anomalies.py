@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.anomalies : Detecteur sur les fixtures, ordre de constat, fin de flux."""
+
 import datetime
 import json
 import os
@@ -22,10 +23,14 @@ with open(os.path.join(FIXTURES, "attentes.json"), encoding="utf-8") as _f:
     ATTENTES = json.load(_f)["logs"]
 
 
-def detecter(chemins: List[str], regles: Optional[List[str]] = None, texte: Optional[str] = None,
-             reglages: Reglages = Reglages(processus=1),
-             filtre: Optional[FiltreMulti] = None, jusqua: Optional[int] = None
-             ) -> Tuple[List[Detection], List[Detection], Detecteur]:
+def detecter(
+    chemins: List[str],
+    regles: Optional[List[str]] = None,
+    texte: Optional[str] = None,
+    reglages: Reglages = Reglages(processus=1),
+    filtre: Optional[FiltreMulti] = None,
+    jusqua: Optional[int] = None,
+) -> Tuple[List[Detection], List[Detection], Detecteur]:
     """(détections dans l'ordre de constat y compris les manques de fin de flux, incomplets, détecteur)."""
     texte = texte if texte is not None else lire_texte_profil(EXEMPLE)
     with Analyse(chemins, texte, "exemple", reglages, filtre=filtre) as a:
@@ -65,7 +70,7 @@ class TestFixtures(unittest.TestCase):
     def test_ordre_de_constat(self) -> None:
         sorties, _, _ = detecter([fixture("sequence.log")], ["requete-sans-reponse", "requete-repondue"])
         constat = [d.fin for d in sorties]
-        self.assertEqual(constat, sorted(constat))   # croissant sur la date de constat
+        self.assertEqual(constat, sorted(constat))  # croissant sur la date de constat
 
     def test_choix_des_regles(self) -> None:
         sorties, incomplets, detecteur = detecter([fixture("sequence.log")], ["requete-repondue"])
@@ -87,8 +92,12 @@ class TestFlux(unittest.TestCase):
         # fin des fichiers = 19:00:40 ; avec --to 19:00:20 la période exclut R7 et la réponse de R2 (19:00:31),
         # et les délais encore ouverts à 19:00:19 sont des incomplets, pas des manques
         jusqua = microsecondes(datetime.datetime(2026, 10, 28, 19, 0, 20))
-        manques, incomplets, _ = detecter([fixture("sequence.log")], ["requete-sans-reponse"], jusqua=jusqua,
-                                          filtre=FiltreMulti(regles=frozenset({4}), jusqua=jusqua))
+        manques, incomplets, _ = detecter(
+            [fixture("sequence.log")],
+            ["requete-sans-reponse"],
+            jusqua=jusqua,
+            filtre=FiltreMulti(regles=frozenset({4}), jusqua=jusqua),
+        )
         self.assertEqual(manques, [])
         self.assertEqual(sorted(d.cle[0] for d in incomplets), ["R2", "R3", "R4", "R6"])
 
@@ -96,8 +105,10 @@ class TestFlux(unittest.TestCase):
         # Rafales, suivis, manques puis incomplets (triés par échéance) : la fin ne recule jamais, ce qui permet
         # de ranger les détections dans un cahier paginé et d'y sauter à une date (interface).
         jusqua = microsecondes(datetime.datetime(2026, 10, 28, 19, 0, 20))
-        for chemins, fin in (([fixture("sequence.log"), fixture("rafale.log")], None),
-                             ([fixture("sequence.log")], jusqua)):
+        for chemins, fin in (
+            ([fixture("sequence.log"), fixture("rafale.log")], None),
+            ([fixture("sequence.log")], jusqua),
+        ):
             manques, incomplets, _ = detecter(chemins, jusqua=fin)
             fins = [d.fin for d in manques + incomplets]
             self.assertEqual(fins, sorted(fins))
@@ -116,7 +127,7 @@ class TestFlux(unittest.TestCase):
             detecteur = Detecteur(a.profil)
             flux = detecteur.flux(a)
             sorties = [next(flux)]
-            a.complet = False   # annulation demandée pendant le flux
+            a.complet = False  # annulation demandée pendant le flux
             sorties.extend(flux)
         self.assertNotIn("R6", [d.cle[0] for d in sorties])
         self.assertNotIn(INCOMPLET, {d.genre for d in sorties})
@@ -166,7 +177,7 @@ class TestFiltreMulti(unittest.TestCase):
 
     def test_regles_choisies_seulement(self) -> None:
         toutes, _ = self.evenements(fixture("sequence.log"), None)
-        une, stats = self.evenements(fixture("sequence.log"), FiltreMulti(regles=frozenset({5})))   # requete-repondue
+        une, stats = self.evenements(fixture("sequence.log"), FiltreMulti(regles=frozenset({5})))  # requete-repondue
         self.assertEqual({e[3] for e in toutes}, {4, 5})
         self.assertEqual({e[3] for e in une}, {5})
         self.assertEqual(stats.evenements, len(une))
@@ -178,26 +189,33 @@ class TestFiltreMulti(unittest.TestCase):
     def test_periode_depuis_inclus_jusqua_exclu(self) -> None:
         def t(h: int, m: int, s: int) -> int:
             return microsecondes(__import__("datetime").datetime(2026, 10, 28, h, m, s))
+
         sorties, _ = self.evenements(fixture("sequence.log"), FiltreMulti(depuis=t(19, 0, 1), jusqua=t(19, 0, 3)))
-        self.assertEqual(sorted({e[2] for e in sorties}), [2, 3])   # lignes 2 (19:00:01) et 3 (19:00:02) ; la 4 (19:00:03) est exclue
+        self.assertEqual(
+            sorted({e[2] for e in sorties}), [2, 3]
+        )  # lignes 2 (19:00:01) et 3 (19:00:02) ; la 4 (19:00:03) est exclue
 
     def test_filtre_picklable(self) -> None:
         import pickle
+
         f = FiltreMulti(frozenset({1, 2}), 5, 9)
         self.assertEqual(pickle.loads(pickle.dumps(f)), f)
 
     def test_choix_equivaut_a_filtrer_apres(self) -> None:
         tout, _, _ = detecter([fixture("sequence.log")])
-        choisies, _, _ = detecter([fixture("sequence.log")], ["requete-repondue"],
-                                  filtre=FiltreMulti(regles=frozenset({5})))
+        choisies, _, _ = detecter(
+            [fixture("sequence.log")], ["requete-repondue"], filtre=FiltreMulti(regles=frozenset({5}))
+        )
         self.assertEqual(choisies, [d for d in tout if d.regle == "requete-repondue"])
 
     def test_sequentiel_et_parallele_avec_filtre(self) -> None:
         chemins = [fixture("rafale.log"), fixture("sequence.log")]
-        filtre = FiltreMulti(regles=frozenset({3}))   # rafale-erreurs
+        filtre = FiltreMulti(regles=frozenset({3}))  # rafale-erreurs
         with tempfile.TemporaryDirectory() as tmp:
             un, _, _ = detecter(chemins, ["rafale-erreurs"], reglages=Reglages(processus=1, dossier=tmp), filtre=filtre)
-            deux, _, _ = detecter(chemins, ["rafale-erreurs"], reglages=Reglages(processus=2, dossier=tmp), filtre=filtre)
+            deux, _, _ = detecter(
+                chemins, ["rafale-erreurs"], reglages=Reglages(processus=2, dossier=tmp), filtre=filtre
+            )
         self.assertEqual(deux, un)
         self.assertTrue(all(d.regle == "rafale-erreurs" for d in un))
 
@@ -221,7 +239,7 @@ class TestPlusieursFichiers(unittest.TestCase):
         a = self.ecrire("a.log", lignes[8:])
         b = self.ecrire("b.log", lignes[:8])
         coupe, incomplets, _ = detecter([a, b])
-        cles = lambda ds: sorted((d.genre, d.regle, d.cle) for d in ds)   # noqa: E731
+        cles = lambda ds: sorted((d.genre, d.regle, d.cle) for d in ds)  # noqa: E731
         self.assertEqual(cles(coupe), cles(seul))
         self.assertEqual([d.cle[0] for d in incomplets], ["R7"])
 
@@ -244,8 +262,9 @@ class TestReglesAnomalies(unittest.TestCase):
 
     def test_toutes_par_defaut_sans_doublon(self) -> None:
         self.assertEqual(regles_anomalies(self.profil, None, "<s>"), list(regles_multi(self.profil)))
-        self.assertEqual(regles_anomalies(self.profil, ["requete-repondue", "requete-repondue"], "<s>"),
-                         ["requete-repondue"])
+        self.assertEqual(
+            regles_anomalies(self.profil, ["requete-repondue", "requete-repondue"], "<s>"), ["requete-repondue"]
+        )
 
     def test_erreurs_avec_le_nom_de_l_option(self) -> None:
         with self.assertRaises(ErreurConfig) as contexte:

@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.sequences : A suivi de B, A sans B, FIFO, bornes, débordement."""
+
 import unittest
 from typing import Any, List, Tuple
 
@@ -6,20 +7,41 @@ from analyseur_logs.config import RegleSequence, valider_profil
 from analyseur_logs.detection import INCOMPLET, MANQUE, SUIVI, Detection
 from analyseur_logs.sequences import ROLE_FIRST, ROLE_THEN, Sequence
 
-SEC = 10 ** 6
+SEC = 10**6
 A, B, AB = ROLE_FIRST, ROLE_THEN, ROLE_FIRST | ROLE_THEN
-DEBUT = (r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<host>\S+) (?P<message>.*)$")
+DEBUT = r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<host>\S+) (?P<message>.*)$"
 
 
 def regle(mode: str = "missing", within: str = "30s", max_pending: int = 10000) -> RegleSequence:
-    profil = valider_profil({
-        "version": 1, "name": "t", "start_line": DEBUT, "fields": {"date": {"type": "date"}},
-        "date_format": "%Y-%m-%d %H:%M:%S",
-        "rules": [{"name": "r", "kind": "entry", "match": {"field": "message", "starts_with": "REQ"},
-                   "action": "extract", "fields": {"id": {"source": "message", "regex": "id=(?P<v>\\w+)", "type": "str"}}},
-                  {"name": "s", "kind": "sequence", "mode": mode, "correlate": ["id"], "within": within,
-                   "max_pending": max_pending, "first": {"field": "message", "starts_with": "REQ"},
-                   "then": {"field": "message", "starts_with": "RESP"}}]}, "t")
+    profil = valider_profil(
+        {
+            "version": 1,
+            "name": "t",
+            "start_line": DEBUT,
+            "fields": {"date": {"type": "date"}},
+            "date_format": "%Y-%m-%d %H:%M:%S",
+            "rules": [
+                {
+                    "name": "r",
+                    "kind": "entry",
+                    "match": {"field": "message", "starts_with": "REQ"},
+                    "action": "extract",
+                    "fields": {"id": {"source": "message", "regex": "id=(?P<v>\\w+)", "type": "str"}},
+                },
+                {
+                    "name": "s",
+                    "kind": "sequence",
+                    "mode": mode,
+                    "correlate": ["id"],
+                    "within": within,
+                    "max_pending": max_pending,
+                    "first": {"field": "message", "starts_with": "REQ"},
+                    "then": {"field": "message", "starts_with": "RESP"},
+                },
+            ],
+        },
+        "t",
+    )
     r = profil.rules[1]
     assert isinstance(r, RegleSequence)
     return r
@@ -86,7 +108,7 @@ class TestFollowedBy(unittest.TestCase):
         b.evt(4, A, "R4", ligne=5)
         b.evt(6, B, "R4", ligne=7)
         self.assertEqual(b.genres(), [(SUIVI, "R4")])
-        self.assertEqual(b.sorties[0].entrees[0], (3 * SEC, 0, 4))   # le plus ancien A est soldé
+        self.assertEqual(b.sorties[0].entrees[0], (3 * SEC, 0, 4))  # le plus ancien A est soldé
         self.assertEqual(len(b.seq), 1)
 
     def test_cles_independantes(self) -> None:
@@ -98,7 +120,7 @@ class TestFollowedBy(unittest.TestCase):
     def test_role_3_b_puis_a(self) -> None:
         b = Banc(mode="followed_by")
         b.evt(0, A, "k")
-        b.evt(1, AB, "k")   # solde le A précédent, puis devient un A
+        b.evt(1, AB, "k")  # solde le A précédent, puis devient un A
         self.assertEqual(b.genres(), [(SUIVI, "k")])
         self.assertEqual(len(b.seq), 1)
         b.evt(2, B, "k")
@@ -114,7 +136,7 @@ class TestMissing(unittest.TestCase):
     def test_manque_a_l_expiration(self) -> None:
         b = Banc(mode="missing", within="30s")
         b.evt(2, A, "R3")
-        b.evt(33, B, "R3")   # trop tard : R3 est déjà expiré
+        b.evt(33, B, "R3")  # trop tard : R3 est déjà expiré
         d = b.sorties[0]
         self.assertEqual((d.genre, d.cle, d.debut, d.fin), (MANQUE, ("R3",), 2 * SEC, 32 * SEC))
 
@@ -144,7 +166,7 @@ class TestMissing(unittest.TestCase):
         b.evt(35, A, "R7")
         restants = list(b.seq.incomplets())
         self.assertEqual([(d.genre, d.cle, d.fin) for d in restants], [(INCOMPLET, ("R7",), 65 * SEC)])
-        self.assertEqual(len(b.seq), 1)   # incomplets() ne vide pas l'état
+        self.assertEqual(len(b.seq), 1)  # incomplets() ne vide pas l'état
 
 
 class TestEtatBorne(unittest.TestCase):
@@ -154,9 +176,9 @@ class TestEtatBorne(unittest.TestCase):
         b.evt(1, A, "b")
         b.evt(2, A, "c")
         self.assertEqual((len(b.seq), b.seq.debordements), (2, 1))
-        b.evt(3, B, "a")   # « a » a été retiré : ce B est seul
+        b.evt(3, B, "a")  # « a » a été retiré : ce B est seul
         self.assertEqual(b.seq.then_seuls, 1)
-        self.assertEqual(b.sorties, [])   # un débordement n'est pas un manque
+        self.assertEqual(b.sorties, [])  # un débordement n'est pas un manque
 
     def test_memoire_bornee(self) -> None:
         b = Banc(mode="missing", within="1h", max_pending=100)

@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.journal : journal facultatif d'une exécution (logging de la stdlib)."""
+
 import io
 import logging
 import os
@@ -13,7 +14,7 @@ class TestConfigurer(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.avant = list(journal().handlers)
-        self.addCleanup(lambda: self.assertEqual(journal().handlers, self.avant))   # jamais de gestionnaire oublié
+        self.addCleanup(lambda: self.assertEqual(journal().handlers, self.avant))  # jamais de gestionnaire oublié
 
     def test_rien_sans_log_ni_debug(self) -> None:
         self.assertIsNone(configurer_journal(None, False))
@@ -47,6 +48,7 @@ class TestConfigurer(unittest.TestCase):
 
     def test_erreur_d_ecriture_un_seul_message_sans_trace(self) -> None:
         import contextlib
+
         g = configurer_journal(os.path.join(self.tmp.name, "j.log"), False)
         erreur = io.StringIO()
         try:
@@ -78,7 +80,7 @@ class TestMesures(unittest.TestCase):
     def test_secondes(self) -> None:
         self.assertEqual(secondes(10.0, 22.34), "12.3 s")
         self.assertEqual(secondes(5.0, 5.0), "0.0 s")
-        self.assertEqual(secondes(5.0, 4.0), "0.0 s")   # horloge qui recule : jamais négatif
+        self.assertEqual(secondes(5.0, 4.0), "0.0 s")  # horloge qui recule : jamais négatif
 
     def test_debit(self) -> None:
         self.assertEqual(debit(40_600_000, 1.0), "40.6 Mo/s")

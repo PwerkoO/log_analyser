@@ -10,6 +10,7 @@ intervalle régulier. Le serveur répond pendant que l'analyse tourne.
 - Une erreur attendue devient un message français et un code (`erreurs.classer_erreur`, partagé avec la CLI) ;
   une erreur inattendue est journalisée avec sa trace, et la page reçoit un message court.
 """
+
 import contextlib
 import threading
 import time
@@ -17,8 +18,16 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from analyseur_logs.anomalies import Detecteur, filtre_anomalies, regles_anomalies
 from analyseur_logs.config import ErreurConfig, Profil, charger_profil_texte, lire_profil, lire_texte_profil
-from analyseur_logs.demandes import (NOMS_FORMULAIRE, SOURCE_FORMULAIRE, SOURCE_RECHERCHE, FormulaireAnomalies,
-                                     FormulaireFichiers, FormulairePreanalyse, FormulaireRecherche, traduire_chemins)
+from analyseur_logs.demandes import (
+    NOMS_FORMULAIRE,
+    SOURCE_FORMULAIRE,
+    SOURCE_RECHERCHE,
+    FormulaireAnomalies,
+    FormulaireFichiers,
+    FormulairePreanalyse,
+    FormulaireRecherche,
+    traduire_chemins,
+)
 from analyseur_logs.detection import Detection, decoder_detection, encoder_detection
 from analyseur_logs.erreurs import CODE_INTERNE, CODE_OK, classer_erreur
 from analyseur_logs.journal import journal as _journal
@@ -34,7 +43,7 @@ from analyseur_logs.windows import GARDER_DETAILS, GARDER_EXTREMITES
 
 journal = _journal()
 
-MAX_AVERTISSEMENTS = 100   # gardés par travail (la page n'en montre pas davantage)
+MAX_AVERTISSEMENTS = 100  # gardés par travail (la page n'en montre pas davantage)
 
 EN_COURS = "en_cours"
 TERMINE = "termine"
@@ -43,6 +52,7 @@ ERREUR = "erreur"
 
 
 # ------------------------------------------------------------------ travail
+
 
 class Contexte:
     """Ce que reçoit la fonction exécutée par un `Travail`."""
@@ -64,8 +74,13 @@ class Travail(threading.Thread):
     """Exécute `fonction(contexte)` dans un thread ; son résultat (s'il a une méthode `fermer`) est fermé par
     `Travaux` quand un autre travail le remplace."""
 
-    def __init__(self, numero: int, nature: str, fonction: Callable[[Contexte], Any],
-                 horloge: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        numero: int,
+        nature: str,
+        fonction: Callable[[Contexte], Any],
+        horloge: Callable[[], float] = time.monotonic,
+    ) -> None:
         super().__init__(name="travail-%d-%s" % (numero, nature), daemon=False)
         self.numero = numero
         self.nature = nature
@@ -88,7 +103,7 @@ class Travail(threading.Thread):
 
     def poser_progression(self, p: Progression) -> None:
         with self._verrou:
-            self._progression = Progression(**vars(p))   # copie : l'analyse continue de modifier la sienne
+            self._progression = Progression(**vars(p))  # copie : l'analyse continue de modifier la sienne
 
     def ajouter_avertissement(self, texte: str) -> None:
         with self._verrou:
@@ -99,7 +114,7 @@ class Travail(threading.Thread):
         try:
             resultat = self._fonction(Contexte(self))
             statut, code, lignes = (ANNULE if self.annulation.is_set() else TERMINE), CODE_OK, ()  # type: ignore
-        except BaseException as erreur:   # un thread ne laisse rien filer : la page attend un état final
+        except BaseException as erreur:  # un thread ne laisse rien filer : la page attend un état final
             resultat = None
             classement = classer_erreur(erreur)
             if classement is not None:
@@ -108,9 +123,14 @@ class Travail(threading.Thread):
                     journal.error("travail %d (%s) : %s", self.numero, self.nature, ligne)
             else:
                 statut, code = ERREUR, CODE_INTERNE
-                lignes = ("mémoire insuffisante : essayez moins de mémoire ou un seul processus",) \
-                    if isinstance(erreur, MemoryError) else \
-                    ("erreur interne inattendue (%s : %s) ; le détail est dans le journal" % (type(erreur).__name__, erreur),)
+                lignes = (
+                    ("mémoire insuffisante : essayez moins de mémoire ou un seul processus",)
+                    if isinstance(erreur, MemoryError)
+                    else (
+                        "erreur interne inattendue (%s : %s) ; le détail est dans le journal"
+                        % (type(erreur).__name__, erreur),
+                    )
+                )
                 journal.error("travail %d (%s) : erreur interne", self.numero, self.nature, exc_info=erreur)
         with self._verrou:
             self.resultat, self.statut, self.code, self.lignes = resultat, statut, code, tuple(lignes)
@@ -123,9 +143,14 @@ class Travail(threading.Thread):
             p = self._progression
             ecoule = self.duree if self.duree is not None else self._horloge() - self.debut
             return {
-                "numero": self.numero, "nature": self.nature, "statut": self.statut,
-                "annulation_demandee": self.annulation.is_set(), "ecoule": round(ecoule, 3),
-                "code": self.code, "messages": list(self.lignes), "avertissements": list(self._avertissements),
+                "numero": self.numero,
+                "nature": self.nature,
+                "statut": self.statut,
+                "annulation_demandee": self.annulation.is_set(),
+                "ecoule": round(ecoule, 3),
+                "code": self.code,
+                "messages": list(self.lignes),
+                "avertissements": list(self._avertissements),
                 "progression": None if p is None else vars(p).copy(),
             }
 
@@ -192,11 +217,12 @@ def _fermer_resultat(travail: Travail) -> None:
         message = fermer()
         if message:
             journal.warning("%s", message)
-    except Exception as erreur:   # noqa: BLE001 - un nettoyage raté ne doit pas empêcher le travail suivant
+    except Exception as erreur:  # noqa: BLE001 - un nettoyage raté ne doit pas empêcher le travail suivant
         journal.warning("nettoyage du résultat %d impossible : %s", travail.numero, erreur)
 
 
 # ------------------------------------------------------------------ recherche
+
 
 class ResultatFerme(Exception):
     """Le résultat a été remplacé par une nouvelle recherche (ou le serveur s'arrête) : plus rien à lire."""
@@ -211,21 +237,22 @@ class ResultatSurDisque:
     lectures ouvertes : un export en cours va jusqu'au bout au lieu d'être coupé sans signal.
     """
 
-    def __init__(self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan,
-                 session: Optional[DossierSession]) -> None:
+    def __init__(
+        self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan, session: Optional[DossierSession]
+    ) -> None:
         self.fichiers = fichiers
         self.profil = profil
         self.bilan = bilan
         self._session = session
         self._ferme = threading.Event()
-        self._relecteur = Relecteur(profil, arret=self._ferme.is_set)   # RelectureAnnulee dès la fermeture
+        self._relecteur = Relecteur(profil, arret=self._ferme.is_set)  # RelectureAnnulee dès la fermeture
         self._verrou_relecture = threading.Lock()
         self._verrou = threading.Lock()
         self._lecteurs = 0
         self._supprime = False
 
     def _cahiers(self) -> List[Cahier]:
-        raise NotImplementedError   # chaque sous-classe dit quels cahiers supprimer à la fermeture
+        raise NotImplementedError  # chaque sous-classe dit quels cahiers supprimer à la fermeture
 
     @contextlib.contextmanager
     def lecture(self) -> Iterator[None]:
@@ -272,8 +299,16 @@ class ResultatSurDisque:
 class ResultatRecherche(ResultatSurDisque):
     """Résultats d'une recherche, rangés dans un cahier sur disque et lus par pages."""
 
-    def __init__(self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan, recherche: Optional[Recherche],
-                 cahier: Optional[Cahier], session: Optional[DossierSession], limite: Optional[int]) -> None:
+    def __init__(
+        self,
+        fichiers: Tuple[str, ...],
+        profil: Profil,
+        bilan: Bilan,
+        recherche: Optional[Recherche],
+        cahier: Optional[Cahier],
+        session: Optional[DossierSession],
+        limite: Optional[int],
+    ) -> None:
         super().__init__(fichiers, profil, bilan, session)
         self.champs = recherche.champs if recherche is not None else ()
         self.types = recherche.types if recherche is not None else ()
@@ -320,11 +355,22 @@ def tache_recherche(formulaire: FormulaireRecherche, reglages: Reglages, ctx: Co
     texte = formulaire.texte_profil if formulaire.texte_profil is not None else lire_texte_profil(formulaire.profil)
     fichiers = elargir_dossiers(list(formulaire.fichiers), None, formulaire.recursif)
     try:
-        analyse = Analyse(fichiers, texte, formulaire.profil, reglages, arret=ctx.arret, progression=ctx.progression,
-                          avertir=ctx.avertir, recherche=formulaire.demande)
+        analyse = Analyse(
+            fichiers,
+            texte,
+            formulaire.profil,
+            reglages,
+            arret=ctx.arret,
+            progression=ctx.progression,
+            avertir=ctx.avertir,
+            recherche=formulaire.demande,
+        )
     except ErreurConfig as erreur:
-        raise traduire_chemins(erreur, NOMS_FORMULAIRE, formulaire.match_donne, formulaire.regex_donne) \
-            if erreur.source == SOURCE_RECHERCHE else erreur
+        raise (
+            traduire_chemins(erreur, NOMS_FORMULAIRE, formulaire.match_donne, formulaire.regex_donne)
+            if erreur.source == SOURCE_RECHERCHE
+            else erreur
+        )
     limite = formulaire.limite
     with analyse as a:
         bilan = lire_sinon_avertir(a, ctx.avertir)
@@ -340,7 +386,7 @@ def tache_recherche(formulaire: FormulaireRecherche, reglages: Reglages, ctx: Co
         try:
             cahier = Cahier(session.nouveau("cahier"))
             for avertissement in session.avertissements:
-                if avertissement not in bilan.avertissements:   # même dossier que la lecture : déjà au bilan
+                if avertissement not in bilan.avertissements:  # même dossier que la lecture : déjà au bilan
                     ctx.avertir(avertissement)
             resultat = ResultatRecherche(a.fichiers, a.profil, bilan, a.recherche, cahier, session, limite)
             n = 0
@@ -362,6 +408,7 @@ def tache_recherche(formulaire: FormulaireRecherche, reglages: Reglages, ctx: Co
 
 # ------------------------------------------------------------------ trajectoires
 
+
 class ResultatTrajectoires:
     """Scène des trajectoires (déjà réduite : tient en mémoire) et bilan de lecture."""
 
@@ -374,17 +421,25 @@ class ResultatAnomalies(ResultatSurDisque):
     """Détections d'une analyse d'anomalies, rangées dans l'ordre de leur date de fin : un cahier pour toutes
     (`None`) et un par règle (filtre instantané dans la page). Les compteurs viennent du `Detecteur`."""
 
-    def __init__(self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan, regles: Tuple[str, ...],
-                 session: Optional[DossierSession], cahiers: Dict[Optional[str], Cahier], formulaire: FormulaireAnomalies) -> None:
+    def __init__(
+        self,
+        fichiers: Tuple[str, ...],
+        profil: Profil,
+        bilan: Bilan,
+        regles: Tuple[str, ...],
+        session: Optional[DossierSession],
+        cahiers: Dict[Optional[str], Cahier],
+        formulaire: FormulaireAnomalies,
+    ) -> None:
         super().__init__(fichiers, profil, bilan, session)
         self.regles = regles
         self.cahiers = cahiers
         self.formulaire = formulaire
-        self.detections = dict.fromkeys(regles, 0)   # type: Dict[str, int]
+        self.detections = dict.fromkeys(regles, 0)  # type: Dict[str, int]
         self.incomplets = {}  # type: Dict[str, int]
-        self.pertes = dict.fromkeys(regles, 0)       # type: Dict[str, int]
+        self.pertes = dict.fromkeys(regles, 0)  # type: Dict[str, int]
         self.evictions = self.debordements = self.then_seuls = 0
-        self.partiel = False   # rangement interrompu (annulation) : ce qui est rangé reste lisible
+        self.partiel = False  # rangement interrompu (annulation) : ce qui est rangé reste lisible
 
     def _cahiers(self) -> List[Cahier]:
         return list(self.cahiers.values())
@@ -392,7 +447,11 @@ class ResultatAnomalies(ResultatSurDisque):
     def copier_compteurs(self, detecteur: Detecteur) -> None:
         self.detections = dict(detecteur.detections)
         self.incomplets = dict(detecteur.incomplets)
-        self.evictions, self.debordements, self.then_seuls = detecteur.evictions, detecteur.debordements, detecteur.then_seuls
+        self.evictions, self.debordements, self.then_seuls = (
+            detecteur.evictions,
+            detecteur.debordements,
+            detecteur.then_seuls,
+        )
         self.pertes = {r.name: detecteur.pertes(r.index) for r in self.profil.rules if r.name in self.detections}
 
     def cahier(self, regle: Optional[str]) -> Optional[Cahier]:
@@ -431,8 +490,16 @@ def tache_anomalies(formulaire: FormulaireAnomalies, reglages: Reglages, ctx: Co
     choisies = regles_anomalies(profil, formulaire.regles, SOURCE_FORMULAIRE, "anomaly_rules")
     fichiers = elargir_dossiers(list(commun.fichiers), None, commun.recursif)
     filtre = filtre_anomalies(profil, choisies, commun.depuis, commun.jusqua)
-    with Analyse(fichiers, texte, commun.profil, reglages, arret=ctx.arret, progression=ctx.progression,
-                 avertir=ctx.avertir, filtre=filtre) as a:
+    with Analyse(
+        fichiers,
+        texte,
+        commun.profil,
+        reglages,
+        arret=ctx.arret,
+        progression=ctx.progression,
+        avertir=ctx.avertir,
+        filtre=filtre,
+    ) as a:
         bilan = lire_sinon_avertir(a, ctx.avertir)
         resultat = ResultatAnomalies(a.fichiers, a.profil, bilan, tuple(choisies), None, {}, formulaire)
         if not bilan.complet:
@@ -451,9 +518,9 @@ def tache_anomalies(formulaire: FormulaireAnomalies, reglages: Reglages, ctx: Co
         cahiers = {}  # type: Dict[Optional[str], Cahier]
         try:
             for avertissement in session.avertissements:
-                if avertissement not in bilan.avertissements:   # même dossier que la lecture : déjà au bilan
+                if avertissement not in bilan.avertissements:  # même dossier que la lecture : déjà au bilan
                     ctx.avertir(avertissement)
-            for cle in [None] + list(choisies):   # type: List[Optional[str]]
+            for cle in [None] + list(choisies):  # type: List[Optional[str]]
                 cahiers[cle] = Cahier(session.nouveau("detections"))
             resultat = ResultatAnomalies(a.fichiers, a.profil, bilan, tuple(choisies), session, cahiers, formulaire)
             for d in flux:
@@ -469,7 +536,7 @@ def tache_anomalies(formulaire: FormulaireAnomalies, reglages: Reglages, ctx: Co
             resultat.copier_compteurs(detecteur)
             return resultat
         except BaseException:
-            _nettoyer(cahiers.values(), session)   # sans masquer l'erreur d'origine
+            _nettoyer(cahiers.values(), session)  # sans masquer l'erreur d'origine
             raise
 
 
@@ -479,14 +546,14 @@ def _nettoyer(cahiers: Any, session: DossierSession) -> None:
         for cahier in cahiers:
             try:
                 cahier.supprimer()
-            except Exception as erreur:   # noqa: BLE001 - on continue avec les autres
+            except Exception as erreur:  # noqa: BLE001 - on continue avec les autres
                 journal.warning("suppression d'un cahier impossible : %s", erreur)
     finally:
         try:
             message = session.fermer()
             if message:
                 journal.warning("%s", message)
-        except Exception as erreur:   # noqa: BLE001
+        except Exception as erreur:  # noqa: BLE001
             journal.warning("nettoyage de la session impossible : %s", erreur)
 
 
@@ -496,14 +563,15 @@ class ResultatPreanalyse(ResultatSurDisque):
 
     def __init__(self, fichiers: Tuple[str, ...], profil: Profil, bilan: Bilan, synthese: Any) -> None:
         super().__init__(fichiers, profil, bilan, None)
-        self.synthese = synthese   # `preanalyse.SynthesePreanalyse`, None si la lecture a été interrompue
+        self.synthese = synthese  # `preanalyse.SynthesePreanalyse`, None si la lecture a été interrompue
 
     def _cahiers(self) -> List[Cahier]:
         return []
 
 
-def tache_preanalyse(formulaire: FormulairePreanalyse, reglages: Reglages, ctx: Contexte,
-                     genere_le: Callable[[], str] = date_generation) -> ResultatPreanalyse:
+def tache_preanalyse(
+    formulaire: FormulairePreanalyse, reglages: Reglages, ctx: Contexte, genere_le: Callable[[], str] = date_generation
+) -> ResultatPreanalyse:
     """Lit les fichiers et rend un verdict par contrôle retenu, comme `pre-analyse`. Interrompue : pas de
     verdicts (des verdicts partiels seraient trompeurs). Contrôle inconnu : `ErreurConfig` sur `checks[i]`."""
     commun = formulaire.commun
@@ -512,25 +580,43 @@ def tache_preanalyse(formulaire: FormulairePreanalyse, reglages: Reglages, ctx: 
     retenus = controles_voulus(profil, formulaire.controles, SOURCE_FORMULAIRE, "checks")
     demande = DemandePreanalyse(retenus, commun.depuis, commun.jusqua, formulaire.details)
     fichiers = elargir_dossiers(list(commun.fichiers), None, commun.recursif)
-    with Analyse(fichiers, lu.texte, commun.profil, reglages, arret=ctx.arret, progression=ctx.progression,
-                 avertir=ctx.avertir, preanalyse=demande) as a:
+    with Analyse(
+        fichiers,
+        lu.texte,
+        commun.profil,
+        reglages,
+        arret=ctx.arret,
+        progression=ctx.progression,
+        avertir=ctx.avertir,
+        preanalyse=demande,
+    ) as a:
         try:
             bilan = a.lire()
-        finally:   # la page Pré-analyse ne montre pas le bilan : ses avertissements, y compris ceux de la lecture
-            for avertissement in a.avertissements:   # (dossier temporaire, processus), passent par le travail
+        finally:  # la page Pré-analyse ne montre pas le bilan : ses avertissements, y compris ceux de la lecture
+            for avertissement in a.avertissements:  # (dossier temporaire, processus), passent par le travail
                 ctx.avertir(avertissement)
         if not a.complet:
             return ResultatPreanalyse(a.fichiers, a.profil, bilan, None)
-        synthese = synthese_preanalyse(a, bilan, demande, commun.profil, lu.sha256, ["interface", "pre-analyse"],
-                                       genere_le())
+        synthese = synthese_preanalyse(
+            a, bilan, demande, commun.profil, lu.sha256, ["interface", "pre-analyse"], genere_le()
+        )
         return ResultatPreanalyse(a.fichiers, a.profil, bilan, synthese)
 
 
 def tache_trajectoires(formulaire: FormulaireFichiers, reglages: Reglages, ctx: Contexte) -> ResultatTrajectoires:
-    from analyseur_logs import trajectoires   # import différé : seule cette tâche en a besoin
+    from analyseur_logs import trajectoires  # import différé : seule cette tâche en a besoin
+
     texte = lire_texte_profil(formulaire.profil)
     fichiers = elargir_dossiers(list(formulaire.fichiers), None, formulaire.recursif)
-    scene, bilan = trajectoires.analyser(fichiers, texte, formulaire.profil, reglages, formulaire.depuis,
-                                         formulaire.jusqua, arret=ctx.arret, progression=ctx.progression,
-                                         avertir=ctx.avertir)
+    scene, bilan = trajectoires.analyser(
+        fichiers,
+        texte,
+        formulaire.profil,
+        reglages,
+        formulaire.depuis,
+        formulaire.jusqua,
+        arret=ctx.arret,
+        progression=ctx.progression,
+        avertir=ctx.avertir,
+    )
     return ResultatTrajectoires(scene, bilan)

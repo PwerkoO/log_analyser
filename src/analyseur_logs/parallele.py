@@ -20,6 +20,7 @@ processus : le résultat est identique au mode séquentiel.
 - Un processus fils ignore SIGINT et SIGHUP (le parent décide) et s'arrête seul si son parent
   disparaît (`getppid`) ; SIGTERM garde son action par défaut, nécessaire à `terminate()`.
 """
+
 import multiprocessing
 import os
 import pickle
@@ -31,8 +32,15 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from analyseur_logs.config import charger_profil_texte
 from analyseur_logs.matchers import compiler_profil
 from analyseur_logs.moteur import FiltreMulti
-from analyseur_logs.ordre import (GARDER_MAX_PARALLELE, OCTETS_PAR_EVENEMENT, Analyse, Progression, ResultatFichier,
-                                  capacite_tampon, traiter_fichier)
+from analyseur_logs.ordre import (
+    GARDER_MAX_PARALLELE,
+    OCTETS_PAR_EVENEMENT,
+    Analyse,
+    Progression,
+    ResultatFichier,
+    capacite_tampon,
+    traiter_fichier,
+)
 from analyseur_logs.parser import Statistiques
 from analyseur_logs.preanalyse import CalculPreanalyse, DemandePreanalyse
 from analyseur_logs.execution import CalculExecution, DemandeExecution
@@ -40,33 +48,51 @@ from analyseur_logs.recherche import DemandeRecherche, Recherche
 from analyseur_logs.stats import CalculStats, DemandeStats
 from analyseur_logs.suites import DossierSession, ErreurProcessus, ErreurTri
 
-DELAI_GRACE = 3.0     # secondes laissées aux processus pour s'arrêter d'eux-mêmes après la demande d'arrêt
-DELAI_KILL = 1.0      # puis après terminate() avant kill()
+DELAI_GRACE = 3.0  # secondes laissées aux processus pour s'arrêter d'eux-mêmes après la demande d'arrêt
+DELAI_KILL = 1.0  # puis après terminate() avant kill()
 
 _ETAT = {}  # type: Dict[str, Any]   # état d'un processus fils, rempli par _initialiser
 
 
-def _initialiser(texte: str, source: str, evt_arret: Any, file_prog: Any, echec: Any, capacite: int,
-                 dossier: Optional[str], demande: Optional[DemandeRecherche] = None,
-                 filtre: Optional[FiltreMulti] = None, stats: Optional[DemandeStats] = None,
-                 parent: Optional[int] = None, octets_evenement: int = OCTETS_PAR_EVENEMENT,
-                 preanalyse: Optional[DemandePreanalyse] = None,
-                 execution: Optional[DemandeExecution] = None) -> None:
+def _initialiser(
+    texte: str,
+    source: str,
+    evt_arret: Any,
+    file_prog: Any,
+    echec: Any,
+    capacite: int,
+    dossier: Optional[str],
+    demande: Optional[DemandeRecherche] = None,
+    filtre: Optional[FiltreMulti] = None,
+    stats: Optional[DemandeStats] = None,
+    parent: Optional[int] = None,
+    octets_evenement: int = OCTETS_PAR_EVENEMENT,
+    preanalyse: Optional[DemandePreanalyse] = None,
+    execution: Optional[DemandeExecution] = None,
+) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # le parent décide de l'arrêt et nettoie
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
-    signal.signal(signal.SIGTERM, signal.SIG_DFL)   # terminate() doit tuer, même si le parent ignorait SIGTERM
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)  # terminate() doit tuer, même si le parent ignorait SIGTERM
     _ETAT["parent"] = parent
     _ETAT["octets_evenement"] = octets_evenement
     file_prog.cancel_join_thread()  # la progression est à perte : ne jamais bloquer la sortie du processus
     profil = charger_profil_texte(texte, source)
     session = DossierSession(None) if dossier is None else DossierSession.existante(dossier)
-    _ETAT.update(profil=profil, predicats=compiler_profil(profil), evt_arret=evt_arret, file_prog=file_prog,
-                 echec=echec, capacite=capacite, session=session,
-                 recherche=Recherche(profil, demande) if demande is not None else None, filtre=filtre,
-                 calcul_stats=CalculStats(profil, stats) if stats is not None else None,
-                 calcul_preanalyse=CalculPreanalyse(profil, preanalyse) if preanalyse is not None else None,
-                 calcul_execution=CalculExecution(profil, execution) if execution is not None else None)
+    _ETAT.update(
+        profil=profil,
+        predicats=compiler_profil(profil),
+        evt_arret=evt_arret,
+        file_prog=file_prog,
+        echec=echec,
+        capacite=capacite,
+        session=session,
+        recherche=Recherche(profil, demande) if demande is not None else None,
+        filtre=filtre,
+        calcul_stats=CalculStats(profil, stats) if stats is not None else None,
+        calcul_preanalyse=CalculPreanalyse(profil, preanalyse) if preanalyse is not None else None,
+        calcul_execution=CalculExecution(profil, execution) if execution is not None else None,
+    )
 
 
 def _travail(index: int, chemin: str) -> ResultatFichier:
@@ -74,8 +100,8 @@ def _travail(index: int, chemin: str) -> ResultatFichier:
 
     def arret() -> bool:
         if _ETAT["parent"] is not None and os.getppid() != _ETAT["parent"]:
-            return True   # le parent est mort (SIGKILL) : inutile de continuer
-        return evt_arret.is_set() or echec.value < index   # un fichier de numéro inférieur a échoué
+            return True  # le parent est mort (SIGKILL) : inutile de continuer
+        return evt_arret.is_set() or echec.value < index  # un fichier de numéro inférieur a échoué
 
     def rapport(stats: Statistiques) -> None:
         try:
@@ -83,10 +109,23 @@ def _travail(index: int, chemin: str) -> ResultatFichier:
         except queue.Full:
             pass
 
-    resultat = traiter_fichier(index, chemin, _ETAT["profil"], _ETAT["predicats"], _ETAT["capacite"],
-                               GARDER_MAX_PARALLELE, _ETAT["session"], arret, rapport, _ETAT["recherche"], _ETAT["filtre"], _ETAT["calcul_stats"],
-                               _ETAT["octets_evenement"], _ETAT["calcul_preanalyse"],
-                               _ETAT["calcul_execution"])
+    resultat = traiter_fichier(
+        index,
+        chemin,
+        _ETAT["profil"],
+        _ETAT["predicats"],
+        _ETAT["capacite"],
+        GARDER_MAX_PARALLELE,
+        _ETAT["session"],
+        arret,
+        rapport,
+        _ETAT["recherche"],
+        _ETAT["filtre"],
+        _ETAT["calcul_stats"],
+        _ETAT["octets_evenement"],
+        _ETAT["calcul_preanalyse"],
+        _ETAT["calcul_execution"],
+    )
     if resultat.erreur is not None:
         with echec.get_lock():
             if index < echec.value:
@@ -107,9 +146,17 @@ def _notifier(analyse: Analyse, etat: Dict[int, Tuple[int, int, int, int]], fini
     if not analyse.suit_la_progression:
         return
     valeurs = list(etat.values())
-    analyse.notifier(Progression(
-        "lecture", finis, len(analyse.fichiers), sum(v[0] for v in valeurs), analyse.octets_total(),
-        sum(v[2] for v in valeurs), sum(v[3] for v in valeurs)))
+    analyse.notifier(
+        Progression(
+            "lecture",
+            finis,
+            len(analyse.fichiers),
+            sum(v[0] for v in valeurs),
+            analyse.octets_total(),
+            sum(v[2] for v in valeurs),
+            sum(v[3] for v in valeurs),
+        )
+    )
 
 
 def _transportable(erreur: BaseException) -> BaseException:
@@ -125,7 +172,7 @@ def _ouvrier(initargs: Tuple[Any, ...], chemins: Sequence[str], prochain: Any, r
     """Corps d'un processus fils : prend les fichiers dans l'ordre des numéros tant qu'il en reste."""
     try:
         _initialiser(*initargs)
-    except Exception as erreur:   # profil refusé, mémoire... : le parent le relève au lieu de croire à un fils tué
+    except Exception as erreur:  # profil refusé, mémoire... : le parent le relève au lieu de croire à un fils tué
         resultats.put(("init", -1, _transportable(erreur)))
         return
     while True:
@@ -136,12 +183,19 @@ def _ouvrier(initargs: Tuple[Any, ...], chemins: Sequence[str], prochain: Any, r
             return
         try:
             resultats.put(("fini", index, _travail(index, chemins[index])))
-        except Exception as erreur:   # remonté au parent, qui le relève comme avec un pool
+        except Exception as erreur:  # remonté au parent, qui le relève comme avec un pool
             resultats.put(("exception", index, _transportable(erreur)))
 
 
-def _lancer(ctx: Any, nombre: int, initargs: Tuple[Any, ...], chemins: Sequence[str], prochain: Any,
-            resultats: Any, ouvriers: List[Any]) -> None:
+def _lancer(
+    ctx: Any,
+    nombre: int,
+    initargs: Tuple[Any, ...],
+    chemins: Sequence[str],
+    prochain: Any,
+    resultats: Any,
+    ouvriers: List[Any],
+) -> None:
     """Lance les fils en les ajoutant à `ouvriers` au fur et à mesure : le `finally` de l'appelant arrête
     ceux déjà partis si un lancement échoue."""
     try:
@@ -153,9 +207,14 @@ def _lancer(ctx: Any, nombre: int, initargs: Tuple[Any, ...], chemins: Sequence[
         raise ErreurProcessus("impossible de lancer les processus d'analyse (%s) : essayez --processes 1" % e)
 
 
-def _arreter(ouvriers: Sequence[Any], vider: Callable[[], None], delai: float, delai_kill: float,
-             horloge: Callable[[], float] = time.monotonic,
-             vider_apres: Optional[Callable[[], None]] = None) -> List[int]:
+def _arreter(
+    ouvriers: Sequence[Any],
+    vider: Callable[[], None],
+    delai: float,
+    delai_kill: float,
+    horloge: Callable[[], float] = time.monotonic,
+    vider_apres: Optional[Callable[[], None]] = None,
+) -> List[int]:
     """Arrête les processus : délai de grâce, `terminate()`, `kill()`. Rend les pid qui ont survécu.
 
     `vider` est appelée à chaque tour du délai de grâce : un fils qui pousse un gros résultat dans une file
@@ -187,8 +246,9 @@ def _arreter(ouvriers: Sequence[Any], vider: Callable[[], None], delai: float, d
     return [o.pid for o in ouvriers if o.is_alive()]
 
 
-def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
-             delai_kill: float = DELAI_KILL) -> List[ResultatFichier]:
+def executer(
+    analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE, delai_kill: float = DELAI_KILL
+) -> List[ResultatFichier]:
     """Lit tous les fichiers de `analyse` avec `processus` processus ; repli séquentiel si
     `multiprocessing` est indisponible (un avertissement est alors ajouté à l'analyse)."""
     fichiers = analyse.fichiers
@@ -207,16 +267,31 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
     capacite = capacite_tampon(analyse.reglages.memoire, processus, analyse.octets_evenement)
     # une recherche qui ne fait que compter n'écrit rien : pas de dossier temporaire du tout
     # (idem pour une exécution de règles qui compte sans fenêtre ni séquence)
-    sans_disque = ((analyse.demande is not None and analyse.demande.compter)
-                   or (analyse.calcul_execution is not None and analyse.calcul_execution.demande.compter
-                       and not analyse.calcul_execution.regles_multi))
+    sans_disque = (analyse.demande is not None and analyse.demande.compter) or (
+        analyse.calcul_execution is not None
+        and analyse.calcul_execution.demande.compter
+        and not analyse.calcul_execution.regles_multi
+    )
     dossier = None if sans_disque else analyse.session.preparer()
     etat = {}  # type: Dict[int, Tuple[int, int, int, int]]
     recus = {}  # type: Dict[int, ResultatFichier]
     erreurs = {}  # type: Dict[int, BaseException]
-    initargs = (analyse.texte_profil, analyse.source_profil, evt_arret, file_prog, echec, capacite, dossier,
-                analyse.demande, analyse.filtre, analyse.demande_stats, os.getpid(), analyse.octets_evenement,
-                analyse.demande_preanalyse, analyse.demande_execution)
+    initargs = (
+        analyse.texte_profil,
+        analyse.source_profil,
+        evt_arret,
+        file_prog,
+        echec,
+        capacite,
+        dossier,
+        analyse.demande,
+        analyse.filtre,
+        analyse.demande_stats,
+        os.getpid(),
+        analyse.octets_evenement,
+        analyse.demande_preanalyse,
+        analyse.demande_execution,
+    )
     ouvriers = []  # type: List[Any]
 
     def vider() -> None:
@@ -231,7 +306,7 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
     try:
         _lancer(ctx, min(processus, len(fichiers)), initargs, fichiers, prochain, file_res, ouvriers)
         absorbes = 0
-        arret_demande = None   # type: Optional[float]
+        arret_demande = None  # type: Optional[float]
         while len(recus) + len(erreurs) < len(fichiers):
             try:
                 genre, index, valeur = file_res.get(timeout=0.1)
@@ -240,12 +315,13 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
                 (recus if genre == "fini" else erreurs)[index] = valeur
             except queue.Empty:
                 if arret_demande is None and any(o.exitcode not in (None, 0) for o in ouvriers):
-                    raise ErreurProcessus("un processus d'analyse s'est arrêté brutalement "
-                                          "(échec au démarrage ou mémoire insuffisante ?)")
+                    raise ErreurProcessus(
+                        "un processus d'analyse s'est arrêté brutalement (échec au démarrage ou mémoire insuffisante ?)"
+                    )
             except (OSError, EOFError, ValueError) as e:
                 raise ErreurProcessus("échange avec un processus d'analyse impossible : %s" % e)
             while absorbes in recus:
-                analyse.absorber(recus[absorbes])   # dans l'ordre des numéros, dès que le préfixe est fini
+                analyse.absorber(recus[absorbes])  # dans l'ordre des numéros, dès que le préfixe est fini
                 absorbes += 1
             vider()
             _notifier(analyse, etat, len(recus) + len(erreurs))
@@ -253,17 +329,18 @@ def executer(analyse: Analyse, processus: int, delai_grace: float = DELAI_GRACE,
                 evt_arret.set()
                 arret_demande = time.monotonic()
             if arret_demande is not None and time.monotonic() - arret_demande > delai_grace:
-                break   # un processus ne répond plus : le `finally` le termine
+                break  # un processus ne répond plus : le `finally` le termine
         vider()
         if erreurs and all(i in recus or i in erreurs for i in range(min(erreurs))):
-            raise erreurs[min(erreurs)]   # comme en séquentiel : seulement si les fichiers d'avant ont répondu
+            raise erreurs[min(erreurs)]  # comme en séquentiel : seulement si les fichiers d'avant ont répondu
         return [recus[i] for i in sorted(recus)]
     finally:
         evt_arret.set()
         survivants = _arreter(ouvriers, vider, delai_grace, delai_kill, vider_apres=lambda: _vider(file_prog, etat))
         if survivants:
-            analyse.avertissements.append("processus d'analyse impossible à arrêter (pid %s)"
-                                          % ", ".join(str(p) for p in survivants))
+            analyse.avertissements.append(
+                "processus d'analyse impossible à arrêter (pid %s)" % ", ".join(str(p) for p in survivants)
+            )
         for q in (file_prog, file_res):
             q.close()
             q.cancel_join_thread()

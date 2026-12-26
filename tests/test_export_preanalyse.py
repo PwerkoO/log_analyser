@@ -1,4 +1,5 @@
 """Exports de la pré-analyse : CSV, page HTML autonome, option -o."""
+
 import csv
 import io
 import os
@@ -17,16 +18,29 @@ def lire_csv(texte: str) -> List[List[str]]:
 
 class TestExports(Base):
     def log_avec_erreurs(self) -> str:
-        return self.ecrire("a.log", "\n".join([ligne(0), ligne(1, niveau="ERROR", message="boom"),
-                                                ligne(5, niveau="ERROR", message="=HYPERLINK(1)"),
-                                                ligne(40, niveau="ERROR")]) + "\n")
+        return self.ecrire(
+            "a.log",
+            "\n".join(
+                [
+                    ligne(0),
+                    ligne(1, niveau="ERROR", message="boom"),
+                    ligne(5, niveau="ERROR", message="=HYPERLINK(1)"),
+                    ligne(40, niveau="ERROR"),
+                ]
+            )
+            + "\n",
+        )
 
     def argv(self, profil: str, log: str, *options: str) -> List[str]:
         return ["pre-analyse", profil, log, "--processes", "1", "--quiet"] + list(options)
 
     def test_csv_colonnes_et_sections(self) -> None:
-        profil = self.profil([interdit("erreurs", rule="erreurs"),
-                              attendu("activite", match={"field": "level", "equals": "INFO"}, max_gap="10min")])
+        profil = self.profil(
+            [
+                interdit("erreurs", rule="erreurs"),
+                attendu("activite", match={"field": "level", "equals": "INFO"}, max_gap="10min"),
+            ]
+        )
         code, out, _ = lancer(self.argv(profil, self.log_avec_erreurs(), "--format", "csv"))
         self.assertEqual(code, CODE_OK)
         lignes = lire_csv(out)
@@ -38,7 +52,9 @@ class TestExports(Base):
         self.assertEqual(controles[("erreurs", "type")], "forbidden")
         self.assertEqual(controles[("erreurs", "raison")], "3 entrées trouvées, aucune n'est permise")
         self.assertEqual(controles[("activite", "silences")], "1")
-        self.assertEqual([x[3] for x in lignes if x[0] == "silence"], ["2400.0"])   # seul INFO à 10:00 -> fin de période 10:40
+        self.assertEqual(
+            [x[3] for x in lignes if x[0] == "silence"], ["2400.0"]
+        )  # seul INFO à 10:00 -> fin de période 10:40
         resume = {x[2]: x[3] for x in lignes if x[0] == "resume"}
         self.assertEqual(resume, {"ok": "0", "ko": "2", "incertain": "0"})
         sections = {x[0] for x in lignes}
@@ -62,8 +78,12 @@ class TestExports(Base):
         self.assertEqual(detections[0][3], "rafale")
 
     def test_html_autonome_et_echappe(self) -> None:
-        profil = self.profil([interdit("erreurs", rule="erreurs", description="<b>pas d'erreur</b>"),
-                              interdit("rien", match={"field": "message", "equals": "absent"})])
+        profil = self.profil(
+            [
+                interdit("erreurs", rule="erreurs", description="<b>pas d'erreur</b>"),
+                interdit("rien", match={"field": "message", "equals": "absent"}),
+            ]
+        )
         log = self.ecrire("a.log", ligne(1, niveau="ERROR", message="<script>alert(1)</script>") + "\n")
         code, out, _ = lancer(self.argv(profil, log, "--format", "html"))
         self.assertEqual(code, CODE_OK)
@@ -75,13 +95,15 @@ class TestExports(Base):
         self.assertIn("default-src &#x27;none&#x27;", out)
         self.assertNotRegex(out, r"\b(href|src|on\w+)=")
         # le titre est la description (échappée), le nom suit en petit ; la raison remplace « résultat »
-        self.assertIn("<strong>&lt;b&gt;pas d&#x27;erreur&lt;/b&gt;</strong><br><span class=\"doux mono\">erreurs</span>", out)
+        self.assertIn(
+            '<strong>&lt;b&gt;pas d&#x27;erreur&lt;/b&gt;</strong><br><span class="doux mono">erreurs</span>', out
+        )
         self.assertIn("1 entrée trouvée, aucune n&#x27;est permise", out)
-        self.assertIn("<strong>rien</strong></td>", out)   # sans description : le nom seul
+        self.assertIn("<strong>rien</strong></td>", out)  # sans description : le nom seul
         self.assertIn('<td class="ko"><strong>KO</strong></td>', out)
         self.assertIn('<td class="ok"><strong>OK</strong></td>', out)
         self.assertIn("Provenance", out)
-        self.assertEqual(out.count("<h3>"), 1)   # détail du seul contrôle KO
+        self.assertEqual(out.count("<h3>"), 1)  # détail du seul contrôle KO
 
     def test_html_tout_ok_sans_detail(self) -> None:
         profil = self.profil([interdit("rien", match={"field": "message", "equals": "absent"})])
@@ -105,7 +127,7 @@ class TestExports(Base):
         self.assertEqual((code, out), (CODE_OK, ""))
         with open(sortie, encoding="utf-8") as f:
             self.assertTrue(f.read().startswith("<!DOCTYPE html>"))
-        self.assertEqual([n for n in os.listdir(self.dossier) if n.startswith(".")], [])   # aucun temporaire laissé
+        self.assertEqual([n for n in os.listdir(self.dossier) if n.startswith(".")], [])  # aucun temporaire laissé
 
     def test_output_texte_sans_couleur(self) -> None:
         profil = self.profil([interdit(rule="erreurs")])
@@ -129,7 +151,9 @@ class TestExports(Base):
 
     def test_dossier_de_sortie_introuvable(self) -> None:
         profil = self.profil([interdit(rule="erreurs")])
-        code, _, err = lancer(self.argv(profil, self.log_avec_erreurs(), "-o", os.path.join(self.dossier, "x", "r.txt")))
+        code, _, err = lancer(
+            self.argv(profil, self.log_avec_erreurs(), "-o", os.path.join(self.dossier, "x", "r.txt"))
+        )
         self.assertEqual(code, 5)
         self.assertIn("erreur de fichier", err)
 

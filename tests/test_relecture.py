@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.relecture : entrée complète à partir de fichier:ligne."""
+
 import os
 import tempfile
 import unittest
@@ -14,8 +15,15 @@ DEBUT = r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<
 
 
 def profil(**extra: Any) -> Any:
-    d = {"version": 1, "name": "t", "start_line": DEBUT, "fields": {"date": {"type": "date"}},
-         "date_format": "%Y-%m-%d %H:%M:%S", "unmatched": "ignore", "rules": []}  # type: Dict[str, Any]
+    d = {
+        "version": 1,
+        "name": "t",
+        "start_line": DEBUT,
+        "fields": {"date": {"type": "date"}},
+        "date_format": "%Y-%m-%d %H:%M:%S",
+        "unmatched": "ignore",
+        "rules": [],
+    }  # type: Dict[str, Any]
     d.update(extra)
     return valider_profil(d, "t")
 
@@ -38,13 +46,29 @@ class Base(unittest.TestCase):
 
 class TestEntree(Base):
     def test_entree_simple_et_multilignes(self) -> None:
-        chemin = self.ecrire(("\n".join([entete(1), entete(2, "ERROR"), "java.lang.Boom", "\tat a.B.c(B.java:3)",
-                                         "Caused by: x", "\t... 12 more", entete(3)]) + "\n").encode())
+        chemin = self.ecrire(
+            (
+                "\n".join(
+                    [
+                        entete(1),
+                        entete(2, "ERROR"),
+                        "java.lang.Boom",
+                        "\tat a.B.c(B.java:3)",
+                        "Caused by: x",
+                        "\t... 12 more",
+                        entete(3),
+                    ]
+                )
+                + "\n"
+            ).encode()
+        )
         r = Relecteur(profil())
         self.assertEqual(r.entree(chemin, 1), ([entete(1)], False))
         lignes, tronquee = r.entree(chemin, 2)
-        self.assertEqual((lignes, tronquee), ([entete(2, "ERROR"), "java.lang.Boom", "\tat a.B.c(B.java:3)", "Caused by: x",
-                                              "\t... 12 more"], False))
+        self.assertEqual(
+            (lignes, tronquee),
+            ([entete(2, "ERROR"), "java.lang.Boom", "\tat a.B.c(B.java:3)", "Caused by: x", "\t... 12 more"], False),
+        )
         self.assertEqual(r.entree(chemin, 7), ([entete(3)], False))
 
     def test_derniere_entree_sans_fin_de_ligne(self) -> None:
@@ -72,7 +96,7 @@ class TestEntree(Base):
         lignes, tronquee = Relecteur(profil(max_entry_lines=3)).entree(chemin, 1)
         self.assertEqual((len(lignes), tronquee), (3, True))
         lignes, tronquee = Relecteur(profil(max_entry_lines=11)).entree(chemin, 1)
-        self.assertEqual((len(lignes), tronquee), (11, False))   # exactement la limite : pas tronquée
+        self.assertEqual((len(lignes), tronquee), (11, False))  # exactement la limite : pas tronquée
 
     def test_utf16_relu_depuis_le_debut(self) -> None:
         contenu = (entete(1) + "\n" + entete(2) + "\n\tsuite\n").encode("utf-16-le")
@@ -89,7 +113,7 @@ class TestAnnulation(Base):
         r = Relecteur(profil(), arret=lambda: annule[0])
         with self.assertRaises(RelectureAnnulee):
             r.entree(chemin, 5)
-        annule[0] = False   # le même relecteur sert ensuite : l'index n'a pas été gardé à moitié
+        annule[0] = False  # le même relecteur sert ensuite : l'index n'a pas été gardé à moitié
         self.assertEqual(r.entree(chemin, 5)[0], [entete(4)])
 
     def test_sans_arret_rien_ne_change(self) -> None:
@@ -118,8 +142,9 @@ class TestMemesCoupesQueLeParser(Base):
             self.assertEqual(relecteur.entree(chemin, e.lineno), (e.lignes, e.tronquee), "ligne %d" % e.lineno)
 
     def test_ligne_geante_dans_une_entree(self) -> None:
-        self.comparer("\n".join([entete(1), "x" * 5000, "\tsuite", entete(2), "y" * 5000 + " fin"]) + "\n",
-                      max_line_length=100)
+        self.comparer(
+            "\n".join([entete(1), "x" * 5000, "\tsuite", entete(2), "y" * 5000 + " fin"]) + "\n", max_line_length=100
+        )
 
     def test_ligne_de_debut_geante_et_derniere_sans_fin_de_ligne(self) -> None:
         self.comparer(entete(1) + "z" * 3000 + "\n" + entete(2) + "\n" + "w" * 3000, max_line_length=100)
@@ -129,8 +154,9 @@ class TestMemesCoupesQueLeParser(Base):
         self.comparer(entete(1) + "\n" + corps + entete(2) + "\n", max_line_length=60, max_entry_length=120)
 
     def test_grosse_ligne_puis_ligne_courte(self) -> None:
-        self.comparer("\n".join([entete(1), "g" * 90, "courte", entete(2)]) + "\n",
-                      max_line_length=40, max_entry_length=50)
+        self.comparer(
+            "\n".join([entete(1), "g" * 90, "courte", entete(2)]) + "\n", max_line_length=40, max_entry_length=50
+        )
 
     def test_ligne_coupee_conservee_et_marquee(self) -> None:
         chemin = self.ecrire((entete(1) + "\n" + "q" * 4000 + "\n" + entete(2) + "\n").encode())
@@ -177,7 +203,7 @@ class TestIndex(Base):
         chemin = self.ecrire(("\n".join(lignes) + "\n").encode())
         p = profil()
         attendu = {e.lineno: e.lignes for e in lire_entrees(p, [l + "\n" for l in lignes], Statistiques("t"))}
-        with mock.patch.object(relecture, "TAILLE_BLOC", 97):   # un point de reprise toutes les quelques lignes
+        with mock.patch.object(relecture, "TAILLE_BLOC", 97):  # un point de reprise toutes les quelques lignes
             r = Relecteur(p)
             for lineno, lignes_attendues in attendu.items():
                 self.assertEqual(r.entree(chemin, lineno)[0], lignes_attendues, lineno)
@@ -203,7 +229,8 @@ class TestIndex(Base):
 
     def test_ligne_geante_ne_charge_pas_le_fichier_en_memoire(self) -> None:
         import tracemalloc
-        chemin = self.ecrire(b"x" * (8 * 1024 * 1024))   # 8 Mo sans un seul saut de ligne
+
+        chemin = self.ecrire(b"x" * (8 * 1024 * 1024))  # 8 Mo sans un seul saut de ligne
         with mock.patch.object(relecture, "TAILLE_BLOC", 64 * 1024):
             tracemalloc.start()
             try:
@@ -212,7 +239,7 @@ class TestIndex(Base):
             finally:
                 tracemalloc.stop()
         self.assertEqual((lignes, octets), ([1], [0]))
-        self.assertLess(pic, 1024 * 1024)   # quelques blocs de 64 Ko, pas 8 Mo
+        self.assertLess(pic, 1024 * 1024)  # quelques blocs de 64 Ko, pas 8 Mo
 
     def test_index_apres_une_ligne_geante(self) -> None:
         geante = entete(1) + " " + "x" * 300000

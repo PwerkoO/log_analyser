@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.rendu_html : page autonome, échappement strict, CSP, aucune ressource externe."""
+
 import contextlib
 import html.parser
 import io
@@ -15,8 +16,17 @@ FIXTURES = os.path.join(RACINE, "tests", "fixtures")
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
 
 HOTE = "<svg/onload=alert(1)>"
-MESSAGES = ["<script>alert('x')</script>", '"><img src=x onerror=alert(1)>', "</style><b>gras</b>", "a&b &amp; &lt;",
-            "=cmd|' /C calc'!A0", "rtl‮txt.exe", "\x1b[31mrouge\x1b[0m", "nul\x00octet", "javascript:alert(1)"]
+MESSAGES = [
+    "<script>alert('x')</script>",
+    '"><img src=x onerror=alert(1)>',
+    "</style><b>gras</b>",
+    "a&b &amp; &lt;",
+    "=cmd|' /C calc'!A0",
+    "rtl‮txt.exe",
+    "\x1b[31mrouge\x1b[0m",
+    "nul\x00octet",
+    "javascript:alert(1)",
+]
 
 
 class Analyseur(html.parser.HTMLParser):
@@ -43,11 +53,23 @@ class Analyseur(html.parser.HTMLParser):
 def log_hostile(dossier: str) -> Tuple[str, str]:
     """(profil, log) : hôte et messages hostiles, une rafale (même hôte) pour la section anomalies."""
     profil = {
-        "version": 1, "name": "<b>profil</b>‮",
+        "version": 1,
+        "name": "<b>profil</b>‮",
         "start_line": r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<host>\S+) (?P<message>.*)$",
-        "fields": {"date": {"type": "date"}}, "date_format": "%Y-%m-%d %H:%M:%S", "unmatched": "ignore",
-        "rules": [{"name": "rafale<x>", "kind": "window", "match": {"field": "level", "equals": "ERROR"},
-                   "count": 2, "within": "1min", "group_by": ["host"]}]}
+        "fields": {"date": {"type": "date"}},
+        "date_format": "%Y-%m-%d %H:%M:%S",
+        "unmatched": "ignore",
+        "rules": [
+            {
+                "name": "rafale<x>",
+                "kind": "window",
+                "match": {"field": "level", "equals": "ERROR"},
+                "count": 2,
+                "within": "1min",
+                "group_by": ["host"],
+            }
+        ],
+    }
     chemin_profil = os.path.join(dossier, "hostile.json")
     with open(chemin_profil, "w", encoding="utf-8") as f:
         json.dump(profil, f)
@@ -71,8 +93,20 @@ class TestPageHostile(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.tmp = tempfile.TemporaryDirectory()
         profil, log = log_hostile(cls.tmp.name)
-        cls.page = page("report", profil, log, "--processes", "1", "--format", "html", "--quiet",
-                        "--count-by", "host,message", "--top", "20")
+        cls.page = page(
+            "report",
+            profil,
+            log,
+            "--processes",
+            "1",
+            "--format",
+            "html",
+            "--quiet",
+            "--count-by",
+            "host,message",
+            "--top",
+            "20",
+        )
         cls.lecture = Analyseur()
         cls.lecture.feed(cls.page)
 
@@ -86,22 +120,71 @@ class TestPageHostile(unittest.TestCase):
         self.assertEqual([a for a in self.lecture.attributs if a[1].startswith("on")], [])
 
     def test_aucune_balise_injectee(self) -> None:
-        connues = {"html", "head", "meta", "title", "style", "body", "main", "h1", "h2", "h3", "p", "span", "ul", "li",
-                   "section", "details", "summary", "table", "thead", "tbody", "tr", "th", "td", "svg", "rect"}
+        connues = {
+            "html",
+            "head",
+            "meta",
+            "title",
+            "style",
+            "body",
+            "main",
+            "h1",
+            "h2",
+            "h3",
+            "p",
+            "span",
+            "ul",
+            "li",
+            "section",
+            "details",
+            "summary",
+            "table",
+            "thead",
+            "tbody",
+            "tr",
+            "th",
+            "td",
+            "svg",
+            "rect",
+        }
         self.assertEqual(sorted(set(self.lecture.balises) - connues), [])
-        self.assertEqual(self.page.count("</style>"), 1)   # le « </style> » du log n'a pas fermé la feuille de style
+        self.assertEqual(self.page.count("</style>"), 1)  # le « </style> » du log n'a pas fermé la feuille de style
 
     def test_le_texte_hostile_apparait_comme_texte(self) -> None:
         texte = "".join(self.lecture.textes)
-        for attendu in ("<script>alert('x')</script>", '"><img src=x onerror=alert(1)>', "</style><b>gras</b>",
-                        "a&b &amp; &lt;", HOTE):
+        for attendu in (
+            "<script>alert('x')</script>",
+            '"><img src=x onerror=alert(1)>',
+            "</style><b>gras</b>",
+            "a&b &amp; &lt;",
+            HOTE,
+        ):
             self.assertIn(attendu, texte)
 
     def test_aucun_attribut_issu_du_log(self) -> None:
-        autorises = {("meta", "charset"), ("meta", "http-equiv"), ("meta", "content"), ("meta", "name"), ("html", "lang"),
-                     ("svg", "class"), ("svg", "viewbox"), ("svg", "role"), ("svg", "aria-hidden"), ("svg", "aria-label"),
-                     ("svg", "preserveaspectratio"), ("rect", "class"), ("rect", "x"), ("rect", "y"), ("rect", "width"),
-                     ("rect", "height"), ("rect", "rx"), ("th", "class"), ("td", "class"), ("p", "class"), ("span", "class")}
+        autorises = {
+            ("meta", "charset"),
+            ("meta", "http-equiv"),
+            ("meta", "content"),
+            ("meta", "name"),
+            ("html", "lang"),
+            ("svg", "class"),
+            ("svg", "viewbox"),
+            ("svg", "role"),
+            ("svg", "aria-hidden"),
+            ("svg", "aria-label"),
+            ("svg", "preserveaspectratio"),
+            ("rect", "class"),
+            ("rect", "x"),
+            ("rect", "y"),
+            ("rect", "width"),
+            ("rect", "height"),
+            ("rect", "rx"),
+            ("th", "class"),
+            ("td", "class"),
+            ("p", "class"),
+            ("span", "class"),
+        }
         for tag, nom, valeur in self.lecture.attributs:
             self.assertIn((tag, nom), autorises, (tag, nom, valeur))
         for tag, nom, valeur in self.lecture.attributs:
@@ -146,7 +229,9 @@ class TestPageHostile(unittest.TestCase):
         self.assertTrue(self.page.startswith("<!DOCTYPE html>"))
         self.assertEqual(self.lecture.balises.count("main"), 1)
         self.assertEqual(self.lecture.balises.count("html"), 1)
-        self.assertEqual(self.lecture.balises.index("title"), self.lecture.balises.index("style") - 1)   # <title> du <head>
+        self.assertEqual(
+            self.lecture.balises.index("title"), self.lecture.balises.index("style") - 1
+        )  # <title> du <head>
 
 
 class TestPage(unittest.TestCase):
@@ -156,8 +241,16 @@ class TestPage(unittest.TestCase):
 
     def test_sections_et_donnees(self) -> None:
         p = self.rapport("--count-by", "level", "--summary", "duree")
-        for attendu in ("<h2>Bilan</h2>", "<h2>Statistiques</h2>", "<h2>Anomalies — 9 détection(s)</h2>", "ERROR",
-                        "rafale-erreurs", "req_id=R3", "p99 ≈", "sans suite en 30s"):
+        for attendu in (
+            "<h2>Bilan</h2>",
+            "<h2>Statistiques</h2>",
+            "<h2>Anomalies — 9 détection(s)</h2>",
+            "ERROR",
+            "rafale-erreurs",
+            "req_id=R3",
+            "p99 ≈",
+            "sans suite en 30s",
+        ):
             self.assertIn(attendu, p)
         self.assertIn("<svg", p)
         self.assertGreater(p.count("<rect"), 3)
@@ -165,8 +258,22 @@ class TestPage(unittest.TestCase):
     def test_ecriture_dans_un_fichier_utf8(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             sortie = os.path.join(tmp, "rapport.html")
-            code = main(["report", EXEMPLE, os.path.join(FIXTURES, "simple.log"), "--processes", "1", "--format", "html",
-                         "-o", sortie, "--quiet", "--count-by", "level"])
+            code = main(
+                [
+                    "report",
+                    EXEMPLE,
+                    os.path.join(FIXTURES, "simple.log"),
+                    "--processes",
+                    "1",
+                    "--format",
+                    "html",
+                    "-o",
+                    sortie,
+                    "--quiet",
+                    "--count-by",
+                    "level",
+                ]
+            )
             self.assertEqual(code, 0)
             with open(sortie, encoding="utf-8") as f:
                 contenu = f.read()
@@ -186,8 +293,20 @@ class TestPage(unittest.TestCase):
             with open(chemin, "w", encoding="utf-8") as f:
                 for i in range(300):
                     f.write("2026-10-28 10:%02d:%02d [INFO] h%d msg\n" % (i // 60, i % 60, i))
-            p = page("report", EXEMPLE, chemin, "--processes", "1", "--format", "html", "--quiet",
-                     "--count-by", "host", "--top", "300")
+            p = page(
+                "report",
+                EXEMPLE,
+                chemin,
+                "--processes",
+                "1",
+                "--format",
+                "html",
+                "--quiet",
+                "--count-by",
+                "host",
+                "--top",
+                "300",
+            )
         self.assertIn("<details><summary>300 lignes (afficher)</summary>", p)
 
     def test_approximation_visible(self) -> None:
@@ -196,8 +315,22 @@ class TestPage(unittest.TestCase):
             with open(chemin, "w", encoding="utf-8") as f:
                 for i in range(100):
                     f.write("2026-10-28 10:00:%02d [INFO] h%d msg\n" % (i % 60, i))
-            p = page("report", EXEMPLE, chemin, "--processes", "1", "--format", "html", "--quiet",
-                     "--count-by", "host", "--max-keys", "5", "--top", "5")
+            p = page(
+                "report",
+                EXEMPLE,
+                chemin,
+                "--processes",
+                "1",
+                "--format",
+                "html",
+                "--quiet",
+                "--count-by",
+                "host",
+                "--max-keys",
+                "5",
+                "--top",
+                "5",
+            )
         self.assertIn("comptes approchés", p)
 
     def test_serie_creuse_et_plafond_signales(self) -> None:
@@ -207,7 +340,7 @@ class TestPage(unittest.TestCase):
                 f.write("1990-01-01 00:00:00 [INFO] h msg\n2026-10-28 00:00:00 [INFO] h msg\n")
             p = page("report", EXEMPLE, chemin, "--processes", "1", "--format", "html", "--quiet", "--by", "1min")
         self.assertIn("série creuse", p)
-        self.assertLess(len(p), 100000)   # une date aberrante ne fait pas exploser la page
+        self.assertLess(len(p), 100000)  # une date aberrante ne fait pas exploser la page
 
     def test_sans_serie(self) -> None:
         p = self.rapport("--by", "none")

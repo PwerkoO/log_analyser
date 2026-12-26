@@ -1,4 +1,5 @@
 """Tests de la commande `trajectoires` (analyseur_logs.cli)."""
+
 import contextlib
 import io
 import json
@@ -57,7 +58,7 @@ class TestCommande(unittest.TestCase):
     def test_periode(self) -> None:
         code, sortie, _ = lancer("--from", "2026-10-28 08:00:03", "--quiet")
         self.assertEqual(code, 0)
-        self.assertNotIn("OBJ-2", sortie)   # OBJ-2 n'a plus de position valide après 08:00:03
+        self.assertNotIn("OBJ-2", sortie)  # OBJ-2 n'a plus de position valide après 08:00:03
 
     def test_erreurs(self) -> None:
         sortie, erreur = io.StringIO(), io.StringIO()

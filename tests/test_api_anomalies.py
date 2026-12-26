@@ -1,4 +1,5 @@
 """Tests de l'onglet Anomalies : formulaire, tâche, résultat paginé et routes /api/anomalies…"""
+
 import io
 import os
 import tempfile
@@ -34,20 +35,32 @@ def detections_cli(chemins: List[str], sans_incomplets: bool = False) -> List[De
 
 class TestCodage(unittest.TestCase):
     def test_aller_retour(self) -> None:
-        cas = [Detection("r", 3, "rafale", 10, 20, ("h1",), ((10, 0, 1), (20, 1, 9)), 7),
-               Detection("s", 4, "suivi", 1, 2, (1700000000000000,), ((1, 0, 1), (2, 0, 2))),
-               Detection("s", 4, "manque", 1, 31, (), ((1, 0, 1),)),
-               Detection("f", 1, "rafale", 5, 6, (2.5, None), ((5, 0, 3), (6, 0, 4)))]
+        cas = [
+            Detection("r", 3, "rafale", 10, 20, ("h1",), ((10, 0, 1), (20, 1, 9)), 7),
+            Detection("s", 4, "suivi", 1, 2, (1700000000000000,), ((1, 0, 1), (2, 0, 2))),
+            Detection("s", 4, "manque", 1, 31, (), ((1, 0, 1),)),
+            Detection("f", 1, "rafale", 5, 6, (2.5, None), ((5, 0, 3), (6, 0, 4))),
+        ]
         import marshal
+
         for d in cas:
             self.assertEqual(decoder_detection(marshal.loads(marshal.dumps(encoder_detection(d), 4))), d)
-            self.assertEqual(encoder_detection(d)[0], d.fin)   # clé de tri du cahier
+            self.assertEqual(encoder_detection(d)[0], d.fin)  # clé de tri du cahier
 
 
 class TestFormulaire(unittest.TestCase):
     def test_nominal(self) -> None:
-        f = formulaire_anomalies({"profile": "exemple", "files": [SEQUENCE], "anomaly_rules": ["a", "b"],
-                                  "count": True, "no_incomplete": True, "details": True, "from": "2026-10-28"})
+        f = formulaire_anomalies(
+            {
+                "profile": "exemple",
+                "files": [SEQUENCE],
+                "anomaly_rules": ["a", "b"],
+                "count": True,
+                "no_incomplete": True,
+                "details": True,
+                "from": "2026-10-28",
+            }
+        )
         self.assertEqual((f.regles, f.compter, f.sans_incomplets, f.details), (("a", "b"), True, True, True))
         self.assertIsNotNone(f.commun.depuis)
         f = formulaire_anomalies({"profile": "exemple", "files": [SEQUENCE]})
@@ -70,8 +83,9 @@ class TestFormulaire(unittest.TestCase):
 class Base(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.api = Api({"HOME": self.tmp.name, "SENTINELLE_PROFILS": PROFILS},
-                       Reglages(processus=1, dossier=self.tmp.name))
+        self.api = Api(
+            {"HOME": self.tmp.name, "SENTINELLE_PROFILS": PROFILS}, Reglages(processus=1, dossier=self.tmp.name)
+        )
 
     def tearDown(self) -> None:
         self.assertTrue(self.api.fermer(10))
@@ -81,7 +95,9 @@ class Base(unittest.TestCase):
         return self.api.traiter(methode, route, {k: [str(v)] for k, v in parametres.items()}, corps)
 
     def lancer(self, **corps: Any) -> Dict[str, Any]:
-        reponse = self.appeler("POST", "/api/anomalies", dict({"profile": "exemple", "files": [SEQUENCE, RAFALE]}, **corps))
+        reponse = self.appeler(
+            "POST", "/api/anomalies", dict({"profile": "exemple", "files": [SEQUENCE, RAFALE]}, **corps)
+        )
         self.assertEqual(reponse.code, 202, reponse.donnees)
         self.api.travaux.courant.join(10)
         return self.appeler("GET", "/api/travail").donnees["travail"]
@@ -100,7 +116,9 @@ class TestRoutes(Base):
         attendues = detections_cli([SEQUENCE, RAFALE])
         res = travail["resultat"]
         self.assertEqual(res["publies"], len(attendues))
-        self.assertTrue(res["bilan"][0].startswith("%d détection(s)" % sum(1 for d in attendues if d.genre != INCOMPLET)))
+        self.assertTrue(
+            res["bilan"][0].startswith("%d détection(s)" % sum(1 for d in attendues if d.genre != INCOMPLET))
+        )
         lignes = self.page()["lignes"]
         self.assertEqual([(l["regle"], l["genre"]) for l in lignes], [(d.regle, d.genre) for d in attendues])
         self.assertEqual([l["t"] for l in lignes], sorted(l["t"] for l in lignes))
@@ -141,7 +159,7 @@ class TestRoutes(Base):
         self.assertEqual(entree.donnees["ligne"], lignes[0]["entrees"][0]["ligne"])
         self.assertTrue(entree.donnees["lignes"])
         self.assertEqual(self.appeler("GET", "/api/anomalies/entree", index=0, k=99).code, 404)
-        self.assertEqual(self.appeler("GET", "/api/anomalies/entree", index=10 ** 6).code, 404)
+        self.assertEqual(self.appeler("GET", "/api/anomalies/entree", index=10**6).code, 404)
 
     def test_export_csv_comme_la_cli(self) -> None:
         self.lancer()
@@ -151,24 +169,33 @@ class TestRoutes(Base):
         attendu = io.StringIO()
         with Analyse([SEQUENCE, RAFALE], lire_texte_profil(EXEMPLE), EXEMPLE, Reglages(processus=1)) as a:
             a.lire()
-            ecrire_csv_detections(Detecteur(a.profil).flux(a), attendu, cles_des_regles(a.profil),
-                                  noms_fichiers_courts(a.fichiers))
+            ecrire_csv_detections(
+                Detecteur(a.profil).flux(a), attendu, cles_des_regles(a.profil), noms_fichiers_courts(a.fichiers)
+            )
         self.assertEqual(texte, "﻿" + attendu.getvalue())
         une = b"".join(self.appeler("GET", "/api/anomalies/export.csv", regle="rafale-erreurs").flux).decode("utf-8")
         self.assertEqual(len(une.splitlines()) - 1, self.page("rafale-erreurs")["publies"])
 
     def test_exporter_dans_un_dossier(self) -> None:
         self.lancer()
-        reponse = self.appeler("POST", "/api/exporter", {"quoi": "anomalies", "regle": "rafale-erreurs",
-                                                         "dossier": self.tmp.name, "nom": "rafales"})
+        reponse = self.appeler(
+            "POST",
+            "/api/exporter",
+            {"quoi": "anomalies", "regle": "rafale-erreurs", "dossier": self.tmp.name, "nom": "rafales"},
+        )
         self.assertEqual(reponse.code, 200, reponse.donnees)
         with open(reponse.donnees["chemin"], "rb") as f:
-            self.assertEqual(f.read(), b"".join(self.appeler("GET", "/api/anomalies/export.csv",
-                                                             regle="rafale-erreurs").flux))
+            self.assertEqual(
+                f.read(), b"".join(self.appeler("GET", "/api/anomalies/export.csv", regle="rafale-erreurs").flux)
+            )
         sans_nom = self.appeler("POST", "/api/exporter", {"quoi": "anomalies", "dossier": self.tmp.name})
         self.assertRegex(os.path.basename(sans_nom.donnees["chemin"]), r"^anomalies-\d{4}-\d{2}-\d{2}-\d{4}\.csv$")
-        self.assertEqual(self.appeler("POST", "/api/exporter", {"quoi": "anomalies", "regle": "absente",
-                                                                "dossier": self.tmp.name}).code, 400)
+        self.assertEqual(
+            self.appeler(
+                "POST", "/api/exporter", {"quoi": "anomalies", "regle": "absente", "dossier": self.tmp.name}
+            ).code,
+            400,
+        )
 
     def test_compter_et_sans_incomplets(self) -> None:
         travail = self.lancer(count=True)
@@ -178,8 +205,7 @@ class TestRoutes(Base):
         self.assertEqual(self.appeler("GET", "/api/anomalies/export.csv").code, 409)
         travail = self.lancer(no_incomplete=True)
         self.assertNotIn("incomplet", {l["genre"] for l in self.page()["lignes"]})
-        self.assertEqual(travail["resultat"]["publies"],
-                         len(detections_cli([SEQUENCE, RAFALE], sans_incomplets=True)))
+        self.assertEqual(travail["resultat"]["publies"], len(detections_cli([SEQUENCE, RAFALE], sans_incomplets=True)))
 
     def test_regles_choisies(self) -> None:
         travail = self.lancer(anomaly_rules=["requete-sans-reponse"])
@@ -195,7 +221,9 @@ class TestRoutes(Base):
         self.assertIn("anomaly_rules[1]", texte)
         reponse = self.appeler("POST", "/api/anomalies", {"profile": "trajectoires-exemple", "files": [SEQUENCE]})
         self.api.travaux.courant.join(10)
-        self.assertIn("aucune règle de fenêtre", " ".join(self.appeler("GET", "/api/travail").donnees["travail"]["messages"]))
+        self.assertIn(
+            "aucune règle de fenêtre", " ".join(self.appeler("GET", "/api/travail").donnees["travail"]["messages"])
+        )
         self.assertEqual(self.appeler("POST", "/api/anomalies", {"profile": "inconnu", "files": [SEQUENCE]}).code, 400)
         self.assertEqual(self.appeler("POST", "/api/anomalies", {"files": [SEQUENCE]}).code, 400)
 
@@ -225,6 +253,7 @@ class TestRoutes(Base):
                 yield d
                 if i == 0:
                     self.api.travaux.courant.annuler()
+
         with mock.patch.object(Detecteur, "flux", flux_puis_annule):
             travail = self.lancer()
         self.assertEqual(travail["statut"], "annule")
@@ -235,14 +264,15 @@ class TestRoutes(Base):
     def test_cas_limites_des_routes(self) -> None:
         self.lancer()
         total = self.page()["publies"]
-        self.assertEqual(self.page(debut=10 ** 6)["lignes"], [])
-        reponse = self.appeler("GET", "/api/anomalies/page", n=10 ** 6)
+        self.assertEqual(self.page(debut=10**6)["lignes"], [])
+        reponse = self.appeler("GET", "/api/anomalies/page", n=10**6)
         self.assertEqual(len(reponse.donnees["lignes"]), min(total, 500))
         self.assertEqual(self.appeler("GET", "/api/anomalies/page", debut=-1).code, 400)
         self.assertEqual(self.appeler("GET", "/api/anomalies/date", quand="").code, 400)
 
     def test_nom_d_export_sur(self) -> None:
         from analyseur_logs.api import nom_export
+
         self.assertEqual(nom_export(None), "anomalies.csv")
         self.assertEqual(nom_export("rafale-erreurs"), "anomalies-rafale-erreurs.csv")
         self.assertEqual(nom_export('é "a b"\r\n;x'), "anomalies-___a_b____x.csv")
@@ -273,12 +303,13 @@ class TestRoutes(Base):
     def test_erreur_pendant_le_rangement(self) -> None:
         from analyseur_logs.pagination import Cahier
         from analyseur_logs.suites import ErreurTri
+
         avant = set(os.listdir(self.tmp.name))
         with mock.patch.object(Cahier, "ecrire", side_effect=ErreurTri("disque plein")):
             travail = self.lancer()
         self.assertEqual(travail["statut"], "erreur")
         self.assertIn("disque plein", " ".join(travail["messages"]))
-        self.assertEqual(set(os.listdir(self.tmp.name)) - avant, set())   # cahiers et session supprimés
+        self.assertEqual(set(os.listdir(self.tmp.name)) - avant, set())  # cahiers et session supprimés
 
     def test_occupe(self) -> None:
         bloque = threading.Event()

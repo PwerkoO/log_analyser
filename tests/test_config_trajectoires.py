@@ -1,4 +1,5 @@
 """Tests de la section `trajectories` du profil (analyseur_logs.config)."""
+
 import copy
 import datetime
 import json
@@ -43,8 +44,10 @@ class TestValide(unittest.TestCase):
         self.assertEqual(p.positions.coupure, datetime.timedelta(seconds=5))
         self.assertEqual((p.cones.regle, p.cones.type, p.cones.portee), ("cone", "type_cone", 300.0))
         self.assertEqual(p.cones.affichage, datetime.timedelta(seconds=1))
-        self.assertEqual([(t.cle, t.libelle, t.couleur) for t in p.cones.types],
-                         [("suivi", "Suivi", "#ffb547"), ("recherche", "Recherche", "#4fd1c5")])
+        self.assertEqual(
+            [(t.cle, t.libelle, t.couleur) for t in p.cones.types],
+            [("suivi", "Suivi", "#ffb547"), ("recherche", "Recherche", "#4fd1c5")],
+        )
 
     def test_entite_en_liste_de_champs(self) -> None:
         d = profil(positions__entity=["objet", "type_cone"], positions__entity_separator="/")
@@ -55,11 +58,23 @@ class TestValide(unittest.TestCase):
 
     def test_entite_en_liste_refusee(self) -> None:
         cas = [
-            (profil(positions__entity=[]), ["trajectories.positions.entity : liste non vide de noms de champs attendue"]),
-            (profil(positions__entity=["objet", "objet"]), ["trajectories.positions.entity[1] : champ « objet » déjà cité"]),
-            (profil(positions__entity=["objet", 3]), ["trajectories.positions.entity[1] : nom de champ (texte) attendu"]),
-            (profil(positions__entity=["objet", "x"]), None),   # float : refusé, type
-            (profil(positions__entity_separator=1), ["trajectories.positions.entity_separator : texte attendu (ex. « . »)"]),
+            (
+                profil(positions__entity=[]),
+                ["trajectories.positions.entity : liste non vide de noms de champs attendue"],
+            ),
+            (
+                profil(positions__entity=["objet", "objet"]),
+                ["trajectories.positions.entity[1] : champ « objet » déjà cité"],
+            ),
+            (
+                profil(positions__entity=["objet", 3]),
+                ["trajectories.positions.entity[1] : nom de champ (texte) attendu"],
+            ),
+            (profil(positions__entity=["objet", "x"]), None),  # float : refusé, type
+            (
+                profil(positions__entity_separator=1),
+                ["trajectories.positions.entity_separator : texte attendu (ex. « . »)"],
+            ),
         ]
         for d, attendu in cas:
             trouve = erreurs(d)
@@ -70,8 +85,12 @@ class TestValide(unittest.TestCase):
                 self.assertEqual(trouve, attendu)
 
     def test_minimal(self) -> None:
-        d = profil(cones=None, positions={"rule": "position", "entity": "objet", "x": "x", "y": "y"}, unit=None,
-                   max_points=None)
+        d = profil(
+            cones=None,
+            positions={"rule": "position", "entity": "objet", "x": "x", "y": "y"},
+            unit=None,
+            max_points=None,
+        )
         p = charger_profil_texte(json.dumps(d), "p.json").trajectoires
         self.assertIsNone(p.cones)
         self.assertIsNone(p.positions.z)
@@ -98,7 +117,9 @@ class TestErreurs(unittest.TestCase):
         self.verifier(profil(couleur="rouge"), "trajectories.couleur : clé inconnue")
         self.verifier(profil(unit="miles"), "trajectories.unit : unité inconnue")
         self.verifier(profil(max_points=10), "trajectories.max_points : entier supérieur ou égal à 100")
-        self.verifier(profil(max_points=100000, max_entities=100), "trajectories.max_points : max_points × max_entities")
+        self.verifier(
+            profil(max_points=100000, max_entities=100), "trajectories.max_points : max_points × max_entities"
+        )
         self.verifier(profil(positions=None), "trajectories.positions : obligatoire")
         self.verifier(profil(positions=[1]), "trajectories.positions : objet attendu")
 
@@ -106,15 +127,24 @@ class TestErreurs(unittest.TestCase):
         self.verifier(profil(positions__rule="positon"), "trajectories.positions.rule : règle inconnue")
         self.verifier(profil(cones__rule=None), "trajectories.cones.rule : obligatoire")
         d = profil()
-        d["rules"].append({"name": "rafale", "kind": "window", "match": {"field": "level", "equals": "ERROR"},
-                           "count": 3, "within": "1min"})
+        d["rules"].append(
+            {
+                "name": "rafale",
+                "kind": "window",
+                "match": {"field": "level", "equals": "ERROR"},
+                "count": 3,
+                "within": "1min",
+            }
+        )
         d["trajectories"]["positions"]["rule"] = "rafale"
         self.verifier(d, "trajectories.positions.rule : « rafale » n'est pas une règle d'entrée")
 
     def test_champs(self) -> None:
         self.verifier(profil(positions__x="abscisse"), "trajectories.positions.x : champ inconnu")
         self.verifier(profil(positions__x="objet"), "trajectories.positions.x : le champ « objet » est de type str")
-        self.verifier(profil(positions__entity="date"), "trajectories.positions.entity : le champ « date » est de type date")
+        self.verifier(
+            profil(positions__entity="date"), "trajectories.positions.entity : le champ « date » est de type date"
+        )
         self.verifier(profil(positions__y="_lineno"), "trajectories.positions.y : pseudo-champ")
         self.verifier(profil(positions__entity=None), "trajectories.positions.entity : obligatoire")
         self.verifier(profil(cones__azimuth_end=None), "trajectories.cones.azimuth_end : obligatoire")
@@ -127,7 +157,9 @@ class TestErreurs(unittest.TestCase):
         self.verifier(profil(positions__break_after="0s"), "trajectories.positions.break_after")
         self.verifier(profil(cones__types={"suivi": {"color": "orange"}}), "trajectories.cones.types.suivi.color")
         self.verifier(profil(cones__types={"suivi": {"label": ""}}), "trajectories.cones.types.suivi.label")
-        self.verifier(profil(cones__types={"suivi": {"taille": 3}}), "trajectories.cones.types.suivi.taille : clé inconnue")
+        self.verifier(
+            profil(cones__types={"suivi": {"taille": 3}}), "trajectories.cones.types.suivi.taille : clé inconnue"
+        )
         self.verifier(profil(cones__types=[]), "trajectories.cones.types : objet attendu")
         self.verifier(profil(cones__type=None), "trajectories.cones.types : exige « type »")
 

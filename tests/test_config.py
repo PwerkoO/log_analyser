@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.config : chargement et validation des profils JSON."""
+
 import codecs
 import copy
 import dataclasses
@@ -13,17 +14,34 @@ from typing import Any, Dict, List
 from unittest import mock
 
 from analyseur_logs import config
-from analyseur_logs.config import (ACTIONS, OPERATEURS_FEUILLE, OPERATEURS_TEXTE, TYPES, TYPES_PAR_OPERATEUR, ErreurConfig, Feuille, Profil, charger_profil,
-                                   charger_profil_texte, lire_texte_profil, mot_proche, suggestion_proche,
-                                   valider_profil, valider_selection, valider_stats)
+from analyseur_logs.config import (
+    ACTIONS,
+    OPERATEURS_FEUILLE,
+    OPERATEURS_TEXTE,
+    TYPES,
+    TYPES_PAR_OPERATEUR,
+    ErreurConfig,
+    Feuille,
+    Profil,
+    charger_profil,
+    charger_profil_texte,
+    lire_texte_profil,
+    mot_proche,
+    suggestion_proche,
+    valider_profil,
+    valider_selection,
+    valider_stats,
+)
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
 PROFILS_FIXTURES = os.path.join(FIXTURES, "profils")
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
 
-START = (r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] "
-         r"(?P<host>\S+) (?P<message>.*)$")
+START = (
+    r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] "
+    r"(?P<host>\S+) (?P<message>.*)$"
+)
 
 
 def base() -> Dict[str, Any]:
@@ -265,6 +283,7 @@ class TestRegistreDesActions(unittest.TestCase):
 
     def test_executeurs_alignes_sur_le_registre(self) -> None:
         from analyseur_logs import actions
+
         self.assertEqual(set(actions.EXECUTEURS), set(ACTIONS))
 
 
@@ -281,11 +300,12 @@ class TestLireProfil(unittest.TestCase):
 
     def test_empreinte_des_octets_exacts_bom_compris(self) -> None:
         import hashlib
+
         contenu = json.dumps(base()).encode("utf-8")
         avec_bom = self.ecrire(b"\xef\xbb\xbf" + contenu, "bom.json")
         sans_bom = self.ecrire(contenu, "nu.json")
         lu = config.lire_profil(avec_bom)
-        self.assertEqual(lu.sha256, hashlib.sha256(b"\xef\xbb\xbf" + contenu).hexdigest())   # = sha256sum
+        self.assertEqual(lu.sha256, hashlib.sha256(b"\xef\xbb\xbf" + contenu).hexdigest())  # = sha256sum
         self.assertFalse(lu.texte.startswith("\ufeff"))
         self.assertEqual(lu.texte, config.lire_profil(sans_bom).texte)
         self.assertNotEqual(lu.sha256, config.lire_profil(sans_bom).sha256)
@@ -305,7 +325,7 @@ class TestLireProfil(unittest.TestCase):
         with self.assertRaises(ErreurConfig) as ctx:
             config.lire_profil(self.tmp.name)
         self.assertIn("dossier", ctx.exception.erreurs[0].message)
-        vide = config.lire_profil(self.ecrire(b""))   # lire ne juge pas : c'est charger_profil_texte qui refuse
+        vide = config.lire_profil(self.ecrire(b""))  # lire ne juge pas : c'est charger_profil_texte qui refuse
         self.assertEqual(vide.texte, "")
 
 
@@ -394,8 +414,7 @@ class TestRacine(unittest.TestCase):
 
     def test_valeurs_par_defaut(self) -> None:
         p = valider_profil(base())
-        self.assertEqual((p.unmatched, p.unmatched_limit, p.max_entry_lines),
-                         ("liste", 1000, 1000))
+        self.assertEqual((p.unmatched, p.unmatched_limit, p.max_entry_lines), ("liste", 1000, 1000))
         self.assertEqual(p.encoding, "utf-8")
 
     def test_unmatched_refuse_avec_suggestion(self) -> None:
@@ -466,9 +485,10 @@ class TestDefauts(unittest.TestCase):
         self.assertIsNone(p.timestamp_field)
 
     def test_fenetre_sans_timestamp_refusee(self) -> None:
-        d = avec_regles(regle_match({"field": "host", "equals": "a"}),
-                        {"name": "w", "kind": "window", "match": {"field": "host", "equals": "a"},
-                         "count": 3, "within": "10s"})
+        d = avec_regles(
+            regle_match({"field": "host", "equals": "a"}),
+            {"name": "w", "kind": "window", "match": {"field": "host", "equals": "a"}, "count": 3, "within": "10s"},
+        )
         del d["fields"]
         del d["date_format"]
         e = refuse(d)
@@ -476,8 +496,7 @@ class TestDefauts(unittest.TestCase):
 
     def test_sequence_sans_timestamp_refusee(self) -> None:
         m = {"field": "host", "equals": "a"}
-        d = avec_regles({"name": "s", "kind": "sequence", "mode": "missing", "first": m,
-                         "then": m, "within": "10s"})
+        d = avec_regles({"name": "s", "kind": "sequence", "mode": "missing", "first": m, "then": m, "within": "10s"})
         del d["fields"]
         del d["date_format"]
         self.assertEqual(chemins(refuse(d)), ["rules[0].kind"])
@@ -538,8 +557,12 @@ class TestRegexMatcher(unittest.TestCase):
         d = base()
         d["start_line"] = r"^(?P<date>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \[(?P<level>\w+)\] (?P<message>(\w+ ?)+)$"
         self.assertEqual([a.chemin for a in valider_profil(d).avertissements], ["start_line"])
-        extract = {"name": "x", "action": "extract", "match": {"contains": "a"},
-                   "fields": {"n": {"regex": r"(\d+\s*)+(?P<v>\d)", "type": "int"}}}
+        extract = {
+            "name": "x",
+            "action": "extract",
+            "match": {"contains": "a"},
+            "fields": {"n": {"regex": r"(\d+\s*)+(?P<v>\d)", "type": "int"}},
+        }
         avertissements = valider_profil(avec_regles(extract)).avertissements
         self.assertEqual([a.chemin for a in avertissements], ["rules[0].fields.n.regex"])
 
@@ -559,16 +582,31 @@ class TestRegexMatcher(unittest.TestCase):
         for motif in ["a++", "(?>a)", "x{2}+", "x{2,}+", "a*+"]:
             with self.subTest(motif=motif):
                 valider_profil(self.match_regex(motif))
-                valider_profil(avec_regles({"name": "x", "action": "extract", "match": {"contains": "a"},
-                                            "fields": {"v": {"regex": "(?P<v>%s)" % motif, "type": "str"}}}))
+                valider_profil(
+                    avec_regles(
+                        {
+                            "name": "x",
+                            "action": "extract",
+                            "match": {"contains": "a"},
+                            "fields": {"v": {"regex": "(?P<v>%s)" % motif, "type": "str"}},
+                        }
+                    )
+                )
 
     def test_constructions_voisines_acceptees(self) -> None:
         for motif in [r"a\++", "[+]+", r"\w+?", "a+b+"]:
             with self.subTest(motif=motif):
                 valider_profil(self.match_regex(motif))
-                valider_profil(avec_regles({
-                    "name": "x", "action": "extract", "match": {"contains": "a"},
-                    "fields": {"v": {"regex": "(?P<v>%s)" % motif, "type": "str"}}}))
+                valider_profil(
+                    avec_regles(
+                        {
+                            "name": "x",
+                            "action": "extract",
+                            "match": {"contains": "a"},
+                            "fields": {"v": {"regex": "(?P<v>%s)" % motif, "type": "str"}},
+                        }
+                    )
+                )
 
     def test_regex_ignore_case_compilee(self) -> None:
         d = avec_regles(regle_match({"field": "message", "regex": "abc", "ignore_case": True}))
@@ -584,9 +622,9 @@ class TestRegexMatcher(unittest.TestCase):
 
 class TestMatchers(unittest.TestCase):
     def test_chemin_imbrique_not_regex(self) -> None:
-        d = avec_regles(regle_match({"all": [
-            {"field": "host", "equals": "a"},
-            {"not": {"field": "message", "regex": "("}}]}))
+        d = avec_regles(
+            regle_match({"all": [{"field": "host", "equals": "a"}, {"not": {"field": "message", "regex": "("}}]})
+        )
         self.assertEqual(chemins(refuse(d)), ["rules[0].match.all[1].not.regex"])
 
     def test_chemin_imbrique_in(self) -> None:
@@ -604,25 +642,40 @@ class TestMatchers(unittest.TestCase):
 
     def test_litteral_duree_en_secondes(self) -> None:
         d = avec_regles(
-            {"name": "e", "action": "extract", "match": {"contains": "d"},
-             "fields": {"duree": {"regex": "d=(\\d+)", "type": "duration", "unit": "ms"}}},
-            regle_match({"field": "duree", "gte": "500ms"}, "s"))
+            {
+                "name": "e",
+                "action": "extract",
+                "match": {"contains": "d"},
+                "fields": {"duree": {"regex": "d=(\\d+)", "type": "duration", "unit": "ms"}},
+            },
+            regle_match({"field": "duree", "gte": "500ms"}, "s"),
+        )
         self.assertEqual(valider_profil(d).rules[1].match.valeur, 0.5)  # type: ignore
 
     def test_nombre_sur_champ_duration(self) -> None:
         d = avec_regles(
-            {"name": "e", "action": "extract", "match": {"contains": "d"},
-             "fields": {"duree": {"regex": "d=(\\d+)", "type": "duration"}}},
-            regle_match({"field": "duree", "equals": 2}, "s"))
+            {
+                "name": "e",
+                "action": "extract",
+                "match": {"contains": "d"},
+                "fields": {"duree": {"regex": "d=(\\d+)", "type": "duration"}},
+            },
+            regle_match({"field": "duree", "equals": 2}, "s"),
+        )
         valeur = valider_profil(d).rules[1].match.valeur  # type: ignore
         self.assertEqual(valeur, 2.0)
         self.assertIsInstance(valeur, float)
 
     def test_duree_litterale_invalide(self) -> None:
         d = avec_regles(
-            {"name": "e", "action": "extract", "match": {"contains": "d"},
-             "fields": {"duree": {"regex": "d=(\\d+)", "type": "duration"}}},
-            regle_match({"field": "duree", "lt": "10"}, "s"))
+            {
+                "name": "e",
+                "action": "extract",
+                "match": {"contains": "d"},
+                "fields": {"duree": {"regex": "d=(\\d+)", "type": "duration"}},
+            },
+            regle_match({"field": "duree", "lt": "10"}, "s"),
+        )
         self.assertEqual(chemins(refuse(d)), ["rules[1].match.lt"])
 
     def test_ignore_case_sur_in_str(self) -> None:
@@ -631,9 +684,14 @@ class TestMatchers(unittest.TestCase):
 
     def test_ignore_case_sur_gt_refuse(self) -> None:
         d = avec_regles(
-            {"name": "e", "action": "extract", "match": {"contains": "d"},
-             "fields": {"n": {"regex": "(\\d+)", "type": "int"}}},
-            regle_match({"field": "n", "gt": 3, "ignore_case": True}, "s"))
+            {
+                "name": "e",
+                "action": "extract",
+                "match": {"contains": "d"},
+                "fields": {"n": {"regex": "(\\d+)", "type": "int"}},
+            },
+            regle_match({"field": "n", "gt": 3, "ignore_case": True}, "s"),
+        )
         self.assertIn("rules[1].match.ignore_case", chemins(refuse(d)))
 
     def test_ignore_case_non_booleen(self) -> None:
@@ -649,9 +707,12 @@ class TestMatchers(unittest.TestCase):
         self.assertEqual(chemins(refuse(d)), ["rules[0].match"])
 
     def test_noeud_vide_et_listes_vides(self) -> None:
-        for noeud, attendu in [({}, "rules[0].match"), ({"all": []}, "rules[0].match.all"),
-                               ({"any": "x"}, "rules[0].match.any"),
-                               ({"not": []}, "rules[0].match.not")]:
+        for noeud, attendu in [
+            ({}, "rules[0].match"),
+            ({"all": []}, "rules[0].match.all"),
+            ({"any": "x"}, "rules[0].match.any"),
+            ({"not": []}, "rules[0].match.not"),
+        ]:
             with self.subTest(noeud=noeud):
                 self.assertEqual(chemins(refuse(avec_regles(regle_match(noeud)))), [attendu])
 
@@ -682,6 +743,7 @@ class TestMatchers(unittest.TestCase):
             for _ in range(n):
                 noeud = {"not": noeud}
             return noeud
+
         valider_profil(avec_regles(regle_match(imbrique(60))))
         e = refuse(avec_regles(regle_match(imbrique(200))))
         self.assertEqual(len(e.erreurs), 1)
@@ -697,16 +759,24 @@ class TestMatchers(unittest.TestCase):
 
 class TestRegles(unittest.TestCase):
     def test_champ_defini_plus_loin(self) -> None:
-        extraction = {"name": "e", "action": "extract", "match": {"contains": "d"},
-                      "fields": {"n": {"regex": "(\\d+)", "type": "int"}}}
+        extraction = {
+            "name": "e",
+            "action": "extract",
+            "match": {"contains": "d"},
+            "fields": {"n": {"regex": "(\\d+)", "type": "int"}},
+        }
         d = avec_regles(regle_match({"field": "n", "gt": 1}, "u"), extraction)
         e = refuse(d)
         self.assertEqual(chemins(e), ["rules[0].match.field"])
         self.assertIn("défini plus loin", e.erreurs[0].message)
 
     def test_champ_extrait_utilisable_apres(self) -> None:
-        extraction = {"name": "e", "action": "extract", "match": {"contains": "d"},
-                      "fields": {"n": {"regex": "(\\d+)", "type": "int"}}}
+        extraction = {
+            "name": "e",
+            "action": "extract",
+            "match": {"contains": "d"},
+            "fields": {"n": {"regex": "(\\d+)", "type": "int"}},
+        }
         d = avec_regles(extraction, regle_match({"field": "n", "gt": 1}, "u"))
         self.assertIn("n", valider_profil(d).champs)
 
@@ -743,21 +813,26 @@ class TestRegles(unittest.TestCase):
         self.assertIn("extract", ACTIONS)
 
     def test_action_sur_fenetre(self) -> None:
-        r = {"name": "w", "kind": "window", "match": {"contains": "a"}, "count": 2,
-             "within": "1s", "action": "extract"}
+        r = {"name": "w", "kind": "window", "match": {"contains": "a"}, "count": 2, "within": "1s", "action": "extract"}
         self.assertIn("rules[0].action", chemins(refuse(avec_regles(r))))
 
     def test_fenetre_valide_et_bornes(self) -> None:
         def fenetre(**kw: Any) -> Dict[str, Any]:
-            r = {"name": "w", "kind": "window", "match": {"contains": "a"}, "count": 2,
-                 "within": "1s"}  # type: Dict[str, Any]
+            r = {"name": "w", "kind": "window", "match": {"contains": "a"}, "count": 2, "within": "1s"}  # type: Dict[str, Any]
             r.update(kw)
             return avec_regles(r)
+
         p = valider_profil(fenetre())
         self.assertEqual(p.fenetres[0].max_groups, 10000)
         self.assertEqual(p.fenetres[0].group_by, ())
-        for cle, v in [("count", 1), ("count", True), ("within", "0s"), ("within", "10"),
-                       ("within", 10), ("max_groups", 0)]:
+        for cle, v in [
+            ("count", 1),
+            ("count", True),
+            ("within", "0s"),
+            ("within", "10"),
+            ("within", 10),
+            ("max_groups", 0),
+        ]:
             with self.subTest(cle=cle, v=v):
                 self.assertEqual(chemins(refuse(fenetre(**{cle: v}))), ["rules[0].%s" % cle])
 
@@ -776,12 +851,12 @@ class TestRegles(unittest.TestCase):
 
     def test_plafond_etat_des_fenetres(self) -> None:
         def fenetre(nom: str = "w", **kw: Any) -> Dict[str, Any]:
-            r = {"name": nom, "kind": "window", "match": {"contains": "a"}, "count": 2,
-                 "within": "1s"}  # type: Dict[str, Any]
+            r = {"name": nom, "kind": "window", "match": {"contains": "a"}, "count": 2, "within": "1s"}  # type: Dict[str, Any]
             r.update(kw)
             return r
+
         plafond = config.PLAFOND_ETAT_FENETRES
-        valider_profil(avec_regles(fenetre(count=1000, max_groups=plafond // 1000)))   # juste au plafond
+        valider_profil(avec_regles(fenetre(count=1000, max_groups=plafond // 1000)))  # juste au plafond
         erreur = refuse(avec_regles(fenetre(count=1000, max_groups=plafond // 1000 + 1)))
         self.assertEqual(chemins(erreur), ["rules[0].max_groups"])
         message = erreur.erreurs[0].message
@@ -793,24 +868,36 @@ class TestRegles(unittest.TestCase):
         self.assertEqual(chemins(erreur), ["rules[0].count"])
         # la somme de plusieurs règles compte aussi
         moitie = plafond // 2 // 1000
-        valider_profil(avec_regles(fenetre("a", count=1000, max_groups=moitie), fenetre("b", count=1000, max_groups=moitie)))
-        erreur = refuse(avec_regles(fenetre("a", count=1000, max_groups=moitie),
-                                    fenetre("b", count=1000, max_groups=moitie + 1)))
+        valider_profil(
+            avec_regles(fenetre("a", count=1000, max_groups=moitie), fenetre("b", count=1000, max_groups=moitie))
+        )
+        erreur = refuse(
+            avec_regles(fenetre("a", count=1000, max_groups=moitie), fenetre("b", count=1000, max_groups=moitie + 1))
+        )
         self.assertEqual(chemins(erreur), ["rules"])
         self.assertIn("ensemble", erreur.erreurs[0].message)
 
     def test_group_by_double_et_inconnu(self) -> None:
         def fenetre(g: Any) -> Dict[str, Any]:
-            return avec_regles({"name": "w", "kind": "window", "match": {"contains": "a"},
-                                "count": 2, "within": "1s", "group_by": g})
+            return avec_regles(
+                {"name": "w", "kind": "window", "match": {"contains": "a"}, "count": 2, "within": "1s", "group_by": g}
+            )
+
         self.assertEqual(chemins(refuse(fenetre(["host", "host"]))), ["rules[0].group_by[1]"])
         self.assertEqual(chemins(refuse(fenetre(["zzz"]))), ["rules[0].group_by[0]"])
         self.assertEqual(chemins(refuse(fenetre("host"))), ["rules[0].group_by"])
         self.assertEqual(chemins(refuse(fenetre([3]))), ["rules[0].group_by[0]"])
 
     def test_sequence_valide_et_mode_inconnu(self) -> None:
-        r = {"name": "s", "kind": "sequence", "mode": "missing", "first": {"contains": "a"},
-             "then": {"contains": "b"}, "correlate": ["host"], "within": "5s"}
+        r = {
+            "name": "s",
+            "kind": "sequence",
+            "mode": "missing",
+            "first": {"contains": "a"},
+            "then": {"contains": "b"},
+            "correlate": ["host"],
+            "within": "5s",
+        }
         p = valider_profil(avec_regles(r))
         self.assertEqual(p.sequences[0].max_pending, 10000)
         r2 = dict(r, mode="missng")
@@ -833,8 +920,7 @@ class TestExtract(unittest.TestCase):
     def regle(self, **champ: Any) -> Dict[str, Any]:
         definition = {"regex": "(\\d+)", "type": "int"}  # type: Dict[str, Any]
         definition.update(champ)
-        return {"name": "e", "action": "extract", "match": {"contains": "d"},
-                "fields": {"n": definition}}
+        return {"name": "e", "action": "extract", "match": {"contains": "d"}, "fields": {"n": definition}}
 
     def test_regex_sans_groupe(self) -> None:
         e = refuse(avec_regles(self.regle(regex="\\d+")))
@@ -859,8 +945,7 @@ class TestExtract(unittest.TestCase):
         self.assertEqual(chemins(refuse(avec_regles(self.regle(regex=3)))), ["rules[0].fields.n.regex"])
 
     def test_regex_invalide(self) -> None:
-        self.assertEqual(chemins(refuse(avec_regles(self.regle(regex="(")))),
-                         ["rules[0].fields.n.regex"])
+        self.assertEqual(chemins(refuse(avec_regles(self.regle(regex="(")))), ["rules[0].fields.n.regex"])
 
     def test_type_date_sans_format(self) -> None:
         d = avec_regles(self.regle(type="date"))
@@ -905,16 +990,19 @@ class TestExtract(unittest.TestCase):
                 self.assertEqual(chemins(refuse(avec_regles(r))), ["rules[0].fields"])
 
     def test_source_inconnue_et_non_str(self) -> None:
-        self.assertEqual(chemins(refuse(avec_regles(self.regle(source="zzz")))),
-                         ["rules[0].fields.n.source"])
-        self.assertEqual(chemins(refuse(avec_regles(self.regle(source="date")))),
-                         ["rules[0].fields.n.source"])
+        self.assertEqual(chemins(refuse(avec_regles(self.regle(source="zzz")))), ["rules[0].fields.n.source"])
+        self.assertEqual(chemins(refuse(avec_regles(self.regle(source="date")))), ["rules[0].fields.n.source"])
 
     def test_source_extrait_precedent(self) -> None:
         d = avec_regles(
             self.regle(),
-            {"name": "e2", "action": "extract", "match": {"contains": "d"},
-             "fields": {"m": {"source": "message", "regex": "(\\d+)", "type": "int"}}})
+            {
+                "name": "e2",
+                "action": "extract",
+                "match": {"contains": "d"},
+                "fields": {"m": {"source": "message", "regex": "(\\d+)", "type": "int"}},
+            },
+        )
         valider_profil(d)
 
     def test_options_hors_type(self) -> None:
@@ -984,22 +1072,31 @@ class TestFieldsRacine(unittest.TestCase):
 
 
 def _fenetre(**kw: Any) -> Dict[str, Any]:
-    r = {"name": "w", "kind": "window", "match": {"contains": "a"}, "count": 2,
-         "within": "1s"}  # type: Dict[str, Any]
+    r = {"name": "w", "kind": "window", "match": {"contains": "a"}, "count": 2, "within": "1s"}  # type: Dict[str, Any]
     r.update(kw)
     return avec_regles(r)
 
 
 def _sequence(**kw: Any) -> Dict[str, Any]:
-    r = {"name": "s", "kind": "sequence", "mode": "missing", "first": {"contains": "a"},
-         "then": {"contains": "b"}, "within": "5s"}  # type: Dict[str, Any]
+    r = {
+        "name": "s",
+        "kind": "sequence",
+        "mode": "missing",
+        "first": {"contains": "a"},
+        "then": {"contains": "b"},
+        "within": "5s",
+    }  # type: Dict[str, Any]
     r.update(kw)
     return avec_regles(r)
 
 
 def _extraction(nom: str = "n", **kw: Any) -> Dict[str, Any]:
-    r = {"name": "e", "action": "extract", "match": {"contains": "d"},
-         "fields": {nom: {"regex": "(\\d+)", "type": "int"}}}  # type: Dict[str, Any]
+    r = {
+        "name": "e",
+        "action": "extract",
+        "match": {"contains": "d"},
+        "fields": {nom: {"regex": "(\\d+)", "type": "int"}},
+    }  # type: Dict[str, Any]
     r.update(kw)
     return r
 
@@ -1043,8 +1140,11 @@ class TestEchappementsRegex(unittest.TestCase):
         del d1["date_format"], d1["levels"]
         d2 = avec_regles(regle_match({"field": "message", "regex": motif}))
         d3 = avec_regles(_extraction(fields={"v": {"regex": "(" + motif + ")", "type": "str"}}))
-        return [(d1, "start_line"), (d2, "rules[0].match.regex"),  # type: ignore
-                (d3, "rules[0].fields.v.regex")]  # type: ignore
+        return [
+            (d1, "start_line"),
+            (d2, "rules[0].match.regex"),  # type: ignore
+            (d3, "rules[0].fields.v.regex"),
+        ]  # type: ignore
 
     def test_echappements_inconnus_refuses(self) -> None:
         for motif in ["\\z", "\\G", "\\Q", "a\\zb"]:
@@ -1078,8 +1178,14 @@ class TestEchappementsRegex(unittest.TestCase):
 
 class TestPrePasse(unittest.TestCase):
     def test_fields_sur_fenetre_refuse_et_champ_inconnu_ensuite(self) -> None:
-        fenetre = {"name": "w", "kind": "window", "match": {"contains": "a"}, "count": 2,
-                   "within": "1s", "fields": {"n": {"regex": "(\\d+)", "type": "int"}}}
+        fenetre = {
+            "name": "w",
+            "kind": "window",
+            "match": {"contains": "a"},
+            "count": 2,
+            "within": "1s",
+            "fields": {"n": {"regex": "(\\d+)", "type": "int"}},
+        }
         d = avec_regles(fenetre, regle_match({"field": "n", "gt": 1}, "u"))
         e = refuse(d)
         self.assertEqual(chemins(e), ["rules[0].fields", "rules[1].match.field"])
@@ -1189,11 +1295,22 @@ def profil_recherche(**extra: Any) -> Profil:
     """Profil valide avec une règle d'entrée, une règle d'extraction, une fenêtre."""
     d = avec_regles(
         {"name": "lent", "match": {"field": "message", "contains": "slow"}},
-        {"name": "mesures", "match": {"field": "message", "contains": "duree="}, "action": "extract",
-         "fields": {"duree": {"source": "message", "regex": "duree=(?P<v>\\d+)ms", "type": "duration",
-                              "unit": "ms"}}},
-        {"name": "rafale", "kind": "window", "match": {"field": "level", "equals": "ERROR"},
-         "count": 3, "within": "1min"})
+        {
+            "name": "mesures",
+            "match": {"field": "message", "contains": "duree="},
+            "action": "extract",
+            "fields": {
+                "duree": {"source": "message", "regex": "duree=(?P<v>\\d+)ms", "type": "duration", "unit": "ms"}
+            },
+        },
+        {
+            "name": "rafale",
+            "kind": "window",
+            "match": {"field": "level", "equals": "ERROR"},
+            "count": 3,
+            "within": "1min",
+        },
+    )
     d.update(extra)
     return valider_profil(d, "p.json")
 
@@ -1280,9 +1397,9 @@ class TestValiderSelection(unittest.TestCase):
         self.assertIn("regex invalide", e.erreurs[0].message)
 
     def test_regex_selon_la_cible_python_3_12(self) -> None:
-        e = refuse_selection({"match": {"regex": r"a\z"}})   # \z : Python 3.14 seulement
+        e = refuse_selection({"match": {"regex": r"a\z"}})  # \z : Python 3.14 seulement
         self.assertEqual(chemins(e), ["match.regex"])
-        for motif in ("(?>a)", "a++"):   # Python 3.11+ : admis
+        for motif in ("(?>a)", "a++"):  # Python 3.11+ : admis
             valider_selection(profil_recherche(), {"match": {"regex": motif}}, "recherche")
 
     def test_match_imbrique_avec_chemin(self) -> None:
@@ -1333,10 +1450,18 @@ class TestValiderSelection(unittest.TestCase):
 
 def profil_stats(**stats: Any) -> Profil:
     """Profil avec host (str), code (int, extrait), duree (duration, extrait), cpu (float, extrait)."""
-    d = avec_regles({"name": "mesures", "match": {"field": "message", "contains": "="}, "action": "extract",
-                     "fields": {"code": {"source": "message", "regex": "code=(?P<v>\\d+)", "type": "int"},
-                                "duree": {"source": "message", "regex": "duree=(?P<v>\\d+)", "type": "duration", "unit": "ms"},
-                                "cpu": {"source": "message", "regex": "cpu=(?P<v>\\S+)", "type": "float"}}})
+    d = avec_regles(
+        {
+            "name": "mesures",
+            "match": {"field": "message", "contains": "="},
+            "action": "extract",
+            "fields": {
+                "code": {"source": "message", "regex": "code=(?P<v>\\d+)", "type": "int"},
+                "duree": {"source": "message", "regex": "duree=(?P<v>\\d+)", "type": "duration", "unit": "ms"},
+                "cpu": {"source": "message", "regex": "cpu=(?P<v>\\S+)", "type": "float"},
+            },
+        }
+    )
     if stats:
         d["stats"] = stats
     return valider_profil(d, "p.json")
@@ -1347,8 +1472,14 @@ class TestStatsProfil(unittest.TestCase):
         self.assertEqual(dict(profil_stats().stats), {})
 
     def test_valide(self) -> None:
-        p = profil_stats(count_by=["level", "host", "code"], summary=["duree", "cpu"], by="15min", top=5,
-                         max_keys=100, max_buckets=50)
+        p = profil_stats(
+            count_by=["level", "host", "code"],
+            summary=["duree", "cpu"],
+            by="15min",
+            top=5,
+            max_keys=100,
+            max_buckets=50,
+        )
         self.assertEqual(p.stats["count_by"], ("level", "host", "code"))
         self.assertEqual(p.stats["by"], datetime.timedelta(minutes=15))
         self.assertEqual((p.stats["top"], p.stats["max_keys"], p.stats["max_buckets"]), (5, 100, 50))
@@ -1361,26 +1492,34 @@ class TestStatsProfil(unittest.TestCase):
         return refuse(dict(avec_regles(), stats=stats))
 
     def test_erreurs_avec_chemin(self) -> None:
-        d = avec_regles({"name": "m", "match": {"field": "message", "contains": "="}, "action": "extract",
-                         "fields": {"duree": {"source": "message", "regex": "duree=(?P<v>\\d+)", "type": "duration"}}})
-        cas = (({"count_by": ["hots"]}, ["stats.count_by[0]"], "vouliez-vous dire « host »"),
-               ({"count_by": ["duree"]}, ["stats.count_by[0]"], "le mettre dans « summary »"),
-               ({"count_by": ["date"]}, ["stats.count_by[0]"], "« by »"),
-               ({"summary": ["host"]}, ["stats.summary[0]"], "types admis ici : int, float, duration"),
-               ({"count_by": ["_raw"]}, ["stats.count_by[0]"], "pseudo-champ"),
-               ({"count_by": ["host", "host"]}, ["stats.count_by[1]"], "déjà dans la liste"),
-               ({"count_by": "host"}, ["stats.count_by"], "liste"),
-               ({"by": "1w"}, ["stats.by"], "durée mal formée"),
-               ({"by": 3600}, ["stats.by"], "durée mal formée"),
-               ({"by": "0s"}, ["stats.by"], "strictement positive"),
-               ({"by": "400d"}, ["stats.by"], "pas trop grand"),
-               ({"top": 0}, ["stats.top"], "supérieur ou égal à 1"),
-               ({"max_keys": 3.5}, ["stats.max_keys"], "entier"),
-               ({"max_buckets": 0}, ["stats.max_buckets"], "supérieur ou égal à 1"),
-               ({"max_keys": 5}, ["stats.max_keys"], "supérieur ou égal à top (10)"),
-               ({"top": 50, "max_keys": 20}, ["stats.max_keys"], "top (50)"),
-               ({"cle": 1}, ["stats.cle"], "clé inconnue"),
-               ({"couont_by": []}, ["stats.couont_by"], "count_by"))
+        d = avec_regles(
+            {
+                "name": "m",
+                "match": {"field": "message", "contains": "="},
+                "action": "extract",
+                "fields": {"duree": {"source": "message", "regex": "duree=(?P<v>\\d+)", "type": "duration"}},
+            }
+        )
+        cas = (
+            ({"count_by": ["hots"]}, ["stats.count_by[0]"], "vouliez-vous dire « host »"),
+            ({"count_by": ["duree"]}, ["stats.count_by[0]"], "le mettre dans « summary »"),
+            ({"count_by": ["date"]}, ["stats.count_by[0]"], "« by »"),
+            ({"summary": ["host"]}, ["stats.summary[0]"], "types admis ici : int, float, duration"),
+            ({"count_by": ["_raw"]}, ["stats.count_by[0]"], "pseudo-champ"),
+            ({"count_by": ["host", "host"]}, ["stats.count_by[1]"], "déjà dans la liste"),
+            ({"count_by": "host"}, ["stats.count_by"], "liste"),
+            ({"by": "1w"}, ["stats.by"], "durée mal formée"),
+            ({"by": 3600}, ["stats.by"], "durée mal formée"),
+            ({"by": "0s"}, ["stats.by"], "strictement positive"),
+            ({"by": "400d"}, ["stats.by"], "pas trop grand"),
+            ({"top": 0}, ["stats.top"], "supérieur ou égal à 1"),
+            ({"max_keys": 3.5}, ["stats.max_keys"], "entier"),
+            ({"max_buckets": 0}, ["stats.max_buckets"], "supérieur ou égal à 1"),
+            ({"max_keys": 5}, ["stats.max_keys"], "supérieur ou égal à top (10)"),
+            ({"top": 50, "max_keys": 20}, ["stats.max_keys"], "top (50)"),
+            ({"cle": 1}, ["stats.cle"], "clé inconnue"),
+            ({"couont_by": []}, ["stats.couont_by"], "count_by"),
+        )
         for stats, attendus, message in cas:
             d["stats"] = stats
             e = refuse(copy.deepcopy(d))
@@ -1395,7 +1534,7 @@ class TestStatsProfil(unittest.TestCase):
         d["stats"] = {"by": "1h"}
         self.assertEqual(chemins(refuse(d)), ["stats.by"])
         d["stats"] = {"by": None, "count_by": ["host"]}
-        valider_profil(d, "t")   # sans série : pas besoin d'horodatage
+        valider_profil(d, "t")  # sans série : pas besoin d'horodatage
 
     def test_champ_extrait_apres_toutes_les_regles_visible(self) -> None:
         self.assertEqual(profil_stats(summary=["cpu"]).stats["summary"], ("cpu",))
@@ -1404,8 +1543,10 @@ class TestStatsProfil(unittest.TestCase):
 class TestValiderStats(unittest.TestCase):
     def test_defauts_avec_horodatage(self) -> None:
         p = valider_stats(profil_stats(), {})
-        self.assertEqual((p.count_by, p.summary, p.by, p.top, p.max_keys, p.max_buckets),
-                         ((), (), datetime.timedelta(hours=1), 10, 10000, 100000))
+        self.assertEqual(
+            (p.count_by, p.summary, p.by, p.top, p.max_keys, p.max_buckets),
+            ((), (), datetime.timedelta(hours=1), 10, 10000, 100000),
+        )
 
     def test_sans_horodatage_pas_de_serie(self) -> None:
         d = base()
@@ -1415,8 +1556,9 @@ class TestValiderStats(unittest.TestCase):
     def test_la_ligne_de_commande_l_emporte_sur_le_profil(self) -> None:
         profil = profil_stats(count_by=["host"], summary=["duree"], by="15min", top=3)
         p = valider_stats(profil, {"count_by": ["level"], "top": 7})
-        self.assertEqual((p.count_by, p.summary, p.by, p.top), (("level",), ("duree",),
-                                                                 datetime.timedelta(minutes=15), 7))
+        self.assertEqual(
+            (p.count_by, p.summary, p.by, p.top), (("level",), ("duree",), datetime.timedelta(minutes=15), 7)
+        )
 
     def test_by_none_de_la_ligne_de_commande(self) -> None:
         profil = profil_stats(by="15min")
@@ -1424,8 +1566,12 @@ class TestValiderStats(unittest.TestCase):
         self.assertEqual(valider_stats(profil, {}).by, datetime.timedelta(minutes=15))
 
     def test_erreurs_de_la_ligne_de_commande(self) -> None:
-        for donnees, chemin in (({"count_by": ["nope"]}, "count_by[0]"), ({"summary": ["host"]}, "summary[0]"),
-                                ({"by": "x"}, "by"), ({"max_keys": 2, "top": 5}, "max_keys")):
+        for donnees, chemin in (
+            ({"count_by": ["nope"]}, "count_by[0]"),
+            ({"summary": ["host"]}, "summary[0]"),
+            ({"by": "x"}, "by"),
+            ({"max_keys": 2, "top": 5}, "max_keys"),
+        ):
             with self.assertRaises(ErreurConfig, msg=donnees) as ctx:
                 valider_stats(profil_stats(), donnees, "stats")
             self.assertEqual(chemins(ctx.exception)[0], chemin)
@@ -1457,7 +1603,7 @@ class TestLireTexteProfil(unittest.TestCase):
         self.assertIn("start_line", texte)
 
     def test_bom_retire(self) -> None:
-        chemin = self.ecrire(b"\xef\xbb\xbf{\"a\": 1}")
+        chemin = self.ecrire(b'\xef\xbb\xbf{"a": 1}')
         self.assertEqual(lire_texte_profil(chemin), '{"a": 1}')
 
     def test_introuvable(self) -> None:
@@ -1514,21 +1660,37 @@ class TestErreurConfigPickle(unittest.TestCase):
         self.assertEqual(e2.lignes(), ctx.exception.lignes())
 
 
-
 class TestTypesParOperateur(unittest.TestCase):
     """La table du catalogue (onglet Règles) et la validation disent la même chose, couple par couple."""
 
     def test_parite_avec_la_validation(self) -> None:
-        base = {"version": 1, "name": "x", "date_format": "%Y-%m-%d", "timestamp_field": "date",
-                "start_line": r"^(?P<date>\S+) (?P<s>\S+) (?P<i>\S+) (?P<f>\S+) (?P<d>\S+)$",
-                "fields": {"date": {"type": "date"}, "i": {"type": "int"}, "f": {"type": "float"},
-                           "d": {"type": "duration", "unit": "s"}}}
+        base = {
+            "version": 1,
+            "name": "x",
+            "date_format": "%Y-%m-%d",
+            "timestamp_field": "date",
+            "start_line": r"^(?P<date>\S+) (?P<s>\S+) (?P<i>\S+) (?P<f>\S+) (?P<d>\S+)$",
+            "fields": {
+                "date": {"type": "date"},
+                "i": {"type": "int"},
+                "f": {"type": "float"},
+                "d": {"type": "duration", "unit": "s"},
+            },
+        }
         champ = {"str": "s", "int": "i", "float": "f", "duration": "d", "date": "date"}
         valeur = {"str": "a", "int": 1, "float": 1.5, "duration": "1s", "date": "2026-01-01"}
         self.assertEqual(sorted(TYPES_PAR_OPERATEUR), sorted(OPERATEURS_FEUILLE))
         for op in OPERATEURS_FEUILLE:
             for t in TYPES:
-                v = True if op == "exists" else [valeur[t]] if op == "in" else "a" if op in OPERATEURS_TEXTE else valeur[t]
+                v = (
+                    True
+                    if op == "exists"
+                    else [valeur[t]]
+                    if op == "in"
+                    else "a"
+                    if op in OPERATEURS_TEXTE
+                    else valeur[t]
+                )
                 texte = json.dumps(dict(base, rules=[{"name": "r", "match": {"field": champ[t], op: v}}]))
                 with self.subTest(op=op, type=t):
                     try:
@@ -1543,7 +1705,7 @@ class TestSuggestion(unittest.TestCase):
     def test_mot_proche(self) -> None:
         self.assertEqual(mot_proche("erreur", ["erreurs", "tout"]), "erreurs")
         self.assertIsNone(mot_proche("zzz", ["erreurs", "tout"]))
-        self.assertIsNone(mot_proche(3, ["erreurs"]))      # valeur non textuelle du JSON
+        self.assertIsNone(mot_proche(3, ["erreurs"]))  # valeur non textuelle du JSON
         self.assertIsNone(mot_proche("x", []))
 
     def test_suggestion_proche(self) -> None:

@@ -13,6 +13,7 @@ et sa dernière entrée (`garder`) : `Detection.nombre` donne le total. Sans cel
 de `within` est retiré sans bruit (rien n'est perdu : il serait vide). Un groupe actif évincé
 parce que `max_groups` est atteint perd son comptage partiel : c'est compté dans `evictions`.
 """
+
 import datetime
 from collections import OrderedDict, deque
 from typing import Any, Deque, List, Optional, Tuple
@@ -27,9 +28,9 @@ def microsecondes_de(duree: datetime.timedelta) -> int:
     return duree // UNE_MICROSECONDE
 
 
-GARDER_EXTREMITES = 2    # une détection garde sa première et sa dernière entrée
-GARDER_TOUT = 0          # toutes les entrées (flux écrit au fil de l'eau)
-GARDER_DETAILS = 100      # `report --details` et l'interface : entrées gardées par rafale (99 premières + la dernière)
+GARDER_EXTREMITES = 2  # une détection garde sa première et sa dernière entrée
+GARDER_TOUT = 0  # toutes les entrées (flux écrit au fil de l'eau)
+GARDER_DETAILS = 100  # `report --details` et l'interface : entrées gardées par rafale (99 premières + la dernière)
 
 
 class Fenetre:
@@ -49,7 +50,7 @@ class Fenetre:
     def ajouter(self, t: int, fichier: int, lineno: int, cle: Tuple[Any, ...]) -> Optional[Detection]:
         groupes = self._groupes
         limite = t - self.within
-        while groupes:   # groupes inactifs : tête de l'OrderedDict = activité la plus ancienne
+        while groupes:  # groupes inactifs : tête de l'OrderedDict = activité la plus ancienne
             cle_ancienne = next(iter(groupes))
             if groupes[cle_ancienne][0] >= limite:
                 break
@@ -72,8 +73,16 @@ class Fenetre:
             return None
         toutes = tuple(entrees)
         # `garder` entrées au plus : les `garder - 1` premières et la dernière
-        gardees = toutes[:self.garder - 1] + toutes[-1:] if 0 < self.garder < len(toutes) else toutes
-        detection = Detection(self.regle.name, self.regle.index, RAFALE, toutes[0][0], t, cle, gardees,
-                              len(toutes) if len(gardees) < len(toutes) else 0)
+        gardees = toutes[: self.garder - 1] + toutes[-1:] if 0 < self.garder < len(toutes) else toutes
+        detection = Detection(
+            self.regle.name,
+            self.regle.index,
+            RAFALE,
+            toutes[0][0],
+            t,
+            cle,
+            gardees,
+            len(toutes) if len(gardees) < len(toutes) else 0,
+        )
         entrees.clear()
         return detection

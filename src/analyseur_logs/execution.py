@@ -16,6 +16,7 @@ que si le `match` d'une règle utilise un champ extrait par une règle placée a
 Mémoire : un compteur par règle et par fichier (`Retenues`, fusionnable dans l'ordre des fichiers).
 Ce module ne dépend ni de `ordre` ni de `anomalies` (c'est `ordre` qui l'importe).
 """
+
 from dataclasses import dataclass
 from typing import Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
@@ -29,20 +30,23 @@ SOURCE = "run"
 
 # ------------------------------------------------------------------ demande
 
+
 @dataclass(frozen=True)
 class DemandeExecution:
     """Ce qu'on demande à `run` ; que des données (envoyée aux processus de lecture)."""
-    regles: Tuple[str, ...]                 # noms validés (voir `regles_voulues`), dans l'ordre des sections
-    champs: Tuple[str, ...] = ()            # champs affichés pour les règles d'entrée ; vide : préréglage du profil
-    depuis: Optional[int] = None            # µs, inclus
-    jusqua: Optional[int] = None            # µs, exclu
-    compter: bool = False                   # seuls les nombres comptent : aucun événement d'entrée n'est produit
-    limite: Optional[int] = None            # résultats listés au plus par règle d'entrée : chaque fichier ne garde que
-                                            # les `limite` plus anciens (les totaux restent exacts)
+
+    regles: Tuple[str, ...]  # noms validés (voir `regles_voulues`), dans l'ordre des sections
+    champs: Tuple[str, ...] = ()  # champs affichés pour les règles d'entrée ; vide : préréglage du profil
+    depuis: Optional[int] = None  # µs, inclus
+    jusqua: Optional[int] = None  # µs, exclu
+    compter: bool = False  # seuls les nombres comptent : aucun événement d'entrée n'est produit
+    limite: Optional[int] = None  # résultats listés au plus par règle d'entrée : chaque fichier ne garde que
+    # les `limite` plus anciens (les totaux restent exacts)
 
 
-def regles_voulues(profil: Profil, noms: Optional[Sequence[str]], source: str = SOURCE,
-                   option: str = "--rule") -> Tuple[str, ...]:
+def regles_voulues(
+    profil: Profil, noms: Optional[Sequence[str]], source: str = SOURCE, option: str = "--rule"
+) -> Tuple[str, ...]:
     """Règles à exécuter : celles de `--rule` (sans doublon, dans l'ordre donné), sinon toutes, dans l'ordre du profil.
 
     Lève `ErreurConfig` pour une règle inconnue (avec une suggestion) ou un profil sans règle. `option` nomme le
@@ -56,8 +60,13 @@ def regles_voulues(profil: Profil, noms: Optional[Sequence[str]], source: str = 
     erreurs = []  # type: List[ErreurValidation]
     for j, nom in enumerate(noms):
         if nom not in existantes:
-            erreurs.append(ErreurValidation("%s[%d]" % (option, j), "règle inconnue « %s »%s ; règles du profil : %s"
-                                            % (nom, suggestion_proche(nom, existantes), ", ".join(existantes))))
+            erreurs.append(
+                ErreurValidation(
+                    "%s[%d]" % (option, j),
+                    "règle inconnue « %s »%s ; règles du profil : %s"
+                    % (nom, suggestion_proche(nom, existantes), ", ".join(existantes)),
+                )
+            )
     if erreurs:
         raise ErreurConfig(source, erreurs)
     return tuple(dict.fromkeys(noms))
@@ -65,12 +74,13 @@ def regles_voulues(profil: Profil, noms: Optional[Sequence[str]], source: str = 
 
 # ------------------------------------------------------------------ constats par fichier
 
+
 class Retenues:
     """Entrées retenues par règle d'entrée pour un fichier ; fusionnables dans l'ordre des fichiers."""
 
     def __init__(self, noms: Sequence[str]) -> None:
-        self.par_regle = {nom: 0 for nom in noms}    # type: Dict[str, int]   # retenues, date valide et dans la période
-        self.sans_date = {nom: 0 for nom in noms}    # type: Dict[str, int]   # retenues mais sans date valide (non listées)
+        self.par_regle = {nom: 0 for nom in noms}  # type: Dict[str, int]   # retenues, date valide et dans la période
+        self.sans_date = {nom: 0 for nom in noms}  # type: Dict[str, int]   # retenues mais sans date valide (non listées)
 
     def fusionner(self, autre: "Retenues") -> None:
         for nom, n in autre.par_regle.items():
@@ -80,6 +90,7 @@ class Retenues:
 
 
 # ------------------------------------------------------------------ calcul par processus
+
 
 class CalculExecution:
     """Règles choisies d'un profil, prêtes à être appliquées ; reconstruit dans chaque processus."""
@@ -91,13 +102,12 @@ class CalculExecution:
         inconnues = sorted(choisies - set(r.name for r in profil.rules))
         if inconnues:
             raise ValueError("règle inconnue : %s" % ", ".join(inconnues))
-        self.regles_entree = tuple(r for r in profil.rules
-                                   if isinstance(r, RegleEntree) and r.name in choisies)   # type: Tuple[RegleEntree, ...]
-        self.regles_multi = tuple(r for r in profil.rules
-                                  if not isinstance(r, RegleEntree) and r.name in choisies)
+        self.regles_entree = tuple(r for r in profil.rules if isinstance(r, RegleEntree) and r.name in choisies)  # type: Tuple[RegleEntree, ...]
+        self.regles_multi = tuple(r for r in profil.rules if not isinstance(r, RegleEntree) and r.name in choisies)
         # la recherche valide les champs affichés et l'horodatage (ErreurConfig) ; ses lecteurs servent ici
-        self.recherche = Recherche(profil, DemandeRecherche(champs=demande.champs, depuis=demande.depuis,
-                                                            jusqua=demande.jusqua))
+        self.recherche = Recherche(
+            profil, DemandeRecherche(champs=demande.champs, depuis=demande.depuis, jusqua=demande.jusqua)
+        )
         self.champs = self.recherche.champs
         self.types = self.recherche.types
 
@@ -111,8 +121,9 @@ class CalculExecution:
     def nouvelles_retenues(self) -> Retenues:
         return Retenues([r.name for r in self.regles_entree])
 
-    def brancher(self, retenues: Retenues, capacite: Optional[int] = None
-                 ) -> Tuple[Observateurs, Callable[..., Callable[[Entree], bool]], Callable[[], List[Evenement]]]:
+    def brancher(
+        self, retenues: Retenues, capacite: Optional[int] = None
+    ) -> Tuple[Observateurs, Callable[..., Callable[[Entree], bool]], Callable[[], List[Evenement]]]:
         """(observateurs, étape de collecte, vidage) d'un fichier ; les deux premiers partagent la liste des règles
         qui ont retenu l'entrée courante. Sans règle d'entrée choisie : ({}, étape qui ne fait rien, vidage vide).
 
@@ -128,12 +139,15 @@ class CalculExecution:
         borne = depuis is not None or jusqua is not None
         compter = self.demande.compter
         limite = self.demande.limite
-        limiteurs = ({r.index: Limiteur(limite) for r in self.regles_entree}
-                     if limite is not None and not compter and (capacite is None or limite <= capacite)
-                     else {})   # type: Dict[int, Limiteur]
+        limiteurs = (
+            {r.index: Limiteur(limite) for r in self.regles_entree}
+            if limite is not None and not compter and (capacite is None or limite <= capacite)
+            else {}
+        )  # type: Dict[int, Limiteur]
 
-        def etape(stats: Statistiques, sortie: Sortie, fichier: int,
-                  temps: Callable[[Entree], int]) -> Callable[[Entree], bool]:
+        def etape(
+            stats: Statistiques, sortie: Sortie, fichier: int, temps: Callable[[Entree], int]
+        ) -> Callable[[Entree], bool]:
             def collecter(e: Entree) -> bool:
                 if not marques:
                     return False
@@ -156,7 +170,8 @@ class CalculExecution:
                         else:
                             sortie(evenement)
                         stats.evenements += 1
-                return False   # `run` ne compte pas comme une sélection de règle
+                return False  # `run` ne compte pas comme une sélection de règle
+
             return collecter
 
         def vider() -> List[Evenement]:
@@ -164,11 +179,12 @@ class CalculExecution:
             for limiteur in limiteurs.values():
                 gardes.extend(limiteur.gardes())
             return gardes
+
         return observateurs, etape, vider
 
     @staticmethod
     def _marqueur(marques: List[RegleEntree], regle: RegleEntree) -> Callable[[Entree], None]:
         def marquer(e: Entree) -> None:
             marques.append(regle)
-        return marquer
 
+        return marquer

@@ -6,6 +6,7 @@ résumés, série), `anomalies` (rafales et séquences), `pre-analyse` (contrôl
 `report` (bilan, statistiques et anomalies en texte, CSV ou HTML autonome), `trajectoires` (positions et cônes)
 et `interface` (serveur local et Chrome). Textes d'aide : `aide`.
 """
+
 import argparse
 import contextlib
 import csv
@@ -23,12 +24,32 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, TextIO, Tuple
 
 from analyseur_logs import __version__
 from analyseur_logs.anomalies import Detecteur, filtre_anomalies, regles_anomalies
-from analyseur_logs.aide import (AIDE_COMMANDES, DESCRIPTION_GENERALE, DESCRIPTIONS, EPILOGUE_GENERAL, PROG,
-                                 ParseurFr, suggestion)
-from analyseur_logs.profils import (VARIABLE as VARIABLE_PROFILS, avertissement_ancienne_variable, dossiers_profils,
-                                     est_un_chemin, lister_profils, resoudre_profil)
-from analyseur_logs.config import (VERSION_GRAMMAIRE, ErreurConfig, ErreurValidation, Profil,
-                                   charger_profil_texte, lire_profil, lire_texte_profil)
+from analyseur_logs.aide import (
+    AIDE_COMMANDES,
+    DESCRIPTION_GENERALE,
+    DESCRIPTIONS,
+    EPILOGUE_GENERAL,
+    PROG,
+    ParseurFr,
+    suggestion,
+)
+from analyseur_logs.profils import (
+    VARIABLE as VARIABLE_PROFILS,
+    avertissement_ancienne_variable,
+    dossiers_profils,
+    est_un_chemin,
+    lister_profils,
+    resoudre_profil,
+)
+from analyseur_logs.config import (
+    VERSION_GRAMMAIRE,
+    ErreurConfig,
+    ErreurValidation,
+    Profil,
+    charger_profil_texte,
+    lire_profil,
+    lire_texte_profil,
+)
 from analyseur_logs.detection import INCOMPLET, Detection
 from analyseur_logs import interaction
 from analyseur_logs.ordre import Analyse, Progression, Reglages, elargir_dossiers
@@ -36,22 +57,48 @@ from analyseur_logs.parser import ErreurLecture
 from analyseur_logs.recherche import DemandeRecherche, Trouvaille
 from analyseur_logs.demandes import bornes_periode
 from analyseur_logs.vues_json import vue_scene
-from analyseur_logs.demandes import (NOMS_CLI, demande_recherche, erreur_option as _erreur_option,
-                                     traduire_chemins)
+from analyseur_logs.demandes import NOMS_CLI, demande_recherche, erreur_option as _erreur_option, traduire_chemins
 from analyseur_logs.relecture import Relecteur
-from analyseur_logs.erreurs import (CODE_CONFIG_INVALIDE, CODE_ECRITURE, CODE_INTERNE, CODE_INTERROMPU, CODE_OK,
-                                    classer_erreur)
+from analyseur_logs.erreurs import (
+    CODE_CONFIG_INVALIDE,
+    CODE_ECRITURE,
+    CODE_INTERNE,
+    CODE_INTERROMPU,
+    CODE_OK,
+    classer_erreur,
+)
 from analyseur_logs.execution import DemandeExecution, regles_voulues
 from analyseur_logs.sections import compter, sections
 from analyseur_logs.preanalyse import KO, DemandePreanalyse, controles_voulus
 from analyseur_logs.verification import synthese_preanalyse
-from analyseur_logs.report import (couleur_active, ecrire_csv, ecrire_csv_detections, ecrire_csv_preanalyse,
-                                   ecrire_csv_stats, ecrire_csv_synthese, ligne_condensee, ligne_detection,
-                                   lignes_bilan, lignes_preanalyse, lignes_bilan_anomalies, lignes_bilan_stats,
-                                   lignes_diagnostic, lignes_entree_complete, texte_progression, lignes_rapport,
-                                   lignes_stats, nettoyer, colonnes_csv_execution, ligne_csv_execution,
-                                   ligne_entete_section, ligne_pied_section, lignes_bilan_run, lignes_trajectoires,
-                                   lignes_bilan_trajectoires, ecrire_csv_trajectoires)
+from analyseur_logs.report import (
+    couleur_active,
+    ecrire_csv,
+    ecrire_csv_detections,
+    ecrire_csv_preanalyse,
+    ecrire_csv_stats,
+    ecrire_csv_synthese,
+    ligne_condensee,
+    ligne_detection,
+    lignes_bilan,
+    lignes_preanalyse,
+    lignes_bilan_anomalies,
+    lignes_bilan_stats,
+    lignes_diagnostic,
+    lignes_entree_complete,
+    texte_progression,
+    lignes_rapport,
+    lignes_stats,
+    nettoyer,
+    colonnes_csv_execution,
+    ligne_csv_execution,
+    ligne_entete_section,
+    ligne_pied_section,
+    lignes_bilan_run,
+    lignes_trajectoires,
+    lignes_bilan_trajectoires,
+    ecrire_csv_trajectoires,
+)
 from analyseur_logs.config import cles_des_regles, date_a_millisecondes
 from analyseur_logs.ordre import noms_fichiers_courts
 from analyseur_logs.journal import configurer_journal, fermer_journal, journal as _journal, secondes
@@ -63,10 +110,10 @@ from analyseur_logs.signaux import ArretSignal, arret_sur_signal
 from analyseur_logs.windows import GARDER_DETAILS, GARDER_EXTREMITES, GARDER_TOUT
 
 journal = _journal()
-CODE_DETECTION = 1        # anomalies --fail-on-detection : au moins une détection ; pre-analyse --fail-on-ko : un contrôle KO
-PORT_INTERFACE = 47615         # `interface` : port habituel (Chrome retient les champs remplis par site, donc par port)
-ATTENTE_FIN_TRAVAIL = 30       # `interface` : secondes accordées à l'analyse en cours pour s'arrêter à la fermeture
-GARDER_DETAILS_RAPPORT = GARDER_DETAILS   # `report --details` : lignes gardées par rafale (rapport tenu en mémoire)
+CODE_DETECTION = 1  # anomalies --fail-on-detection : au moins une détection ; pre-analyse --fail-on-ko : un contrôle KO
+PORT_INTERFACE = 47615  # `interface` : port habituel (Chrome retient les champs remplis par site, donc par port)
+ATTENTE_FIN_TRAVAIL = 30  # `interface` : secondes accordées à l'analyse en cours pour s'arrêter à la fermeture
+GARDER_DETAILS_RAPPORT = GARDER_DETAILS  # `report --details` : lignes gardées par rafale (rapport tenu en mémoire)
 SOURCE_RECHERCHE = "recherche"
 SOURCE_ANOMALIES = "anomalies"
 SOURCE_STATS = "stats"
@@ -75,7 +122,7 @@ SOURCE_PREANALYSE = "pre-analyse"
 SOURCE_RUN = "run"
 SOURCE_TRAJECTOIRES = "trajectoires"
 _TAILLE = re.compile(r"([0-9]+)([KMG]?)", re.IGNORECASE)
-_MULTIPLES = {"": 1, "K": 2 ** 10, "M": 2 ** 20, "G": 2 ** 30}
+_MULTIPLES = {"": 1, "K": 2**10, "M": 2**20, "G": 2**30}
 
 
 def lire_taille(texte: str) -> int:
@@ -95,32 +142,53 @@ def _entier_min(minimum: int) -> Callable[[str], int]:
         if valeur < minimum:
             raise argparse.ArgumentTypeError("entier ≥ %d attendu (reçu « %s »)" % (minimum, texte))
         return valeur
+
     return lire
 
 
 def construire_demande(args: argparse.Namespace) -> DemandeRecherche:
     """Critère de `search` à partir des options ; `ErreurConfig` (source « recherche ») si incorrect."""
-    fields, limit = getattr(args, "fields", None), getattr(args, "limit", None)   # absents de `stats`
+    fields, limit = getattr(args, "fields", None), getattr(args, "limit", None)  # absents de `stats`
     if getattr(args, "in_retire", None) is not None:
-        raise _erreur_option("--in", "option retirée ; pour chercher dans un seul champ : "
-                                     "--match '{\"field\": \"%s\", \"regex\": \"…\"}'" % args.in_retire)
-    return demande_recherche(args.regex, args.ignorer_casse, args.match, tuple(args.rule or ()),
-                             tuple(_liste(fields)) if fields else (), args.depuis, args.jusqua, limit,
-                             bool(getattr(args, "count", False)), NOMS_CLI)   # `count` absent de `stats`
+        raise _erreur_option(
+            "--in",
+            "option retirée ; pour chercher dans un seul champ : "
+            '--match \'{"field": "%s", "regex": "…"}\'' % args.in_retire,
+        )
+    return demande_recherche(
+        args.regex,
+        args.ignorer_casse,
+        args.match,
+        tuple(args.rule or ()),
+        tuple(_liste(fields)) if fields else (),
+        args.depuis,
+        args.jusqua,
+        limit,
+        bool(getattr(args, "count", False)),
+        NOMS_CLI,
+    )  # `count` absent de `stats`
 
 
 def _traduire_chemins(erreur: ErreurConfig, args: argparse.Namespace) -> ErreurConfig:
     """Chemins de `valider_selection` (`match.regex`, `rules[0]`) -> options de la ligne de commande."""
-    stats = ("count_by", "summary", "by", "top", "max_keys", "max_buckets")   # paramètres de `stats`
+    stats = ("count_by", "summary", "by", "top", "max_keys", "max_buckets")  # paramètres de `stats`
     a_traduire = [e for e in erreur.erreurs if not e.chemin.startswith(stats)]
-    traduites = iter(traduire_chemins(ErreurConfig(erreur.source, a_traduire), NOMS_CLI,
-                                      getattr(args, "match", None) is not None,   # absents de `report`
-                                      getattr(args, "regex", None) is not None).erreurs)
+    traduites = iter(
+        traduire_chemins(
+            ErreurConfig(erreur.source, a_traduire),
+            NOMS_CLI,
+            getattr(args, "match", None) is not None,  # absents de `report`
+            getattr(args, "regex", None) is not None,
+        ).erreurs
+    )
     resultat = []  # type: List[ErreurValidation]
     for e in erreur.erreurs:
         cle = next((c for c in stats if e.chemin.startswith(c)), None)
-        resultat.append(ErreurValidation("--" + cle.replace("_", "-") + e.chemin[len(cle):], e.message)
-                        if cle is not None else next(traduites))
+        resultat.append(
+            ErreurValidation("--" + cle.replace("_", "-") + e.chemin[len(cle) :], e.message)
+            if cle is not None
+            else next(traduites)
+        )
     return ErreurConfig(erreur.source, resultat, erreur.tronque)
 
 
@@ -128,44 +196,77 @@ def _critere() -> argparse.ArgumentParser:
     """Options de critère communes à `search` et `stats`."""
     critere = argparse.ArgumentParser(add_help=False)
     g = critere.add_argument_group("critère de sélection (facultatif ; les critères se combinent en ET)")
-    g.add_argument("--regex", metavar="MOTIF",
-                   help="expression régulière Python, cherchée dans tout le texte de l'entrée (lignes de suite "
-                        "comprises) ; évitez les répétitions imbriquées comme "
-                        "(\\w+\\s?)+, qui peuvent figer l'analyse sur certaines lignes (un avertissement les signale)")
+    g.add_argument(
+        "--regex",
+        metavar="MOTIF",
+        help="expression régulière Python, cherchée dans tout le texte de l'entrée (lignes de suite "
+        "comprises) ; évitez les répétitions imbriquées comme "
+        "(\\w+\\s?)+, qui peuvent figer l'analyse sur certaines lignes (un avertissement les signale)",
+    )
     g.add_argument("-i", dest="ignorer_casse", action="store_true", help="--regex sans tenir compte des majuscules")
     # Option retirée (2026-12-26), gardée cachée : sans elle, argparse lirait « --in » comme l'abréviation de
     # « --include » et filtrerait les fichiers sans rien dire.
     g.add_argument("--in", dest="in_retire", metavar="CHAMP", help=argparse.SUPPRESS)
-    g.add_argument("--rule", action="append", metavar="NOM",
-                   help="garde les entrées retenues par cette règle du profil (clé « rules ») ; répétable : "
-                        "l'une OU l'autre")
-    g.add_argument("--match", metavar="JSON",
-                   help="condition en JSON, même syntaxe que « match » dans le profil ; exemple : "
-                        "'{\"field\": \"code\", \"gte\": 500}'")
+    g.add_argument(
+        "--rule",
+        action="append",
+        metavar="NOM",
+        help="garde les entrées retenues par cette règle du profil (clé « rules ») ; répétable : l'une OU l'autre",
+    )
+    g.add_argument(
+        "--match",
+        metavar="JSON",
+        help="condition en JSON, même syntaxe que « match » dans le profil ; exemple : "
+        '\'{"field": "code", "gte": 500}\'',
+    )
     return critere
 
 
 def _options_performance(perf: Any) -> None:
     """Ressources d'une analyse : communes aux commandes de lecture et à `interface` (toutes ses analyses)."""
-    perf.add_argument("--processes", type=_entier_min(0), default=0, metavar="N",
-                      help="processus de lecture en parallèle, un par fichier (0 = automatique, 1 = séquentiel)")
-    perf.add_argument("--memory", type=lire_taille, default=Reglages().memoire, metavar="TAILLE",
-                      help="mémoire du tri avant d'écrire sur disque : 256M, 2G... (défaut 512M)")
-    perf.add_argument("--tmp-dir", metavar="DOSSIER",
-                      help="dossier des fichiers temporaires du tri (défaut : celui du système) ; un disque local "
-                           "avec de la place, jamais un partage réseau ni un dossier en mémoire (tmpfs)")
+    perf.add_argument(
+        "--processes",
+        type=_entier_min(0),
+        default=0,
+        metavar="N",
+        help="processus de lecture en parallèle, un par fichier (0 = automatique, 1 = séquentiel)",
+    )
+    perf.add_argument(
+        "--memory",
+        type=lire_taille,
+        default=Reglages().memoire,
+        metavar="TAILLE",
+        help="mémoire du tri avant d'écrire sur disque : 256M, 2G... (défaut 512M)",
+    )
+    perf.add_argument(
+        "--tmp-dir",
+        metavar="DOSSIER",
+        help="dossier des fichiers temporaires du tri (défaut : celui du système) ; un disque local "
+        "avec de la place, jamais un partage réseau ni un dossier en mémoire (tmpfs)",
+    )
 
 
 def _parent() -> argparse.ArgumentParser:
     """Arguments et options communes aux sous-commandes qui analysent des fichiers."""
     parent = argparse.ArgumentParser(add_help=False)
-    parent.add_argument("profil", help="profil JSON qui décrit le format des logs (exemple : profiles/exemple.json), ou son nom si SENTINELLE_PROFILS est défini (voir la commande « profils »)")
-    parent.add_argument("fichiers", nargs="+", metavar="fichier",
-                        help="fichiers de log (jokers acceptés : app-*.log) ou dossiers (tous leurs *.log) ; "
-                             "plusieurs fichiers sont fusionnés et triés par date")
+    parent.add_argument(
+        "profil",
+        help="profil JSON qui décrit le format des logs (exemple : profiles/exemple.json), ou son nom si SENTINELLE_PROFILS est défini (voir la commande « profils »)",
+    )
+    parent.add_argument(
+        "fichiers",
+        nargs="+",
+        metavar="fichier",
+        help="fichiers de log (jokers acceptés : app-*.log) ou dossiers (tous leurs *.log) ; "
+        "plusieurs fichiers sont fusionnés et triés par date",
+    )
     d = parent.add_argument_group("dossiers (si un dossier est donné à la place de fichiers)")
-    d.add_argument("--include", action="append", metavar="MOTIF",
-                   help="noms de fichiers pris dans un dossier : *.log (défaut), *.log*, app-*.txt... ; répétable")
+    d.add_argument(
+        "--include",
+        action="append",
+        metavar="MOTIF",
+        help="noms de fichiers pris dans un dossier : *.log (défaut), *.log*, app-*.txt... ; répétable",
+    )
     d.add_argument("--recursive", action="store_true", help="descend aussi dans les sous-dossiers")
     p = parent.add_argument_group("période (facultatif ; seules les entrées de la période comptent)")
     p.add_argument("--from", dest="depuis", metavar="DATE", help="début de période, inclus : AAAA-MM-JJ[ HH:MM[:SS]]")
@@ -173,8 +274,14 @@ def _parent() -> argparse.ArgumentParser:
     _options_performance(parent.add_argument_group("performance"))
     sortie = parent.add_argument_group("affichage")
     sortie.add_argument("--quiet", action="store_true", help="n'écrit ni progression ni bilan sur la sortie d'erreur")
-    sortie.add_argument("--color", dest="color", action="store_const", const=True, default=None,
-                        help="force les couleurs (par défaut : seulement dans un terminal)")
+    sortie.add_argument(
+        "--color",
+        dest="color",
+        action="store_const",
+        const=True,
+        default=None,
+        help="force les couleurs (par défaut : seulement dans un terminal)",
+    )
     sortie.add_argument("--no-color", dest="color", action="store_const", const=False, help="aucune couleur")
     _option_debug(sortie)
     _option_log(sortie)
@@ -182,45 +289,82 @@ def _parent() -> argparse.ArgumentParser:
 
 
 def _option_log(groupe: Any) -> None:
-    groupe.add_argument("--log", metavar="FICHIER",
-                        help="ajoute à ce fichier un journal de l'exécution (version, commande, durée et débit par "
-                             "fichier, débordements sur disque, avertissements, code de sortie)")
+    groupe.add_argument(
+        "--log",
+        metavar="FICHIER",
+        help="ajoute à ce fichier un journal de l'exécution (version, commande, durée et débit par "
+        "fichier, débordements sur disque, avertissements, code de sortie)",
+    )
 
 
 def _option_debug(groupe: Any) -> None:
-    groupe.add_argument("--debug", action="store_true",
-                        help="détail technique : journal complet sur la sortie d'erreur (sans --log) et trace en cas d'erreur "
-                             "interne (à joindre à un signalement)")
+    groupe.add_argument(
+        "--debug",
+        action="store_true",
+        help="détail technique : journal complet sur la sortie d'erreur (sans --log) et trace en cas d'erreur "
+        "interne (à joindre à un signalement)",
+    )
 
 
 def _options_stats(parseur: argparse.ArgumentParser) -> None:
     """Réglages des statistiques, communs à `stats` et `report`."""
     g = parseur.add_argument_group("statistiques (facultatif ; sinon les valeurs de la clé « stats » du profil)")
-    g.add_argument("--count-by", metavar="A,B",
-                   help="champs dont on compte les valeurs (texte ou entiers) ; exemple : level,host")
-    g.add_argument("--summary", metavar="A,B",
-                   help="champs numériques ou durées à résumer (min, max, moyenne, percentiles) ; exemple : duree")
-    g.add_argument("--by", metavar="PAS",
-                   help="pas de la série d'entrées par tranche de temps : 15min, 1h, 1d... (défaut 1h) ; "
-                        "« none » pour ne pas la calculer")
+    g.add_argument(
+        "--count-by", metavar="A,B", help="champs dont on compte les valeurs (texte ou entiers) ; exemple : level,host"
+    )
+    g.add_argument(
+        "--summary",
+        metavar="A,B",
+        help="champs numériques ou durées à résumer (min, max, moyenne, percentiles) ; exemple : duree",
+    )
+    g.add_argument(
+        "--by",
+        metavar="PAS",
+        help="pas de la série d'entrées par tranche de temps : 15min, 1h, 1d... (défaut 1h) ; "
+        "« none » pour ne pas la calculer",
+    )
     g.add_argument("--top", type=_entier_min(1), metavar="N", help="valeurs affichées par champ (défaut 10)")
-    g.add_argument("--max-keys", type=_entier_min(1), metavar="N",
-                   help="valeurs différentes gardées par champ avant de passer en comptage approché (défaut 10000)")
-    g.add_argument("--max-buckets", type=_entier_min(1), metavar="N",
-                   help="tranches de temps gardées au plus dans la série (défaut 100000)")
+    g.add_argument(
+        "--max-keys",
+        type=_entier_min(1),
+        metavar="N",
+        help="valeurs différentes gardées par champ avant de passer en comptage approché (défaut 10000)",
+    )
+    g.add_argument(
+        "--max-buckets",
+        type=_entier_min(1),
+        metavar="N",
+        help="tranches de temps gardées au plus dans la série (défaut 100000)",
+    )
 
 
-_ORDRE_GROUPES = ("arguments obligatoires", "interface", "règles", "critère", "résultat", "statistiques", "anomalies",
-                  "pré-analyse", "rapport", "période", "dossiers", "performance", "affichage", "aide")
+_ORDRE_GROUPES = (
+    "arguments obligatoires",
+    "interface",
+    "règles",
+    "critère",
+    "résultat",
+    "statistiques",
+    "anomalies",
+    "pré-analyse",
+    "rapport",
+    "période",
+    "dossiers",
+    "performance",
+    "affichage",
+    "aide",
+)
 
 
 def _ordonner_groupes(parseur: ParseurFr) -> None:
     """Dans l'aide, ce qui sert le plus (critère, résultat) avant les réglages (performance, affichage)."""
+
     def rang(groupe: Any) -> int:
         for i, debut in enumerate(_ORDRE_GROUPES):
             if (groupe.title or "").startswith(debut):
                 return i
         return len(_ORDRE_GROUPES)
+
     parseur.trier_groupes(rang)
 
 
@@ -231,13 +375,18 @@ def _sous_commande(sous: Any, nom: str, parents: List[argparse.ArgumentParser]) 
 
 def texte_version() -> str:
     return "%s %s (Python %s, grammaire de profil %d)" % (
-        PROG, __version__, ".".join(str(n) for n in sys.version_info[:3]), VERSION_GRAMMAIRE)
+        PROG,
+        __version__,
+        ".".join(str(n) for n in sys.version_info[:3]),
+        VERSION_GRAMMAIRE,
+    )
 
 
 def construire_parseur() -> argparse.ArgumentParser:
     parseur = ParseurFr(prog=PROG, description=DESCRIPTION_GENERALE, epilog=EPILOGUE_GENERAL)
-    parseur.add_argument("--version", action="version", version=texte_version(),
-                         help="affiche la version de l'outil et quitte")
+    parseur.add_argument(
+        "--version", action="version", version=texte_version(), help="affiche la version de l'outil et quitte"
+    )
     sous = parseur.add_subparsers(dest="commande", metavar="COMMANDE", title="commandes", parser_class=ParseurFr)
     sous.required = True
     check = _sous_commande(sous, "check", [])
@@ -252,118 +401,233 @@ def construire_parseur() -> argparse.ArgumentParser:
 
     run = _sous_commande(sous, "run", [_parent()])
     g = run.add_argument_group("règles")
-    g.add_argument("--rule", action="append", metavar="NOM",
-                   help="règle du profil à exécuter, de n'importe quel type ; répétable ; les sections suivent cet "
-                        "ordre (défaut : toutes, dans l'ordre du profil)")
-    g.add_argument("--fields", metavar="A,B,C",
-                   help="champs affichés pour les règles d'entrée (défaut : avec --rule, les champs extraits par ces "
-                        "règles puis la première ligne ; sinon ceux de la clé « search » du profil, "
-                        "sinon la première ligne de l'entrée)")
+    g.add_argument(
+        "--rule",
+        action="append",
+        metavar="NOM",
+        help="règle du profil à exécuter, de n'importe quel type ; répétable ; les sections suivent cet "
+        "ordre (défaut : toutes, dans l'ordre du profil)",
+    )
+    g.add_argument(
+        "--fields",
+        metavar="A,B,C",
+        help="champs affichés pour les règles d'entrée (défaut : avec --rule, les champs extraits par ces "
+        "règles puis la première ligne ; sinon ceux de la clé « search » du profil, "
+        "sinon la première ligne de l'entrée)",
+    )
     g.add_argument("--full", action="store_true", help="règles d'entrée : affiche l'entrée entière (pile d'appels...)")
-    g.add_argument("--limit", type=_entier_min(1), metavar="N",
-                   help="n'affiche que les N premiers résultats de chaque règle (les totaux restent exacts)")
-    g.add_argument("--details", action="store_true",
-                   help="rafales : toutes les lignes (défaut : la première et la dernière)")
-    g.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
-                   help="n'affiche pas les « incomplets » des séquences")
+    g.add_argument(
+        "--limit",
+        type=_entier_min(1),
+        metavar="N",
+        help="n'affiche que les N premiers résultats de chaque règle (les totaux restent exacts)",
+    )
+    g.add_argument(
+        "--details", action="store_true", help="rafales : toutes les lignes (défaut : la première et la dernière)"
+    )
+    g.add_argument(
+        "--no-incomplete",
+        dest="sans_incomplets",
+        action="store_true",
+        help="n'affiche pas les « incomplets » des séquences",
+    )
     g.add_argument("--count", action="store_true", help="affiche seulement le nombre de résultats de chaque règle")
-    g.add_argument("-y", "--yes", action="store_true",
-                   help="n'interroge pas avant d'afficher un très grand nombre de résultats dans le terminal")
+    g.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="n'interroge pas avant d'afficher un très grand nombre de résultats dans le terminal",
+    )
     g.add_argument("--format", choices=("texte", "csv"), default="texte", help="texte (défaut) ou csv pour un tableur")
     run.set_defaults(fonction=commande_run)
 
     search = _sous_commande(sous, "search", [_parent(), _critere()])
     g = search.add_argument_group("résultat")
-    g.add_argument("--fields", metavar="A,B,C",
-                   help="champs à afficher après fichier:ligne (défaut : avec --rule, les champs extraits par ces "
-                        "règles puis la première ligne ; sinon ceux de la clé « search » du profil, "
-                        "sinon la première ligne de l'entrée)")
-    g.add_argument("--full", action="store_true",
-                   help="affiche l'entrée entière (pile d'appels...) ; le fichier est relu à la ligne trouvée, "
-                        "pour les seuls résultats affichés")
-    g.add_argument("--limit", type=_entier_min(1), metavar="N",
-                   help="n'affiche que les N entrées les plus anciennes (plus rapide : le reste n'est pas trié)")
+    g.add_argument(
+        "--fields",
+        metavar="A,B,C",
+        help="champs à afficher après fichier:ligne (défaut : avec --rule, les champs extraits par ces "
+        "règles puis la première ligne ; sinon ceux de la clé « search » du profil, "
+        "sinon la première ligne de l'entrée)",
+    )
+    g.add_argument(
+        "--full",
+        action="store_true",
+        help="affiche l'entrée entière (pile d'appels...) ; le fichier est relu à la ligne trouvée, "
+        "pour les seuls résultats affichés",
+    )
+    g.add_argument(
+        "--limit",
+        type=_entier_min(1),
+        metavar="N",
+        help="n'affiche que les N entrées les plus anciennes (plus rapide : le reste n'est pas trié)",
+    )
     g.add_argument("--count", action="store_true", help="affiche seulement le nombre de résultats")
-    g.add_argument("-y", "--yes", action="store_true",
-                   help="n'interroge pas avant d'afficher un très grand nombre de résultats dans le terminal")
+    g.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="n'interroge pas avant d'afficher un très grand nombre de résultats dans le terminal",
+    )
     g.add_argument("--format", choices=("texte", "csv"), default="texte", help="texte (défaut) ou csv pour un tableur")
     search.set_defaults(fonction=commande_search)
 
     stats = _sous_commande(sous, "stats", [_parent(), _critere()])
     _options_stats(stats)
     stats.add_argument_group("résultat").add_argument(
-        "--format", choices=("texte", "csv"), default="texte", help="texte (défaut) ou csv pour un tableur")
+        "--format", choices=("texte", "csv"), default="texte", help="texte (défaut) ou csv pour un tableur"
+    )
     stats.set_defaults(fonction=commande_stats)
 
     anomalies = _sous_commande(sous, "anomalies", [_parent()])
     g = anomalies.add_argument_group("anomalies")
-    g.add_argument("--rule", action="append", metavar="NOM",
-                   help="règle de fenêtre ou de séquence du profil à appliquer ; répétable (défaut : toutes)")
-    g.add_argument("--details", action="store_true",
-                   help="toutes les lignes d'une rafale (défaut : la première et la dernière)")
-    g.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
-                   help="n'affiche pas les « incomplets » (délai encore ouvert à la fin des fichiers)")
+    g.add_argument(
+        "--rule",
+        action="append",
+        metavar="NOM",
+        help="règle de fenêtre ou de séquence du profil à appliquer ; répétable (défaut : toutes)",
+    )
+    g.add_argument(
+        "--details", action="store_true", help="toutes les lignes d'une rafale (défaut : la première et la dernière)"
+    )
+    g.add_argument(
+        "--no-incomplete",
+        dest="sans_incomplets",
+        action="store_true",
+        help="n'affiche pas les « incomplets » (délai encore ouvert à la fin des fichiers)",
+    )
     g.add_argument("--count", action="store_true", help="affiche seulement le nombre de détections par règle")
-    g.add_argument("-y", "--yes", action="store_true",
-                   help="n'interroge pas après un grand nombre de détections affichées dans le terminal")
-    g.add_argument("--fail-on-detection", action="store_true",
-                   help="code de sortie 1 s'il y a au moins une détection (rafale, suivi ou manque ; "
-                        "les incomplets ne comptent pas)")
+    g.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="n'interroge pas après un grand nombre de détections affichées dans le terminal",
+    )
+    g.add_argument(
+        "--fail-on-detection",
+        action="store_true",
+        help="code de sortie 1 s'il y a au moins une détection (rafale, suivi ou manque ; "
+        "les incomplets ne comptent pas)",
+    )
     g.add_argument("--format", choices=("texte", "csv"), default="texte", help="texte (défaut) ou csv pour un tableur")
     anomalies.set_defaults(fonction=commande_anomalies)
 
     preanalyse = _sous_commande(sous, "pre-analyse", [_parent()])
     g = preanalyse.add_argument_group("pré-analyse")
-    g.add_argument("--only", action="append", metavar="NOM",
-                   help="contrôle du profil à appliquer (clé « preanalyse.checks ») ; répétable (défaut : tous)")
-    g.add_argument("--details", type=_entier_min(1), metavar="N",
-                   help="cas listés au plus par contrôle non OK (défaut : « max_details » du profil, 10)")
-    g.add_argument("--fail-on-ko", action="store_true",
-                   help="code de sortie 1 si au moins un contrôle est KO (INCERTAIN ne compte pas)")
-    g.add_argument("--format", choices=("texte", "csv", "html"), default="texte",
-                   help="texte (défaut), csv pour un tableur ou html (une page autonome, sans script ni ressource "
-                        "externe) ; csv et html portent la provenance (profil, empreinte, commande, fichiers)")
-    g.add_argument("-o", "--output", metavar="FICHIER",
-                   help="écrit le résultat dans ce fichier au lieu de la sortie standard (remplacé d'un bloc : "
-                        "jamais à moitié écrit)")
+    g.add_argument(
+        "--only",
+        action="append",
+        metavar="NOM",
+        help="contrôle du profil à appliquer (clé « preanalyse.checks ») ; répétable (défaut : tous)",
+    )
+    g.add_argument(
+        "--details",
+        type=_entier_min(1),
+        metavar="N",
+        help="cas listés au plus par contrôle non OK (défaut : « max_details » du profil, 10)",
+    )
+    g.add_argument(
+        "--fail-on-ko",
+        action="store_true",
+        help="code de sortie 1 si au moins un contrôle est KO (INCERTAIN ne compte pas)",
+    )
+    g.add_argument(
+        "--format",
+        choices=("texte", "csv", "html"),
+        default="texte",
+        help="texte (défaut), csv pour un tableur ou html (une page autonome, sans script ni ressource "
+        "externe) ; csv et html portent la provenance (profil, empreinte, commande, fichiers)",
+    )
+    g.add_argument(
+        "-o",
+        "--output",
+        metavar="FICHIER",
+        help="écrit le résultat dans ce fichier au lieu de la sortie standard (remplacé d'un bloc : "
+        "jamais à moitié écrit)",
+    )
     preanalyse.set_defaults(fonction=commande_preanalyse)
 
     report = _sous_commande(sous, "report", [_parent()])
     g = report.add_argument_group("rapport")
-    g.add_argument("--format", choices=("texte", "csv", "html"), default="texte",
-                   help="texte (défaut), csv ou html (une page autonome, sans script ni ressource externe)")
-    g.add_argument("-o", "--output", metavar="FICHIER",
-                   help="écrit le rapport dans ce fichier au lieu de la sortie standard (remplacé d'un bloc : "
-                        "jamais à moitié écrit)")
-    g.add_argument("--rule", action="append", metavar="NOM",
-                   help="règle d'anomalies (fenêtre ou séquence) à inclure ; répétable (défaut : toutes)")
-    g.add_argument("--no-incomplete", dest="sans_incomplets", action="store_true",
-                   help="ne liste pas les « incomplets » de fin de fichiers")
-    g.add_argument("--details", action="store_true",
-                   help="les lignes d'une rafale (%d au plus : les premières puis la dernière ; le rapport est tenu en mémoire)"
-                        % GARDER_DETAILS_RAPPORT)
-    g.add_argument("--max-detections", type=_entier_min(1), default=1000, metavar="N",
-                   help="détections listées par règle ; le total reste exact (défaut 1000)")
+    g.add_argument(
+        "--format",
+        choices=("texte", "csv", "html"),
+        default="texte",
+        help="texte (défaut), csv ou html (une page autonome, sans script ni ressource externe)",
+    )
+    g.add_argument(
+        "-o",
+        "--output",
+        metavar="FICHIER",
+        help="écrit le rapport dans ce fichier au lieu de la sortie standard (remplacé d'un bloc : "
+        "jamais à moitié écrit)",
+    )
+    g.add_argument(
+        "--rule",
+        action="append",
+        metavar="NOM",
+        help="règle d'anomalies (fenêtre ou séquence) à inclure ; répétable (défaut : toutes)",
+    )
+    g.add_argument(
+        "--no-incomplete",
+        dest="sans_incomplets",
+        action="store_true",
+        help="ne liste pas les « incomplets » de fin de fichiers",
+    )
+    g.add_argument(
+        "--details",
+        action="store_true",
+        help="les lignes d'une rafale (%d au plus : les premières puis la dernière ; le rapport est tenu en mémoire)"
+        % GARDER_DETAILS_RAPPORT,
+    )
+    g.add_argument(
+        "--max-detections",
+        type=_entier_min(1),
+        default=1000,
+        metavar="N",
+        help="détections listées par règle ; le total reste exact (défaut 1000)",
+    )
     _options_stats(report)
     report.set_defaults(fonction=commande_report)
 
     trajectoires = _sous_commande(sous, "trajectoires", [_parent()])
     g = trajectoires.add_argument_group("résultat")
-    g.add_argument("--format", choices=("texte", "csv", "json"), default="texte",
-                   help="texte (défaut), csv (une ligne par entité) ou json (la scène complète : points gardés et cônes)")
-    g.add_argument("-o", "--output", metavar="FICHIER",
-                   help="écrit le résultat dans ce fichier au lieu de la sortie standard (remplacé d'un bloc)")
+    g.add_argument(
+        "--format",
+        choices=("texte", "csv", "json"),
+        default="texte",
+        help="texte (défaut), csv (une ligne par entité) ou json (la scène complète : points gardés et cônes)",
+    )
+    g.add_argument(
+        "-o",
+        "--output",
+        metavar="FICHIER",
+        help="écrit le résultat dans ce fichier au lieu de la sortie standard (remplacé d'un bloc)",
+    )
     trajectoires.set_defaults(fonction=commande_trajectoires)
 
     interface = _sous_commande(sous, "interface", [])
     g = interface.add_argument_group("interface")
-    g.add_argument("--port", type=_port, default=None, metavar="N",
-                   help="port d'écoute sur 127.0.0.1 (défaut : %d, toujours le même pour que Chrome retrouve les "
-                        "champs déjà remplis ; un port libre s'il est pris ; 0 = un port libre)" % PORT_INTERFACE)
-    g.add_argument("--no-browser", dest="sans_navigateur", action="store_true",
-                   help="n'ouvre pas Chrome : affiche seulement l'adresse à ouvrir")
-    g.add_argument("--browser", dest="navigateur", metavar="CHROME",
-                   help="nom ou chemin de Chrome (défaut : google-chrome, google-chrome-stable, chromium...)")
+    g.add_argument(
+        "--port",
+        type=_port,
+        default=None,
+        metavar="N",
+        help="port d'écoute sur 127.0.0.1 (défaut : %d, toujours le même pour que Chrome retrouve les "
+        "champs déjà remplis ; un port libre s'il est pris ; 0 = un port libre)" % PORT_INTERFACE,
+    )
+    g.add_argument(
+        "--no-browser",
+        dest="sans_navigateur",
+        action="store_true",
+        help="n'ouvre pas Chrome : affiche seulement l'adresse à ouvrir",
+    )
+    g.add_argument(
+        "--browser",
+        dest="navigateur",
+        metavar="CHROME",
+        help="nom ou chemin de Chrome (défaut : google-chrome, google-chrome-stable, chromium...)",
+    )
     _options_performance(interface.add_argument_group("performance (toutes les analyses lancées depuis la page)"))
     g_affichage = interface.add_argument_group("affichage")
     _option_debug(g_affichage)
@@ -388,10 +652,11 @@ def commande_interface(args: argparse.Namespace) -> int:
     """Serveur de l'interface sur 127.0.0.1 jusqu'à « Quitter », Ctrl+C ou un signal d'arrêt."""
     from analyseur_logs import navigateur
     from analyseur_logs.api import Api
-    from analyseur_logs.serveur import ServeurLocal, StatiqueManquant   # import différé : seul module réseau
+    from analyseur_logs.serveur import ServeurLocal, StatiqueManquant  # import différé : seul module réseau
+
     port = PORT_INTERFACE if args.port is None else args.port
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
-    if args.tmp_dir is not None and not os.path.isdir(args.tmp_dir):   # au lancement, pas à la première analyse
+    if args.tmp_dir is not None and not os.path.isdir(args.tmp_dir):  # au lancement, pas à la première analyse
         _ecrire_erreur("--tmp-dir : dossier temporaire introuvable : %s" % args.tmp_dir)
         return CODE_ECRITURE
     try:
@@ -402,24 +667,28 @@ def commande_interface(args: argparse.Namespace) -> int:
                 raise
             # Port habituel pris (autre utilisateur de la VM, interface déjà ouverte) : un port libre. Chrome
             # range ce qu'il retient par port : les champs remplis la dernière fois ne seront pas proposés.
-            _avertir("port %d déjà pris : port libre choisi (les champs retenus par Chrome ne seront pas "
-                     "proposés cette fois)" % PORT_INTERFACE)
+            _avertir(
+                "port %d déjà pris : port libre choisi (les champs retenus par Chrome ne seront pas "
+                "proposés cette fois)" % PORT_INTERFACE
+            )
             port = 0
             serveur = ServeurLocal(0, api=Api(os.environ, reglages))
-    except StatiqueManquant as erreur:   # avant OSError : rien à voir avec le port
+    except StatiqueManquant as erreur:  # avant OSError : rien à voir avec le port
         journal.error("interface : %s", erreur)
         _ecrire_erreur(str(erreur))
         return CODE_INTERNE
     except OSError as erreur:
         journal.error("interface : port %d indisponible : %s", port, erreur)
-        _ecrire_erreur("impossible d'écouter sur 127.0.0.1:%d : %s%s" % (
-            port, erreur.strerror or erreur, " (port déjà pris ? essayez sans --port)" if port else ""))
+        _ecrire_erreur(
+            "impossible d'écouter sur 127.0.0.1:%d : %s%s"
+            % (port, erreur.strerror or erreur, " (port déjà pris ? essayez sans --port)" if port else "")
+        )
         return CODE_ECRITURE
     ouverture = navigateur.Ouverture()
     try:
         url_ouverture = serveur.gardien.url_ouverture
         journal.info("interface : écoute sur %s", serveur.gardien.url)
-        for message in serveur.api.avertissements():   # mêmes textes que le bandeau de la page
+        for message in serveur.api.avertissements():  # mêmes textes que le bandeau de la page
             journal.warning("interface : %s", message)
             _avertir(message)
         if not args.sans_navigateur:
@@ -438,7 +707,7 @@ def commande_interface(args: argparse.Namespace) -> int:
             journal.info("interface : arrêtée par Ctrl+C")
             _ecrire_erreur("interface arrêtée")
             return CODE_INTERROMPU
-        except ArretSignal as arret:   # message propre à l'interface (pas de « fichiers temporaires »)
+        except ArretSignal as arret:  # message propre à l'interface (pas de « fichiers temporaires »)
             journal.info("interface : arrêtée par %s", arret.nom)
             _ecrire_erreur("interface arrêtée (%s)" % arret.nom)
             return arret.code
@@ -447,11 +716,13 @@ def commande_interface(args: argparse.Namespace) -> int:
         return CODE_OK
     finally:
         serveur.server_close()
-        if not serveur.api.fermer(ATTENTE_FIN_TRAVAIL):   # analyse en cours : annulée, fichiers temporaires nettoyés
-            _avertir("l'analyse en cours ne s'est pas arrêtée en %d s ; ses fichiers temporaires seront purgés au "
-                     "prochain lancement" % ATTENTE_FIN_TRAVAIL)
+        if not serveur.api.fermer(ATTENTE_FIN_TRAVAIL):  # analyse en cours : annulée, fichiers temporaires nettoyés
+            _avertir(
+                "l'analyse en cours ne s'est pas arrêtée en %d s ; ses fichiers temporaires seront purgés au "
+                "prochain lancement" % ATTENTE_FIN_TRAVAIL
+            )
         navigateur.fermer_chrome(ouverture.processus)
-        if ouverture.session is not None:   # dossier privé (0700) de la page d'ouverture
+        if ouverture.session is not None:  # dossier privé (0700) de la page d'ouverture
             shutil.rmtree(ouverture.session, ignore_errors=True)
 
 
@@ -461,16 +732,18 @@ def commande_trajectoires(args: argparse.Namespace) -> int:
 
 def _trajectoires(args: argparse.Namespace) -> int:
     from analyseur_logs import trajectoires
+
     texte = lire_texte_profil(args.profil)
     profil = charger_profil_texte(texte, args.profil)
-    trajectoires.parametres(profil)   # profil sans section : erreur avant toute lecture
+    trajectoires.parametres(profil)  # profil sans section : erreur avant toute lecture
     depuis, jusqua = bornes_periode(args.depuis, args.jusqua, NOMS_CLI, SOURCE_TRAJECTOIRES)
     fichiers = _fichiers(args)
     _refuser_sortie_sur_log(fichiers, args.output, SOURCE_TRAJECTOIRES)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     _sortie_tolerante()
-    scene, bilan = trajectoires.analyser(fichiers, texte, args.profil, reglages, depuis, jusqua,
-                                         progression=_progression(args.quiet), avertir=_avertir)
+    scene, bilan = trajectoires.analyser(
+        fichiers, texte, args.profil, reglages, depuis, jusqua, progression=_progression(args.quiet), avertir=_avertir
+    )
     _effacer_progression(args.quiet)
     avec_ms = date_a_millisecondes(profil)
     with _flux_sortie(args.output) as sortie:
@@ -494,8 +767,10 @@ def commande_profils(args: argparse.Namespace) -> int:
         _avertir(ancienne)
     dossiers = dossiers_profils(os.environ)
     if not dossiers:
-        print("aucun dossier de profils : %s n'est pas définie.\nExemple : export %s=/dossier/des/profils (à mettre "
-              "dans ~/.bashrc)" % (VARIABLE_PROFILS, VARIABLE_PROFILS))
+        print(
+            "aucun dossier de profils : %s n'est pas définie.\nExemple : export %s=/dossier/des/profils (à mettre "
+            "dans ~/.bashrc)" % (VARIABLE_PROFILS, VARIABLE_PROFILS)
+        )
         return 0
     print("dossiers cherchés (dans l'ordre) :")
     for dossier in dossiers:
@@ -520,8 +795,8 @@ def _check(args: argparse.Namespace) -> int:
     print("%s : profil valide (« %s », %d règle(s))" % (args.profil, nettoyer(profil.name), len(profil.rules)))
     if profil.preanalyse is not None:
         print("  %d contrôle(s) de pré-analyse" % len(profil.preanalyse.controles))
-    print("  empreinte SHA-256 : %s" % lu.sha256)   # comparable à `sha256sum` sur la machine qui a produit un rapport
-    for avertissement in profil.avertissements:   # le profil reste valide : code 0
+    print("  empreinte SHA-256 : %s" % lu.sha256)  # comparable à `sha256sum` sur la machine qui a produit un rapport
+    for avertissement in profil.avertissements:  # le profil reste valide : code 0
         print("%s: %s : avertissement : %s" % (args.profil, avertissement.chemin, avertissement.message))
     return CODE_OK
 
@@ -545,10 +820,10 @@ def _progression(quiet: bool) -> Optional[Callable[[Progression], None]]:
         return None
 
     depart = time.monotonic()
-    dernier = [0.0]   # heure de la dernière écriture : au plus 4 par seconde
+    dernier = [0.0]  # heure de la dernière écriture : au plus 4 par seconde
 
     def afficher(p: Progression) -> None:
-        if p.phase != "lecture":   # la fusion se déroule pendant l'affichage des résultats : pas de mélange
+        if p.phase != "lecture":  # la fusion se déroule pendant l'affichage des résultats : pas de mélange
             return
         maintenant = time.monotonic()
         if maintenant - dernier[0] < 0.25 and p.fichiers_finis < p.fichiers_total:
@@ -556,6 +831,7 @@ def _progression(quiet: bool) -> Optional[Callable[[Progression], None]]:
         dernier[0] = maintenant
         sys.stderr.write("\r\x1b[K" + texte_progression(p, maintenant - depart))
         sys.stderr.flush()
+
     return afficher
 
 
@@ -582,8 +858,15 @@ def _search(args: argparse.Namespace) -> int:
     demande = construire_demande(args)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     try:
-        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
-                          recherche=demande)
+        analyse = Analyse(
+            _fichiers(args),
+            texte,
+            args.profil,
+            reglages,
+            progression=_progression(args.quiet),
+            avertir=_avertir,
+            recherche=demande,
+        )
     except ErreurConfig as erreur:
         raise _traduire_chemins(erreur, args) if erreur.source == SOURCE_RECHERCHE else erreur
     _sortie_tolerante()
@@ -600,8 +883,11 @@ def _search(args: argparse.Namespace) -> int:
             if a_afficher > seuil:
                 choix = interaction.demander_affichage(a_afficher)
                 if choix == interaction.ANNULER:
-                    print("affichage annulé : %s résultats trouvés (--limit N pour n'en voir que N, --count pour les "
-                          "compter, > fichier pour les enregistrer)" % interaction.espaces(a_afficher), file=sys.stderr)
+                    print(
+                        "affichage annulé : %s résultats trouvés (--limit N pour n'en voir que N, --count pour les "
+                        "compter, > fichier pour les enregistrer)" % interaction.espaces(a_afficher),
+                        file=sys.stderr,
+                    )
                     return CODE_OK
                 if choix == interaction.PREMIERS_SEULS:
                     args.limit = interaction.PREMIERS
@@ -617,7 +903,7 @@ def _search(args: argparse.Namespace) -> int:
             if args.format == "csv":
                 entree = None  # type: Optional[Callable[[Trouvaille], str]]
                 if relecteur is not None:
-                    entree = lambda t: "\n".join(relecteur.entree(a.fichiers[t.fichier], t.lineno)[0])   # noqa: E731
+                    entree = lambda t: "\n".join(relecteur.entree(a.fichiers[t.fichier], t.lineno)[0])  # noqa: E731
                 trouvees = ecrire_csv(flux, sys.stdout, noms, recherche.champs, recherche.types, avec_ms, entree=entree)
             else:
                 couleur = couleur_active(args.color, sys.stdout, os.environ)
@@ -627,8 +913,17 @@ def _search(args: argparse.Namespace) -> int:
                         print(ligne_condensee(t, recherche.champs, recherche.types, noms[t.fichier], avec_ms, couleur))
                     else:
                         lignes, tronquee = relecteur.entree(a.fichiers[t.fichier], t.lineno)
-                        for ligne in lignes_entree_complete(t, recherche.champs, recherche.types, noms[t.fichier], lignes,
-                                                            tronquee, avec_ms, couleur, a.profil.max_entry_lines):
+                        for ligne in lignes_entree_complete(
+                            t,
+                            recherche.champs,
+                            recherche.types,
+                            noms[t.fichier],
+                            lignes,
+                            tronquee,
+                            avec_ms,
+                            couleur,
+                            a.profil.max_entry_lines,
+                        ):
                             print(ligne)
                     trouvees += 1
         sys.stdout.flush()
@@ -671,8 +966,15 @@ def _stats(args: argparse.Namespace) -> int:
     critere = construire_demande(args)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     try:
-        analyse = Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
-                          stats=DemandeStats(critere, _parametres_stats(args)))
+        analyse = Analyse(
+            _fichiers(args),
+            texte,
+            args.profil,
+            reglages,
+            progression=_progression(args.quiet),
+            avertir=_avertir,
+            stats=DemandeStats(critere, _parametres_stats(args)),
+        )
     except ErreurConfig as erreur:
         raise _traduire_chemins(erreur, args) if erreur.source in (SOURCE_RECHERCHE, SOURCE_STATS) else erreur
     _sortie_tolerante()
@@ -694,8 +996,9 @@ def _stats(args: argparse.Namespace) -> int:
     return CODE_OK
 
 
-def _regles_anomalies(profil: Profil, noms: Optional[List[str]], exiger: bool = True,
-                      source: str = SOURCE_ANOMALIES) -> List[str]:
+def _regles_anomalies(
+    profil: Profil, noms: Optional[List[str]], exiger: bool = True, source: str = SOURCE_ANOMALIES
+) -> List[str]:
     """Règles à appliquer : celles demandées par `--rule` (fenêtres et séquences seulement), sinon toutes.
     Sans aucune règle de ce genre dans le profil : erreur, ou liste vide si `exiger` est faux (`report`)."""
     return regles_anomalies(profil, noms, source, "--rule", exiger)
@@ -713,7 +1016,7 @@ def _flux_sortie(chemin: Optional[str]) -> Iterator[TextIO]:
         raise OSError(errno.ENOENT, "dossier de sortie introuvable", dossier)
     try:
         descripteur, temporaire = tempfile.mkstemp(prefix=".rapport-", suffix=".tmp", dir=dossier)
-    except OSError as erreur:   # le message doit citer la cible, pas le nom du temporaire
+    except OSError as erreur:  # le message doit citer la cible, pas le nom du temporaire
         raise OSError(erreur.errno, erreur.strerror or "écriture impossible", chemin)
     try:
         with os.fdopen(descripteur, "w", encoding="utf-8", newline="\n") as f:
@@ -721,9 +1024,9 @@ def _flux_sortie(chemin: Optional[str]) -> Iterator[TextIO]:
         masque = os.umask(0)
         os.umask(masque)
         try:
-            os.chmod(temporaire, 0o666 & ~masque)   # mkstemp crée en 0600 : droits d'un fichier ordinaire
+            os.chmod(temporaire, 0o666 & ~masque)  # mkstemp crée en 0600 : droits d'un fichier ordinaire
         except OSError:
-            pass   # certains partages refusent chmod : le rapport reste valable
+            pass  # certains partages refusent chmod : le rapport reste valable
         os.replace(temporaire, chemin)
     except BaseException:
         try:
@@ -738,7 +1041,7 @@ def commande_report(args: argparse.Namespace) -> int:
 
 
 def _genere_le() -> str:
-    return date_generation()   # SOURCE_DATE_EPOCH la fixe ; les tests remplacent cette fonction
+    return date_generation()  # SOURCE_DATE_EPOCH la fixe ; les tests remplacent cette fonction
 
 
 def _report(args: argparse.Namespace) -> int:
@@ -753,9 +1056,16 @@ def _report(args: argparse.Namespace) -> int:
     _refuser_sortie_sur_log(fichiers, args.output, SOURCE_REPORT)
     _sortie_tolerante()
     try:
-        analyse = Analyse(fichiers, texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
-                          filtre=filtre, stats=DemandeStats(DemandeRecherche(depuis=depuis, jusqua=jusqua),
-                                                            _parametres_stats(args)))
+        analyse = Analyse(
+            fichiers,
+            texte,
+            args.profil,
+            reglages,
+            progression=_progression(args.quiet),
+            avertir=_avertir,
+            filtre=filtre,
+            stats=DemandeStats(DemandeRecherche(depuis=depuis, jusqua=jusqua), _parametres_stats(args)),
+        )
     except ErreurConfig as erreur:
         raise _traduire_chemins(erreur, args) if erreur.source == SOURCE_STATS else erreur
     with analyse as a:
@@ -766,14 +1076,32 @@ def _report(args: argparse.Namespace) -> int:
         _effacer_progression(args.quiet)
         noms = noms_fichiers_courts(a.fichiers)
         synthese = construire_synthese(
-            a, bilan, a.profil, calcul.params, calcul.types, Detecteur(a.profil, regles, GARDER_DETAILS_RAPPORT if args.details else GARDER_EXTREMITES)
-            if regles else None, regles,
-            jusqua, args.sans_incomplets, args.max_detections, noms, date_a_millisecondes(a.profil),
-            depuis is not None or jusqua is not None, cles_des_regles(a.profil))
+            a,
+            bilan,
+            a.profil,
+            calcul.params,
+            calcul.types,
+            Detecteur(a.profil, regles, GARDER_DETAILS_RAPPORT if args.details else GARDER_EXTREMITES)
+            if regles
+            else None,
+            regles,
+            jusqua,
+            args.sans_incomplets,
+            args.max_detections,
+            noms,
+            date_a_millisecondes(a.profil),
+            depuis is not None or jusqua is not None,
+            cles_des_regles(a.profil),
+        )
         synthese.provenance = construire_provenance(
-            getattr(args, "ligne_commande", []), os.getcwd(), args.profil, lu.sha256, a.profil.version,
+            getattr(args, "ligne_commande", []),
+            os.getcwd(),
+            args.profil,
+            lu.sha256,
+            a.profil.version,
             [(chemin, s.octets_total, s.modifie_ns) for chemin, s in zip(a.fichiers, bilan.par_fichier)],
-            _genere_le())
+            _genere_le(),
+        )
     with _flux_sortie(args.output) as sortie:
         if args.format == "csv":
             ecrire_csv_synthese(synthese, sortie)
@@ -795,8 +1123,10 @@ def lignes_rapport_resume(synthese: Any, sortie: Optional[str]) -> List[str]:
     lignes = []  # type: List[str]
     if sortie is not None:
         lignes.append("rapport écrit dans %s" % sortie)
-    lignes.append("%d détection(s), %d entrée(s) comptée(s), %d fichier(s)"
-                  % (synthese.total_detections(), synthese.agregat.entrees, len(synthese.bilan.fichiers)))
+    lignes.append(
+        "%d détection(s), %d entrée(s) comptée(s), %d fichier(s)"
+        % (synthese.total_detections(), synthese.agregat.entrees, len(synthese.bilan.fichiers))
+    )
     return lignes
 
 
@@ -825,8 +1155,15 @@ def _anomalies(args: argparse.Namespace) -> int:
     filtre = filtre_anomalies(profil, choisies, depuis, jusqua)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     _sortie_tolerante()
-    with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
-                 filtre=filtre) as a:
+    with Analyse(
+        _fichiers(args),
+        texte,
+        args.profil,
+        reglages,
+        progression=_progression(args.quiet),
+        avertir=_avertir,
+        filtre=filtre,
+    ) as a:
         bilan = a.lire()
         _effacer_progression(args.quiet)
         detecteur = Detecteur(a.profil, choisies, GARDER_TOUT if args.details else GARDER_EXTREMITES)
@@ -856,13 +1193,22 @@ def _anomalies(args: argparse.Namespace) -> int:
         total = sum(detecteur.detections.values())
         complet = a.complet and not arrete[0]
     if arrete[0]:
-        print("affichage arrêté à votre demande après %s détections ; le bilan ci-dessous est partiel (--yes pour tout "
-              "afficher sans question, > fichier pour les enregistrer)" % interaction.espaces(interaction.SEUIL_RESULTATS),
-              file=sys.stderr)
+        print(
+            "affichage arrêté à votre demande après %s détections ; le bilan ci-dessous est partiel (--yes pour tout "
+            "afficher sans question, > fichier pour les enregistrer)"
+            % interaction.espaces(interaction.SEUIL_RESULTATS),
+            file=sys.stderr,
+        )
     if not args.quiet:
-        for ligne in lignes_bilan_anomalies(bilan, detecteur.detections, detecteur.incomplets,
-                                            detecteur.evictions, detecteur.debordements, detecteur.then_seuls,
-                                            not args.sans_incomplets):
+        for ligne in lignes_bilan_anomalies(
+            bilan,
+            detecteur.detections,
+            detecteur.incomplets,
+            detecteur.evictions,
+            detecteur.debordements,
+            detecteur.then_seuls,
+            not args.sans_incomplets,
+        ):
             print(ligne, file=sys.stderr)
     return CODE_DETECTION if args.fail_on_detection and total and complet else CODE_OK
 
@@ -882,8 +1228,15 @@ def _run(args: argparse.Namespace) -> int:
     demande = DemandeExecution(regles, champs, depuis, jusqua, args.count, args.limit)
     reglages = Reglages(args.processes, args.memory, args.tmp_dir)
     _sortie_tolerante()
-    with Analyse(_fichiers(args), texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
-                 execution=demande) as a:
+    with Analyse(
+        _fichiers(args),
+        texte,
+        args.profil,
+        reglages,
+        progression=_progression(args.quiet),
+        avertir=_avertir,
+        execution=demande,
+    ) as a:
         bilan = a.lire()
         calcul = a.calcul_execution
         if calcul is None or a.retenues is None:
@@ -895,9 +1248,11 @@ def _run(args: argparse.Namespace) -> int:
             if a_afficher > seuil:
                 choix = interaction.demander_affichage(a_afficher)
                 if choix == interaction.ANNULER:
-                    print("affichage annulé : %s résultats trouvés (--limit N pour n'en voir que N par règle, --count "
-                          "pour les compter, > fichier pour les enregistrer)" % interaction.espaces(a_afficher),
-                          file=sys.stderr)
+                    print(
+                        "affichage annulé : %s résultats trouvés (--limit N pour n'en voir que N par règle, --count "
+                        "pour les compter, > fichier pour les enregistrer)" % interaction.espaces(a_afficher),
+                        file=sys.stderr,
+                    )
                     return CODE_OK
                 if choix == interaction.PREMIERS_SEULS:
                     args.limit = interaction.PREMIERS
@@ -914,17 +1269,29 @@ def _run(args: argparse.Namespace) -> int:
             _afficher_run(args, a, calcul, noms, avec_ms, cles, jusqua, resumes, arrete)
         sys.stdout.flush()
     if arrete[0]:
-        print("affichage arrêté à votre demande après %s résultats ; le bilan ci-dessous est partiel (--yes pour tout "
-              "afficher sans question, > fichier pour les enregistrer)" % interaction.espaces(interaction.SEUIL_RESULTATS),
-              file=sys.stderr)
+        print(
+            "affichage arrêté à votre demande après %s résultats ; le bilan ci-dessous est partiel (--yes pour tout "
+            "afficher sans question, > fichier pour les enregistrer)"
+            % interaction.espaces(interaction.SEUIL_RESULTATS),
+            file=sys.stderr,
+        )
     if not args.quiet:
         for ligne in lignes_bilan_run(bilan, resumes):
             print(ligne, file=sys.stderr)
     return CODE_OK
 
 
-def _afficher_run(args: argparse.Namespace, a: Analyse, calcul: Any, noms: List[str], avec_ms: bool, cles: Any,
-                  jusqua: Optional[int], resumes: List[Any], arrete: List[bool]) -> None:
+def _afficher_run(
+    args: argparse.Namespace,
+    a: Analyse,
+    calcul: Any,
+    noms: List[str],
+    avec_ms: bool,
+    cles: Any,
+    jusqua: Optional[int],
+    resumes: List[Any],
+    arrete: List[bool],
+) -> None:
     """Écrit les sections de `run` (texte ou CSV) au fil de leur lecture ; `resumes` reçoit chaque section."""
     csv_ecrivain = None
     relecteur = Relecteur(a.profil) if args.full else None
@@ -943,8 +1310,12 @@ def _afficher_run(args: argparse.Namespace, a: Analyse, calcul: Any, noms: List[
         rendus = 0
         incomplets_separes = False
         for element in section.elements:
-            if section.genre != "entry" and interactif and affiches == interaction.SEUIL_RESULTATS \
-                    and not interaction.continuer_apres(interaction.SEUIL_RESULTATS):
+            if (
+                section.genre != "entry"
+                and interactif
+                and affiches == interaction.SEUIL_RESULTATS
+                and not interaction.continuer_apres(interaction.SEUIL_RESULTATS)
+            ):
                 arrete[0] = True
                 break
             rendus += 1
@@ -953,15 +1324,27 @@ def _afficher_run(args: argparse.Namespace, a: Analyse, calcul: Any, noms: List[
                 texte_entree = None
                 if relecteur is not None and section.genre == "entry":
                     texte_entree = "\n".join(relecteur.entree(a.fichiers[element.fichier], element.lineno)[0])
-                csv_ecrivain.writerow(ligne_csv_execution(section, element, cles, noms, champs, types, avec_ms,
-                                                          args.details, texte_entree))
+                csv_ecrivain.writerow(
+                    ligne_csv_execution(
+                        section, element, cles, noms, champs, types, avec_ms, args.details, texte_entree
+                    )
+                )
             elif section.genre == "entry":
                 if relecteur is None:
                     print(ligne_condensee(element, champs, types, noms[element.fichier], avec_ms, couleur))
                 else:
                     lignes, tronquee = relecteur.entree(a.fichiers[element.fichier], element.lineno)
-                    for ligne in lignes_entree_complete(element, champs, types, noms[element.fichier], lignes,
-                                                        tronquee, avec_ms, couleur, a.profil.max_entry_lines):
+                    for ligne in lignes_entree_complete(
+                        element,
+                        champs,
+                        types,
+                        noms[element.fichier],
+                        lignes,
+                        tronquee,
+                        avec_ms,
+                        couleur,
+                        a.profil.max_entry_lines,
+                    ):
                         print(ligne)
             else:
                 if element.genre == INCOMPLET and not incomplets_separes:
@@ -995,11 +1378,18 @@ def _preanalyse(args: argparse.Namespace) -> int:
     fichiers = _fichiers(args)
     _refuser_sortie_sur_log(fichiers, args.output, SOURCE_PREANALYSE)
     _sortie_tolerante()
-    with Analyse(fichiers, texte, args.profil, reglages, progression=_progression(args.quiet), avertir=_avertir,
-                 preanalyse=demande) as a:
+    with Analyse(
+        fichiers,
+        texte,
+        args.profil,
+        reglages,
+        progression=_progression(args.quiet),
+        avertir=_avertir,
+        preanalyse=demande,
+    ) as a:
         bilan = a.lire()
         _effacer_progression(args.quiet)
-        if not a.complet:   # annulée : des verdicts partiels seraient trompeurs
+        if not a.complet:  # annulée : des verdicts partiels seraient trompeurs
             print("pré-analyse non conclue : l'analyse a été interrompue", file=sys.stderr)
             return CODE_INTERROMPU
         # le texte reste sans en-tête, comme anomalies : sa traçabilité passe par --log
@@ -1012,8 +1402,16 @@ def _preanalyse(args: argparse.Namespace) -> int:
             sortie.write(page_html_preanalyse(synthese))
         else:
             couleur = args.output is None and couleur_active(args.color, sys.stdout, os.environ)
-            for ligne in lignes_preanalyse(synthese.profil, synthese.verdicts, synthese.fichiers_courts, synthese.cles,
-                                           synthese.avec_ms, couleur, synthese.periode, synthese.entrees):
+            for ligne in lignes_preanalyse(
+                synthese.profil,
+                synthese.verdicts,
+                synthese.fichiers_courts,
+                synthese.cles,
+                synthese.avec_ms,
+                couleur,
+                synthese.periode,
+                synthese.entrees,
+            ):
                 sortie.write(ligne + "\n")
         sortie.flush()
     if not args.quiet:
@@ -1030,7 +1428,7 @@ def executer_analyse(travail: Callable[[], int]) -> int:
     """
     try:
         return travail()
-    except BrokenPipeError:   # sortie fermée (`| head`) : fin normale, sans trace à la fermeture
+    except BrokenPipeError:  # sortie fermée (`| head`) : fin normale, sans trace à la fermeture
         try:
             os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         except (OSError, ValueError):
@@ -1039,7 +1437,7 @@ def executer_analyse(travail: Callable[[], int]) -> int:
     except (Exception, KeyboardInterrupt) as erreur:
         classement = classer_erreur(erreur, conseils_cli=True)
         if classement is None:
-            raise   # inattendue : le filet de `_executer` (code 70, --debug)
+            raise  # inattendue : le filet de `_executer` (code 70, --debug)
         for ligne in classement.journal:
             journal.error("%s", ligne)
         for ligne in classement.lignes:
@@ -1055,17 +1453,29 @@ def main(argv: Optional[List[str]] = None) -> int:
         nom = premier[0].lstrip("-")
         commandes = parseur.commandes()  # type: ignore[attr-defined]
         if nom in commandes or suggestion(nom, commandes):
-            parseur.error("« %s » n'est pas une option : les commandes s'écrivent sans tiret.%s"
-                          % (premier[0], " Vouliez-vous écrire « %s » ?" % nom if nom in commandes else suggestion(nom, commandes)))
+            parseur.error(
+                "« %s » n'est pas une option : les commandes s'écrivent sans tiret.%s"
+                % (
+                    premier[0],
+                    " Vouliez-vous écrire « %s » ?" % nom if nom in commandes else suggestion(nom, commandes),
+                )
+            )
     args, inconnus = parseur.parse_known_args(argv)
-    args.ligne_commande = list(sys.argv[1:] if argv is None else argv)   # la provenance du rapport s'en sert
-    if inconnus:   # on signale depuis la sous-commande, pour suggérer l'option voulue (--limite -> --limit)
+    args.ligne_commande = list(sys.argv[1:] if argv is None else argv)  # la provenance du rapport s'en sert
+    if inconnus:  # on signale depuis la sous-commande, pour suggérer l'option voulue (--limite -> --limit)
         sous = parseur.sous_parseur(args.commande)  # type: ignore[attr-defined]
         options = sous.options()
-        sous.error("arguments non reconnus : " + " ".join(
-            [a + (" (%s)" % suggestion(a, options).strip() if a.startswith("-") and suggestion(a, options) else "")
-             for a in inconnus]))
-    if getattr(args, "profil", None) is not None:   # un nom devient le chemin du fichier trouvé
+        sous.error(
+            "arguments non reconnus : "
+            + " ".join(
+                [
+                    a
+                    + (" (%s)" % suggestion(a, options).strip() if a.startswith("-") and suggestion(a, options) else "")
+                    for a in inconnus
+                ]
+            )
+        )
+    if getattr(args, "profil", None) is not None:  # un nom devient le chemin du fichier trouvé
         ancienne = None if est_un_chemin(args.profil) else avertissement_ancienne_variable(os.environ)
         if ancienne:
             _avertir(ancienne)
@@ -1096,11 +1506,14 @@ def _log_confondu(args: argparse.Namespace) -> Optional[str]:
     journal_cible = getattr(args, "log", None)
     if journal_cible is None:
         return None
-    try:   # un dossier donné est remplacé par ses logs : le journal peut être l'un d'eux
-        analyses = elargir_dossiers(list(getattr(args, "fichiers", []) or []), getattr(args, "include", None),
-                                    bool(getattr(args, "recursive", False)))
+    try:  # un dossier donné est remplacé par ses logs : le journal peut être l'un d'eux
+        analyses = elargir_dossiers(
+            list(getattr(args, "fichiers", []) or []),
+            getattr(args, "include", None),
+            bool(getattr(args, "recursive", False)),
+        )
     except ErreurLecture:
-        analyses = list(getattr(args, "fichiers", []) or [])   # l'erreur sera dite par la commande elle-même
+        analyses = list(getattr(args, "fichiers", []) or [])  # l'erreur sera dite par la commande elle-même
     candidats = [("un log à analyser", c) for c in analyses]
     candidats.append(("le fichier de sortie du rapport (-o)", getattr(args, "output", None)))
     candidats.append(("le profil", getattr(args, "profil", None)))
@@ -1116,7 +1529,9 @@ def _refuser_sortie_sur_log(fichiers: List[str], sortie: Optional[str], source: 
         return
     for chemin in fichiers:
         if _meme_fichier(chemin, sortie):
-            raise _erreur_option("--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin, source)
+            raise _erreur_option(
+                "--output", "désigne le log d'entrée %s : choisissez un autre fichier" % chemin, source
+            )
 
 
 def _meme_fichier(a: str, b: str) -> bool:
@@ -1131,23 +1546,29 @@ def _meme_fichier(a: str, b: str) -> bool:
 
 def _executer(args: argparse.Namespace, debug: bool) -> int:
     debut = time.monotonic()
-    journal.info("début : %s %s, Python %s, pid %d, dossier %s", PROG, __version__,
-                 ".".join(str(n) for n in sys.version_info[:3]), os.getpid(), os.getcwd())
+    journal.info(
+        "début : %s %s, Python %s, pid %d, dossier %s",
+        PROG,
+        __version__,
+        ".".join(str(n) for n in sys.version_info[:3]),
+        os.getpid(),
+        os.getcwd(),
+    )
     journal.info("commande : %s", ligne_commande(getattr(args, "ligne_commande", [])))
     profil = getattr(args, "profil", None)
     if profil is not None and journal.isEnabledFor(logging.INFO):
         try:
             journal.info("profil : %s, sha256 %s, grammaire %d", profil, lire_profil(profil).sha256, VERSION_GRAMMAIRE)
         except ErreurConfig:
-            pass   # le message d'erreur du profil viendra de la commande elle-même
+            pass  # le message d'erreur du profil viendra de la commande elle-même
     try:
         with arret_sur_signal():
             code = args.fonction(args)
-    except ArretSignal as arret:   # les `with` et `finally` ont déjà supprimé les fichiers temporaires
+    except ArretSignal as arret:  # les `with` et `finally` ont déjà supprimé les fichiers temporaires
         _ecrire_erreur("analyse interrompue (%s) ; fichiers temporaires nettoyés" % arret.nom)
         journal.error("interrompu par %s", arret.nom)
         code = arret.code
-    except Exception as erreur:   # filet : jamais de trace brute pour l'utilisateur (sauf --debug)
+    except Exception as erreur:  # filet : jamais de trace brute pour l'utilisateur (sauf --debug)
         journal.error("erreur interne : %s : %s", type(erreur).__name__, erreur, exc_info=debug)
         code = _erreur_interne(erreur, debug)
     journal.info("fin : code %d, %s", code, secondes(debut, time.monotonic()))
@@ -1171,8 +1592,10 @@ def _erreur_interne(erreur: BaseException, debug: bool) -> int:
     if isinstance(erreur, MemoryError):
         _ecrire_erreur("mémoire insuffisante : essayez --memory plus petit ou --processes 1")
     else:
-        _ecrire_erreur("erreur interne inattendue (%s : %s) ; relancez avec --debug pour le détail et signalez-la"
-                       % (type(erreur).__name__, erreur))
+        _ecrire_erreur(
+            "erreur interne inattendue (%s : %s) ; relancez avec --debug pour le détail et signalez-la"
+            % (type(erreur).__name__, erreur)
+        )
     if debug:
         _ecrire_erreur("".join(traceback.format_exception(type(erreur), erreur, erreur.__traceback__)).rstrip())
     return CODE_INTERNE

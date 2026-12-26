@@ -1,4 +1,5 @@
 """Tests de analyseur_logs.stats : fréquences bornées, résumés, séries, fusion, pickle."""
+
 import datetime
 import json
 import math
@@ -39,7 +40,7 @@ class TestFrequences(unittest.TestCase):
 
     def test_egalites_departagees_par_la_valeur(self) -> None:
         self.assertEqual(frequences(["b", "a", "c"]).top(3), [("a", 1), ("b", 1), ("c", 1)])
-        self.assertEqual(frequences([10, 9, 100]).top(3), [(9, 1), (10, 1), (100, 1)])   # ordre numérique
+        self.assertEqual(frequences([10, 9, 100]).top(3), [(9, 1), (10, 1), (100, 1)])  # ordre numérique
 
     def test_top_plus_grand_que_le_nombre_de_valeurs(self) -> None:
         self.assertEqual(len(frequences(["a"]).top(50)), 1)
@@ -49,7 +50,7 @@ class TestFrequences(unittest.TestCase):
         self.assertEqual((f.approx, f.top(3)), (False, [("a", 3), ("b", 3), ("c", 3)]))
 
     def test_depassement_bascule_en_approx(self) -> None:
-        f = frequences(["a", "b", "c", "d"], max_keys=3)   # « d » arrive table pleine
+        f = frequences(["a", "b", "c", "d"], max_keys=3)  # « d » arrive table pleine
         self.assertTrue(f.approx)
         self.assertEqual((f.erreur_max, f.compteurs), (1, {}))
 
@@ -61,14 +62,15 @@ class TestFrequences(unittest.TestCase):
         self.assertTrue(f.approx)
         n = f.compteurs["chaud"]
         self.assertLessEqual(n, 3000)
-        self.assertGreaterEqual(n + f.erreur_max, 3000)          # le compte réel est dans [n, n + erreur_max]
+        self.assertGreaterEqual(n + f.erreur_max, 3000)  # le compte réel est dans [n, n + erreur_max]
         self.assertLessEqual(len(f.compteurs), 50)
-        self.assertLessEqual(f.erreur_max, len(valeurs) // 51)   # borne théorique n / (k + 1)
+        self.assertLessEqual(f.erreur_max, len(valeurs) // 51)  # borne théorique n / (k + 1)
 
     def test_borne_pour_toutes_les_valeurs(self) -> None:
         hasard = random.Random(3)
-        valeurs = [hasard.choice("abcdefghij") if hasard.random() < 0.5 else "x%d" % hasard.randrange(300)
-                   for _ in range(5000)]
+        valeurs = [
+            hasard.choice("abcdefghij") if hasard.random() < 0.5 else "x%d" % hasard.randrange(300) for _ in range(5000)
+        ]
         f = frequences(valeurs, max_keys=20)
         vrais = {}  # type: Dict[str, int]
         for v in valeurs:
@@ -83,7 +85,7 @@ class TestFrequences(unittest.TestCase):
         for i in range(50000):
             f.ajouter("v%d" % i)
         self.assertLessEqual(len(f.compteurs), 100)
-        self.assertLessEqual(f.erreur_max, 50000 // 101)   # n / (k + 1) tours de décrément au plus
+        self.assertLessEqual(f.erreur_max, 50000 // 101)  # n / (k + 1) tours de décrément au plus
 
     def test_fusion_exacte_si_ca_tient(self) -> None:
         a, b = frequences(["x", "y", "x"]), frequences(["y", "z", None])
@@ -93,7 +95,7 @@ class TestFrequences(unittest.TestCase):
     def test_fusion_depasse_le_plafond(self) -> None:
         a = frequences(["a"] * 5 + ["b"] * 4, max_keys=3)
         b = frequences(["c"] * 3 + ["d"] * 2, max_keys=3)
-        a.fusionner(b)   # 4 valeurs > 3 : on retire le 4e compte (2)
+        a.fusionner(b)  # 4 valeurs > 3 : on retire le 4e compte (2)
         self.assertTrue(a.approx)
         self.assertEqual((a.compteurs, a.erreur_max), ({"a": 3, "b": 2, "c": 1}, 2))
 
@@ -112,9 +114,13 @@ class TestFrequences(unittest.TestCase):
 
     def test_fusion_ordre_des_fichiers_deterministe(self) -> None:
         def construire() -> Frequences:
-            parts = [frequences(["a%d" % (i % 7) for i in range(100)], 5), frequences(["b%d" % (i % 9) for i in range(100)], 5)]
+            parts = [
+                frequences(["a%d" % (i % 7) for i in range(100)], 5),
+                frequences(["b%d" % (i % 9) for i in range(100)], 5),
+            ]
             parts[0].fusionner(parts[1])
             return parts[0]
+
         self.assertEqual(construire().compteurs, construire().compteurs)
 
 
@@ -145,9 +151,9 @@ class TestResume(unittest.TestCase):
     def test_zero_et_negatifs(self) -> None:
         r = self.resume([-100, -10, 0, 0, 5, 50])
         self.assertEqual((r.minimum, r.maximum, r.zeros), (-100, 50, 2))
-        self.assertEqual(r.percentile(1), -100)           # borné par le minimum exact
+        self.assertEqual(r.percentile(1), -100)  # borné par le minimum exact
         self.assertEqual(r.percentile(50), 0.0)
-        self.assertEqual(r.percentile(100), 50)           # borné par le maximum exact
+        self.assertEqual(r.percentile(100), 50)  # borné par le maximum exact
         self.assertLess(r.percentile(20), -9.0)
 
     def test_percentiles_a_un_pour_cent(self) -> None:
@@ -170,8 +176,13 @@ class TestResume(unittest.TestCase):
         entier = self.resume(valeurs)
         a, b = self.resume(valeurs[:1000]), self.resume(valeurs[1000:])
         a.fusionner(b)
-        self.assertEqual((a.n, a.somme, a.minimum, a.maximum, a.zeros), (entier.n, entier.somme, entier.minimum, entier.maximum, entier.zeros))
-        self.assertEqual([a.percentile(q) for q in stats.PERCENTILES], [entier.percentile(q) for q in stats.PERCENTILES])
+        self.assertEqual(
+            (a.n, a.somme, a.minimum, a.maximum, a.zeros),
+            (entier.n, entier.somme, entier.minimum, entier.maximum, entier.zeros),
+        )
+        self.assertEqual(
+            [a.percentile(q) for q in stats.PERCENTILES], [entier.percentile(q) for q in stats.PERCENTILES]
+        )
 
     def test_fusion_avec_vide(self) -> None:
         a = self.resume([4, 5])
@@ -181,18 +192,18 @@ class TestResume(unittest.TestCase):
         self.assertEqual((a.n, vide.n, vide.minimum, vide.maximum), (2, 2, 4, 5))
 
     def test_memoire_bornee(self) -> None:
-        r = self.resume([1.0001 ** i for i in range(1, 20000)])
+        r = self.resume([1.0001**i for i in range(1, 20000)])
         self.assertLess(len(r._positifs), 2500)
 
 
 class TestSerie(unittest.TestCase):
-    H = 3600 * 10 ** 6
+    H = 3600 * 10**6
 
     def test_alignement_sur_les_heures(self) -> None:
         s = Serie(self.H, 100)
         for t in (10 * self.H, 10 * self.H + 1, 11 * self.H - 1, 11 * self.H):
             s.ajouter(t)
-        self.assertEqual(s.cases, {10 * self.H: 3, 11 * self.H: 1})   # 10:00:00 pile appartient à la case 10:00
+        self.assertEqual(s.cases, {10 * self.H: 3, 11 * self.H: 1})  # 10:00:00 pile appartient à la case 10:00
 
     def test_plafond(self) -> None:
         s = Serie(self.H, 2)
@@ -239,7 +250,7 @@ class TestSerie(unittest.TestCase):
 
 class TestAgregat(unittest.TestCase):
     def agregat(self) -> Agregat:
-        return Agregat(("host",), ("duree",), 3600 * 10 ** 6, 10, 10)
+        return Agregat(("host",), ("duree",), 3600 * 10**6, 10, 10)
 
     def test_fusion(self) -> None:
         a, b = self.agregat(), self.agregat()
@@ -250,8 +261,10 @@ class TestAgregat(unittest.TestCase):
         assert a.serie is not None and b.serie is not None
         b.serie.ajouter(0)
         a.fusionner(b)
-        self.assertEqual((a.entrees, a.sans_date, a.frequences["host"].top(1), a.resumes["duree"].n, a.serie.cases),
-                         (7, 2, [("x", 2)], 1, {0: 1}))
+        self.assertEqual(
+            (a.entrees, a.sans_date, a.frequences["host"].top(1), a.resumes["duree"].n, a.serie.cases),
+            (7, 2, [("x", 2)], 1, {0: 1}),
+        )
 
     def test_sans_serie(self) -> None:
         a = Agregat((), (), None, 10, 10)
@@ -270,13 +283,20 @@ class TestAgregat(unittest.TestCase):
 PARAMS = {"count_by": ["level", "host", "code"], "summary": ["duree", "cpu"], "by": "1h"}
 
 
-def calculer(log: str, parametres: Optional[Dict[str, Any]] = None, critere: Optional[DemandeRecherche] = None,
-             profil: Any = None) -> Tuple[Agregat, Any]:
+def calculer(
+    log: str,
+    parametres: Optional[Dict[str, Any]] = None,
+    critere: Optional[DemandeRecherche] = None,
+    profil: Any = None,
+) -> Tuple[Agregat, Any]:
     profil = profil or charger_profil_texte(lire_texte_profil(EXEMPLE), "exemple")
-    calcul = CalculStats(profil, DemandeStats(critere or DemandeRecherche(), PARAMS if parametres is None else parametres))
+    calcul = CalculStats(
+        profil, DemandeStats(critere or DemandeRecherche(), PARAMS if parametres is None else parametres)
+    )
     agregat = calcul.nouvel_agregat()
-    resultat = analyser_fichier(os.path.join(FIXTURES, log), profil, sortie=lambda e: None,
-                                collecte=calcul.collecte(agregat), multi=False)
+    resultat = analyser_fichier(
+        os.path.join(FIXTURES, log), profil, sortie=lambda e: None, collecte=calcul.collecte(agregat), multi=False
+    )
     return agregat, resultat.stats
 
 
@@ -294,7 +314,7 @@ class TestCalcul(unittest.TestCase):
         assert a.serie is not None
         self.assertEqual(a.serie.cases, {microsecondes(datetime.datetime(2026, 10, 28, 10)): 10})
         self.assertEqual(a.sans_date, 0)
-        self.assertEqual(st.evenements, 0)   # une statistique n'émet aucun événement
+        self.assertEqual(st.evenements, 0)  # une statistique n'émet aucun événement
 
     def test_cpu_flottant_virgule_decimale(self) -> None:
         a, _ = calculer("simple.log")
@@ -324,7 +344,7 @@ class TestCalcul(unittest.TestCase):
     def test_sans_date_comptee_et_dans_les_comptages_mais_pas_la_serie(self) -> None:
         a, st = calculer("dates_invalides.log")
         self.assertEqual(a.sans_date, 5)
-        self.assertEqual(a.entrees, st.entrees)   # toutes les entrées, y compris les cinq sans date valide
+        self.assertEqual(a.entrees, st.entrees)  # toutes les entrées, y compris les cinq sans date valide
         assert a.serie is not None
         self.assertEqual(sum(a.serie.cases.values()), st.entrees - 5)
 
@@ -332,13 +352,14 @@ class TestCalcul(unittest.TestCase):
         debut = microsecondes(datetime.datetime(2026, 10, 28))
         a, st = calculer("dates_invalides.log", critere=DemandeRecherche(depuis=debut))
         self.assertEqual(a.sans_date, 5)
-        self.assertEqual(a.entrees, st.entrees - 5)   # les 5 sans date sont exclues (impossibles à placer)
+        self.assertEqual(a.entrees, st.entrees - 5)  # les 5 sans date sont exclues (impossibles à placer)
 
     def test_periode_bornes(self) -> None:
         def t(h: int, m: int, sec: int) -> int:
             return microsecondes(datetime.datetime(2026, 10, 28, h, m, sec))
+
         a, _ = calculer("simple.log", critere=DemandeRecherche(depuis=t(10, 0, 2), jusqua=t(10, 0, 5)))
-        self.assertEqual(a.entrees, 3)   # 10:00:02, :03, :04 ; :05 est exclue
+        self.assertEqual(a.entrees, 3)  # 10:00:02, :03, :04 ; :05 est exclue
 
     def test_valeurs_invalides_sans_valeur(self) -> None:
         a, st = calculer("valeurs_invalides.log")
@@ -371,7 +392,7 @@ class TestCalcul(unittest.TestCase):
         with self.assertRaises(ErreurConfig) as ctx:
             CalculStats(profil, DemandeStats(DemandeRecherche(depuis=1), {"count_by": ["level"]}))
         self.assertIn("timestamp_field", ctx.exception.lignes()[0])
-        CalculStats(profil, DemandeStats(DemandeRecherche(), {"count_by": ["level"]}))   # sans période : accepté
+        CalculStats(profil, DemandeStats(DemandeRecherche(), {"count_by": ["level"]}))  # sans période : accepté
 
     def test_erreurs_de_parametres_et_de_critere(self) -> None:
         profil = charger_profil_texte(lire_texte_profil(EXEMPLE), "exemple")
