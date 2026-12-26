@@ -479,6 +479,8 @@ section `trajectories` du profil (grammaire : `docs/grammaire.md` §13), sur tou
 Le résumé donne, par entité, la période, le nombre de positions, les points gardés pour l'affichage (au plus
 `max_points` points réels : premier, dernier et extrêmes de chaque tranche de temps), les morceaux de
 trajectoire (coupés par un silence plus long que `break_after`) et la portée ; puis les cônes par type.
+Si le bilan annonce « coupure(s) ignorée(s) », `break_after` est sans doute plus court que l'intervalle entre deux
+positions : l'allonger dans le profil, ou augmenter `max_points`.
 `--format csv` donne une ligne par entité, `--format json` la scène complète (celle de la vue 3D). Une réponse (`cones.results`) est rattachée à son cône par l'identifiant dans la fenêtre `within` (100 ms par défaut) ; un cône sans réponse vaut « Rien trouvé ». Le résumé texte ne donne pas encore les réponses : leur bilan (réponses, tardives, orphelines, incomplètes) est dans `--format json` et dans la vue 3D.
 
 La section ne contient aucun format de ligne : elle nomme une règle d'entrée pour les positions et une pour les

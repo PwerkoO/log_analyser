@@ -1,31 +1,49 @@
-# Sentinelle — contexte du projet
+# Sentinelle
 
-**Sentinelle** (nom adopté le 2026-12-25 ; avant : « analyseur de logs ») : outil **en ligne de commande** (`sentinelle`, lanceur `./sentinelle`, livraison `sentinelle-X.Y.Z.pyz`), en **Python 3.12 pur** (bibliothèque standard uniquement, aucune dépendance), qui analyse de gros fichiers `.log` à partir de **règles de parsing configurables en JSON**. Langue du projet, des commits et des échanges : **français**. Fiche d'origine et décisions : `docs/idee.md` (à relire avant de concevoir). Le paquet Python reste `analyseur_logs`, comme le dépôt `log_analyser` et les noms internes (dossiers temporaires `analyseur-logs-*`, clés de stockage de la page, dossier de profil de Chrome) ; la variable `SENTINELLE_PROFILS` remplace `ANALYSEUR_LOGS_PROFILS`, encore lue avec un avertissement.
+Outil **en ligne de commande** (`sentinelle`) avec une interface web locale, qui analyse de gros fichiers `.log` à partir de **règles en JSON**. Python 3.12, bibliothèque standard seulement. Code, commits et échanges en **français**. Le paquet Python s'appelle `analyseur_logs` et le dépôt `log_analyser` : anciens noms, conservés.
 
-## Principe (non négociable)
-- Tout ce qui décrit un logiciel (début d'entrée `start_line`, matchers, champs à extraire, fenêtres, séquences) vient du **JSON**. Le code n'en suppose rien et ne contient aucun format en dur.
-- Le JSON ne contient **aucun code** : il assemble des matchers dynamiques (`all` / `any` / `not` et leurs feuilles) et appelle des **actions prédéfinies** du logiciel (registre dans `actions`). Une règle ou une action inconnue est refusée au chargement, avec le chemin de l'erreur.
-- Lecture **en flux** (générateurs, ligne par ligne) : mémoire bornée sur des fichiers de plusieurs Go. Les fenêtres et séquences gardent un état borné et purgé.
-- Une ligne qui ne correspond pas à `start_line` est la suite de l'entrée précédente (multi-lignes).
-- Entrée non reconnue : réglage du JSON (`strict`, `liste`, `ignore`).
-- Pas de vrai log fourni par l'utilisateur : tests et exemples reposent sur des **logs fictifs** (`tests/fixtures/`).
+À lire selon le besoin : `docs/architecture.md` (modules), `docs/decisions.md` (choix et raisons), `docs/grammaire.md` (JSON), `docs/idee.md` (origine), `BACKLOG.md` (priorités). Règles par sujet dans `.claude/rules/` (`python`, `regles-json`).
+
+## Commandes
+- `python3 scripts/check.py` : toutes les vérifications (syntaxe, ruff, mypy, tests), environ une minute. La CI lance la même avec `--ci`.
+- `python3 scripts/essai_navigateur.py` : la page dans un vrai Chrome. À lancer après tout changement de l'interface.
+- `python3 -m unittest tests.test_X` (avec `PYTHONPATH=src`) : un seul module.
+- `~/opt/sentinelle-outils/bin/ruff format .` : mise en forme.
+- `python3 scripts/construire_pyz.py` : livraison dans `dist/`.
+
+## Principes (non négociables)
+- Tout ce qui décrit un logiciel vient du **JSON** : aucun format de log en dur dans le code.
+- Le JSON ne contient **aucun code** : matchers (`all` / `any` / `not`) et actions prédéfinies. Une clé inconnue est refusée au chargement, avec son chemin.
+- Lecture **en flux** et mémoire **bornée**, sur des fichiers de plusieurs Go. Tout état (fenêtres, séquences, comptages) a un plafond.
+- Une ligne qui ne correspond pas à `start_line` est la suite de l'entrée précédente.
+- **Aucune dépendance** dans le logiciel livré et aucune connexion sortante. Seuls `ruff` et `mypy` sont admis, en développement (`requirements-dev.txt`, installés dans `~/opt/sentinelle-outils`).
 
 ## Environnement
-- Python **3.12.7** visé (2026-12-22 : la VM cible a 3.12.7 ; la cible 3.9 est abandonnée). Le poste de développement utilise le **même** interpréteur, build autonome `python-build-standalone`, publication `20241016`, `cpython-3.12.7+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz` (SHA-256 `43576f7db1033dd57b900307f09c2e86f371152ac8a2607133afa51cbfc36064`), extrait dans `~/opt/cpython-3.12.7` et placé en tête du `PATH` par `~/.bashrc` : `python3` = 3.12.7. `scripts/check.py` parse le code en `feature_version=(3, 12)` et **refuse** de tourner sous un autre 3.x (un 3.13 ou 3.14 accepterait des API absentes de la cible). Le paquet refuse de démarrer sous Python < 3.12 (`analyseur_logs.PYTHON_MINIMUM`, message clair). La syntaxe et les API de 3.12 sont permises (`X | Y`, `match`, `zip(strict=)`…) ; le code existant, écrit pour 3.9, n'est pas réécrit pour autant.
-- Aucun paquet tiers dans le logiciel livré. Seule exception (2026-12-26) : `ruff` et `mypy`, outils de développement et de CI, versions figées dans `requirements-dev.txt`, installés dans `~/opt/sentinelle-outils` ; le code ne les importe jamais. Tests avec `unittest`. Cible d'exécution : VM Linux (accès par MobaXterm, affichage X11), fichiers sur un partage Windows, réseau fermé. Interface graphique : application web locale (serveur stdlib sur `127.0.0.1` uniquement, Chrome ouvert sur la VM) ; `tkinter` est abandonné (2026-12-20). Aucune connexion sortante.
-- Vérifications avant de conclure : `python3 scripts/check.py` (syntaxe 3.12, compilation, `ruff check`, `ruff format --check`, `mypy`, `python3 -m unittest discover -s tests`) ; la CI GitHub lance la même commande avec `--ci` à chaque push. Réglages dans `pyproject.toml` ; mise en forme : `ruff format .`. Pour un changement de la page : `python3 scripts/essai_navigateur.py` (Chrome sans fenêtre, scénarios par onglet, captures dans `out/essai-navigateur/`, code 0 si tout est OK). Le hook `scripts/hooks/pre-commit` le lance avant chaque commit, sauf s'il ne touche que des textes sans test (déjà activé : `git config core.hooksPath scripts/hooks` ; contournement : `--no-verify`).
-
-## Architecture (cible, à ajuster au fil du code)
-Paquet `src/analyseur_logs/` : `config` (lecture et validation du JSON), `matchers` (arbre `all`/`any`/`not` + feuilles), `actions` (registre des comportements prédéfinis), `parser` (flux d'entrées, multi-lignes), `moteur` (règles du profil appliquées à chaque entrée, étape de collecte de la recherche, événements pour fenêtres et séquences ; un `Moteur` par fichier et par thread), `recherche` (critère de `search`, `Limiteur`, décodage des résultats), `execution` (commande `run` : événements des règles d'entrée choisies, `Retenues` par fichier ; sans dépendance vers `ordre` ni `anomalies`) et `sections` (flux trié réparti en une suite par règle, puis une `Section` par règle : entrées ou détections d'un `Detecteur` propre à la règle), `valeurs` (conversion des types : durées, dates, flottants), `windows`, `sequences`, `detection` et `anomalies` (fenêtres, séquences, `Detecteur` sur le flux trié), `stats` (comptages bornés, résumés, séries, fusionnables), `synthese` (bilan + stats + anomalies d'un rapport), `preanalyse` (contrôles « interdit » / « attendu » du profil : constats par fichier, silences ; sans dépendance vers `anomalies` ni `ordre`) et `verification` (flux trié -> verdicts OK / KO / INCERTAIN), `rendu_html` (page HTML autonome), `report` (rendu texte, CSV, bilan, couleurs), `relecture` (entrée complète de `search --full`), `aide` (textes de `-h` et parseur d'arguments en français), `interaction` (confirmation avant un très grand affichage dans un terminal), `ordre` (plusieurs fichiers, tri global par horodatage ; `suites` = tri externe sur disque, `parallele` = un processus par fichier, `Analyse` = point d'entrée), `provenance` (de quoi refaire l'exécution d'un rapport : version, empreinte du profil, date, commande, fichiers), `erreurs` (codes de sortie et `classer_erreur`, communs à la CLI et aux travaux de l'interface), `journal` (`--log` / `--debug`, logging de la stdlib), `regex_lentes` (heuristique ReDoS : avertit sur les quantificateurs imbriqués, ne refuse jamais), `signaux` (SIGTERM / SIGHUP -> `ArretSignal`, arrêt propre ; installé par la CLI seulement), `profils` (un profil retrouvé par son nom : dossiers de `SENTINELLE_PROFILS`), `cli` (argparse, sous-commandes), `trajectoires` (section `trajectories` : positions x, y, z par entité, cônes depuis l'origine et leurs réponses rattachées par id dans une fenêtre de temps, une lecture `execution`, `Reduction` à points réels bornée par `max_points`), `points` (à venir : détail complet sur disque), interface web locale (`serveur` seul module réseau, statiques lus une fois au démarrage, `securite_web`, `api` (routes listées en tête du module), `demandes`, `travaux`, `pagination` (cahier des résultats sur disque, lus par pages), `export_fichier` (export CSV ou HTML écrit dans un dossier choisi depuis la page, jamais par-dessus un fichier), `inventaire` (fichiers choisis sur l'Accueil : dépliés comme une analyse, taille, date, total ; lecture seule, `POST /api/fichiers`), `vues_json`, `navigateur`, `en_clair` (règles du profil racontées en français, onglet Règles ; `resume_en_clair` : résumé compact des cartes, lignes et pastilles), `edition_profil` (réécriture du tableau `rules`, saisies typées, enregistrement avec copie `.bak` ; seul un profil trouvé par son nom s'écrit), fichiers `statique/` : `app.js`, `index.html`, `style.css`, `trajectoires.js`, `regles.js`, `anomalies.js`, `preanalyse.js`, `accueil.js` ; couche fine au-dessus des mêmes modules ; objectif final : tout ce que fait la CLI se fait aussi dans l'interface, sauf `run`, `stats` et `report`, à venir). Tests dans `tests/test_*.py`, profils d'exemple dans `profiles/`. Outils de développement dans `scripts/` : `essai_navigateur.py` et `cdp.py` (Chrome piloté par tubes `--remote-debugging-pipe`, hors de la suite `unittest`). Docs utilisateur : `docs/guide-utilisateur.md` (CLI), `docs/guide-interface.md` (page, captures dans `docs/captures/`, plafonnées et testées). Livraison : `scripts/construire_pyz.py` (`.pyz` reproductible dans `dist/`, ignoré par git).
+- `python3` doit être **3.12.7**, comme la VM cible : build `python-build-standalone` `20241016`, `cpython-3.12.7+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz` (SHA-256 `43576f7db1033dd57b900307f09c2e86f371152ac8a2607133afa51cbfc36064`), dans `~/opt/cpython-3.12.7`, en tête du `PATH`. `check.py` refuse une autre version.
+- Cible : VM Linux en réseau fermé (MobaXterm, X11), logs sur un partage Windows.
+- Hook à activer une fois par clone : `git config core.hooksPath scripts/hooks`.
+- Pas de vrai log fourni : tests et exemples reposent sur des **logs fictifs** (`tests/fixtures/`).
 
 ## Conventions
-- Logique pure et testable par module ; la CLI ne fait qu'appeler. Toute logique nouvelle ou modifiée a son test `unittest` (cas nominal, limites : fichier vide, ligne vide, dernière entrée sans fin de ligne, regex invalide, JSON abîmé).
-- Annotations de type partout (`Optional[int]` ou `int | None`, au choix ; garder le style du module touché).
-- Erreurs de configuration : message clair avec le chemin dans le JSON (`rules[2].match.all[0].regex`), code de sortie non nul, jamais de trace brute pour l'utilisateur.
-- Git : un commit par modification logique, message en français (titre court + corps expliquant le pourquoi), terminé par la ligne `Co-Authored-By` demandée par l'environnement. Identité locale : Pwerko. Ne rien commiter que l'utilisateur n'a pas validé s'il y a un doute ; ne jamais pousser sans demande.
+- Logique pure et testable par module ; la CLI, l'API et le JavaScript ne font qu'appeler.
+- Annotations de type partout. Le style ancien (`Optional[int]`, `# type:`) reste ; suivre celui du module touché.
+- Erreur de l'utilisateur : message clair en français, code de sortie non nul, jamais de trace brute. Erreur de profil : avec le chemin (`rules[2].match.all[0].regex`).
+- Git : un commit par sujet, titre court et corps qui dit pourquoi, terminé par la ligne `Co-Authored-By` de l'environnement. Identité locale : Pwerko. Pas de fusion dans `main` sans demande.
 
-## Façon de travailler avec l'utilisateur
-- Avant une fonctionnalité non triviale : poser les questions de conception (AskUserQuestion), présenter la conception, puis coder.
-- Agents (`.claude/agents/`) : `architecte` (conception, lecture seule), `testeur` (n'écrit que des `tests/test_*.py` et lance les vérifications), `gardien` (relecture du diff, lecture seule), `docs` (propose les mises à jour de la doc, lecture seule), `decideur` (répond à la place de l'utilisateur en mode autonome), `veilleur` (veille et audit périodique, lecture seule). Skill `autonome` : `/autonome <idée>` travaille sur une branche `auto/<nom>`. Pipeline pour une fonctionnalité non triviale : `architecte` -> questions -> code, `testeur` pour la logique -> `gardien` -> validation -> « commite » -> `docs`. Un agent ajouté en cours de session n'est chargé qu'après redémarrage de Claude Code.
-- Règles détaillées par sujet dans `.claude/rules/` (chargées quand on touche aux fichiers concernés) : `python` (Python 3.12, stdlib), `regles-json` (grammaire du JSON, à compléter dès qu'elle est fixée).
-- Priorités : `BACKLOG.md`.
+## Erreurs à éviter
+- Consulter l'annulation seulement entre deux entrées : un log où rien n'est reconnu n'en rend aucune.
+- Encoder un nom de fichier en UTF-8 strict : il peut contenir des octets invalides (`surrogateescape`).
+- Ouvrir une sortie sans vérifier qu'elle ne désigne pas une entrée (log ou profil).
+- Lever une exception de nettoyage par-dessus l'erreur d'origine, ou oublier le dossier temporaire.
+- Importer depuis `modele` ou `validation` : passer par `config`.
+- Désactiver un test ou une règle pour faire passer les vérifications.
+
+## Terminé, c'est
+1. Le besoin est couvert, cas d'erreur compris (fichier vide, dernière ligne sans `\n`, JSON abîmé, disque plein).
+2. Tout comportement nouveau a son test ; un bug a d'abord un test qui échoue.
+3. `check.py` passe, et l'essai Chrome si la page a changé.
+4. Ni secret ni code mort ajouté ; documentation, `BACKLOG.md` et `docs/decisions.md` à jour.
+
+## Travailler avec l'utilisateur
+- Fonctionnalité non triviale : questions de conception (AskUserQuestion), conception présentée, puis code.
+- Agents (`.claude/agents/`) : `architecte`, `testeur`, `gardien`, `docs`, `decideur`, `veilleur`. Pipeline : `architecte` -> questions -> code -> `gardien` -> validation -> commit -> `docs`. Skill `/autonome <idée>` : même chose sans question, sur une branche `auto/<nom>`.

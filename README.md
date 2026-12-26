@@ -7,7 +7,8 @@ le format des logs, l'outil n'en connaît aucun en dur. Lecture en flux, mémoir
 **Pour l'utiliser : [`docs/guide-utilisateur.md`](docs/guide-utilisateur.md)** (principe, écriture d'un profil, chaque commande,
 gros volumes, automatisation, dépannage).
 
-Pour les développeurs : `CLAUDE.md` (conventions), `BACKLOG.md` (priorités), `docs/idee.md` (origine et décisions),
+Pour les développeurs : `CLAUDE.md` (conventions), `docs/architecture.md` (modules), `docs/decisions.md` (choix et
+raisons), `BACKLOG.md` (priorités), `docs/idee.md` (origine),
 `docs/grammaire.md` (grammaire du profil, codes de sortie, limites).
 
 ## Installation
@@ -111,6 +112,23 @@ modules de la bibliothèque standard utilisés, pour l'audit ; l'outil n'ouvre j
 
 ## Développement
 
-`python3 scripts/check.py` (syntaxe 3.12, compilation, `ruff`, `mypy`, tests `unittest`), sous Python 3.12 (voir `CLAUDE.md` pour le
-build autonome 3.12.7). Les logs d'exemple sont fictifs
-(`tests/fixtures/`, générés par `scripts/generer_fixtures.py`).
+Il faut Python 3.12.7 (celui de la VM ; build autonome décrit dans `CLAUDE.md`), et une fois par clone :
+
+```
+python3 -m venv ~/opt/sentinelle-outils
+~/opt/sentinelle-outils/bin/pip install -r requirements-dev.txt   # ruff et mypy, développement seulement
+git config core.hooksPath scripts/hooks                          # vérifications avant chaque commit
+```
+
+| Pour | Commande |
+|---|---|
+| tout vérifier (syntaxe, ruff, mypy, tests) | `python3 scripts/check.py` |
+| remettre en forme | `~/opt/sentinelle-outils/bin/ruff format .` |
+| essayer la page dans un vrai Chrome | `python3 scripts/essai_navigateur.py` |
+| construire la livraison | `python3 scripts/construire_pyz.py` |
+
+GitHub lance `check.py --ci` à chaque push. Sans réseau, `check.py` signale que ruff et mypy manquent et lance quand
+même les tests. Les logs d'exemple sont fictifs (`tests/fixtures/`, générés par `scripts/generer_fixtures.py`).
+
+Pour livrer : changer `__version__` dans `src/analyseur_logs/__init__.py`, tout vérifier, construire, puis copier les
+trois fichiers de `dist/` sur la machine cible (voir « Contrôler la livraison »).

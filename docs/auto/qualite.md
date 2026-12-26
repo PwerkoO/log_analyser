@@ -17,3 +17,12 @@ par sujet ; pour un bug, un test qui échoue avant la correction.
 - Ligne unique de plusieurs Go sans fin de ligne : toujours pas annulable (B2).
 - Ctrl+C pendant le lancement d'un processus fils (B10 ne traite que SIGTERM et SIGHUP).
 - Découpage de `cli.py` (S2) et style du JavaScript (S4) : le risque dépasse le gain, comme annoncé dans le plan.
+
+## Livré
+
+B1 à B10, S1 et la documentation (`CLAUDE.md` court, `docs/architecture.md`, `docs/decisions.md`, README). En plus :
+une attente sans fin possible quand le démarrage des processus fils échoue (`parallele.executer`), et `--pyz` avec un
+chemin relatif dans l'essai Chrome.
+
+Test existant modifié : `test_trop_de_segments` figeait le dépassement de `max_points` (B4) ; il vérifie maintenant la
+borne. Relecture `gardien` : aucun bloquant ; ses deux remarques sont couvertes par des tests.
