@@ -52,6 +52,7 @@ CAPTURES_DOC = {
     "pre-analyse.png": "preanalyse-verdicts",
     "regles.png": "regles-modifiable",
     "trajectoires.png": "trajectoires-vue",
+    "accueil.png": "accueil",
 }
 
 

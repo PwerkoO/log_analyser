@@ -241,13 +241,13 @@ class TestLancement(unittest.TestCase):
 
 
 class TestCapturesDuGuide(unittest.TestCase):
-    """Les captures commitées restent petites : 6 fichiers au plus, 200 Ko chacun, 1,2 Mo en tout."""
+    """Les captures commitées restent petites : 7 fichiers au plus, 200 Ko chacun, 1,2 Mo en tout."""
 
     def test_plafonds(self) -> None:
         if not os.path.isdir(CAPTURES):
             self.skipTest("pas encore de captures")
         fichiers = [os.path.join(CAPTURES, n) for n in os.listdir(CAPTURES)]
-        self.assertLessEqual(len(fichiers), 6)
+        self.assertLessEqual(len(fichiers), 7)
         tailles = {os.path.basename(f): os.path.getsize(f) for f in fichiers}
         for nom, taille in tailles.items():
             self.assertLessEqual(taille, 200 * 1024, nom)

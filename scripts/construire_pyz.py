@@ -127,6 +127,7 @@ FICHIERS_ESSAI_VM = (
     ("docs/captures/pre-analyse.png", "captures/pre-analyse.png"),
     ("docs/captures/regles.png", "captures/regles.png"),
     ("docs/captures/trajectoires.png", "captures/trajectoires.png"),
+    ("docs/captures/accueil.png", "captures/accueil.png"),
 )
 
 

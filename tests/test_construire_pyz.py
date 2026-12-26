@@ -31,7 +31,8 @@ class TestEssaiVm(unittest.TestCase):
                                            "profils/trajectoires-enu.json", "profils/trajectoires-exemple.json",
                                            "guide-interface.md"]
                                           + ["captures/%s.png" % n for n in ("recherche", "export", "anomalies",
-                                                                              "pre-analyse", "regles", "trajectoires")]))
+                                                                              "pre-analyse", "regles", "trajectoires",
+                                                                              "accueil")]))
             self.assertFalse((dossier / "ancien").exists())
             self.assertEqual(construire_pyz.verifier(dossier), [])   # format de `sha256sum -c`, chemins relatifs
             (dossier / "logs" / "rafale.log").write_text("modifié")

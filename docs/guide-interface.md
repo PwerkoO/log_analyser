@@ -84,6 +84,8 @@ L'**Accueil** est le premier écran : le formulaire déplié, l'inventaire des f
 profil ; un clic ouvre l'onglet). Ces résultats sont gardés dans le navigateur : ils disparaissent avec lui, pas avec
 le serveur. Des raccourcis mènent à chaque onglet.
 
+![Accueil : deux fichiers choisis, un introuvable, et les derniers résultats des onglets](captures/accueil.png)
+
 Le formulaire sert à tous les onglets :
 
 - **Profil** : un nom (les profils de `SENTINELLE_PROFILS` sont proposés à la saisie) ou un chemin. Le profil
