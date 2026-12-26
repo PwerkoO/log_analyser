@@ -576,7 +576,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         env = preparer(tmp)
         try:
-            interface, adresse = lancer_interface(env, os.path.join(sortie, "interface.log"), args.pyz)
+            interface, adresse = lancer_interface(
+                env, os.path.join(sortie, "interface.log"), args.pyz and os.path.abspath(args.pyz)
+            )
             navigateur, client = lancer_chrome(chrome, os.path.join(tmp, "chrome"))
             client.ouvrir_page(LARGEUR, HAUTEUR)
             client.naviguer(adresse)
