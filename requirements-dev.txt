@@ -1,0 +1,4 @@
+# Outils de développement et de CI seulement ; le logiciel livré n'a aucune dépendance.
+# Installation : python3 -m venv ~/opt/sentinelle-outils && ~/opt/sentinelle-outils/bin/pip install -r requirements-dev.txt
+mypy==2.5.0
+ruff==0.17.8

@@ -1,0 +1,19 @@
+# Réglages des outils de développement (ruff, mypy). Rien ici ne concerne la livraison : le `.pyz` reste sans
+# dépendance et ce projet ne s'installe pas avec pip. Versions des outils : `requirements-dev.txt`.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-include = ["sentinelle"]   # lanceur sans extension
+extend-exclude = ["out", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "PLE"]
+ignore = [
+    "E501",   # longueur : le formateur s'en charge ; restent les textes et commentaires, qu'il ne coupe pas
+    "E741",   # `l` pour une ligne : usage courant dans ce code
+    "F401",   # imports inutiles : ruff ne lit pas les `# type:` ; `tests/test_imports_inutiles.py` le vérifie
+    "B008",   # `Reglages()` par défaut : classe immuable, donc sans danger
+    "B904",   # `raise ... from` : ces erreurs deviennent un message français, la cause y est déjà
+    "B905",   # `zip(strict=)` : à mettre au cas par cas, il changerait le comportement
+]
