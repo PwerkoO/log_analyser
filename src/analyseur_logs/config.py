@@ -490,6 +490,13 @@ def charger_profil_texte(texte: str, source: str = "<texte>") -> Profil:
     if not texte.strip():
         raise _erreur_fichier(source, "profil vide")
     try:
+        texte.encode("utf-8")
+    except UnicodeEncodeError as e:  # texte reçu de l'interface (un fichier est décodé strictement)
+        ligne, colonne = texte.count("\n", 0, e.start) + 1, e.start - texte.rfind("\n", 0, e.start)
+        raise _erreur_fichier(
+            source, "caractère Unicode invalide (demi-caractère isolé), ligne %d, colonne %d" % (ligne, colonne)
+        )
+    try:
         donnees = json.loads(texte, object_pairs_hook=_sans_doublon, parse_constant=_refuser_constante)
     except json.JSONDecodeError as e:
         indice = ""

@@ -51,6 +51,25 @@ class Base(unittest.TestCase):
             return f.read()
 
 
+class TestCaractereInvalide(Base):
+    """Demi-caractère Unicode isolé (collage abîmé) : profil refusé avec sa position, fichier intact."""
+
+    def test_refuse_partout(self) -> None:
+        vue, avant = self.ouvrir(), self.lire()
+        texte = avant.replace('"name": "', '"name": "\ud800', 1)
+        regles = [{"name": "x", "match": {"contains": "a\ud800"}}]
+        for corps in ({"texte": texte}, {"regles": regles}):
+            for route in ("/api/regles/verifier", "/api/regles/enregistrer"):
+                with self.subTest(route=route, corps=list(corps)):
+                    reponse = self.appeler("POST", route, dict(corps, profil="exemple", sha256=vue["sha256"]))
+                    self.assertEqual(reponse.code, 422)
+                    message = " ".join(e["message"] for e in reponse.donnees["erreurs"])
+                    self.assertIn("caractère Unicode invalide", message)
+                    self.assertRegex(message, r"ligne \d+, colonne \d+")
+        self.assertEqual(self.lire(), avant)
+        self.assertEqual(os.listdir(self.dossier), ["exemple.json"])  # aucun .bak ni temporaire
+
+
 class TestOuvrir(Base):
     def test_vue(self) -> None:
         vue = self.ouvrir()
