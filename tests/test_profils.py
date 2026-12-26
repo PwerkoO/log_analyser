@@ -11,6 +11,7 @@ from unittest import mock
 
 from analyseur_logs.cli import main
 from analyseur_logs.config import ErreurConfig
+from analyseur_logs.edition_profil import cible_modifiable
 from analyseur_logs.profils import VARIABLE, dossiers_profils, lister_profils, resoudre_profil
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -67,6 +68,24 @@ class TestProfils(unittest.TestCase):
         self.assertIsNone(profils[0][2])
         self.assertEqual(profils[2][2], os.path.join(self.a, "mon-app.json"))
         self.assertEqual(lister_profils({VARIABLE: os.path.join(self.tmp, "absent")}), [])
+
+    def test_suffixe_en_majuscules(self) -> None:
+        majuscules = os.path.join(self.b, "Maj.JSON")
+        shutil.copy(EXEMPLE, majuscules)
+        for nom, chemin, masque in lister_profils(self.env):
+            if masque is None:
+                self.assertEqual(resoudre_profil(nom, self.env), chemin)  # tout profil listé se retrouve
+        self.assertEqual(resoudre_profil("Maj", self.env), majuscules)
+        self.assertEqual(cible_modifiable("Maj", self.env), (majuscules, ""))
+
+    def test_deux_casses_du_suffixe(self) -> None:
+        for suffixe in (".JSON", ".json"):
+            shutil.copy(EXEMPLE, os.path.join(self.b, "deux" + suffixe))
+        if sum(n.startswith("deux") for n in os.listdir(self.b)) < 2:
+            self.skipTest("système de fichiers insensible à la casse")
+        minuscules = os.path.join(self.b, "deux.json")
+        self.assertEqual(resoudre_profil("deux", self.env), minuscules)
+        self.assertEqual([c for n, c, m in lister_profils(self.env) if n == "deux" and m is None], [minuscules])
 
     def test_cli_check_par_nom(self) -> None:
         code, out, err = lancer(["check", "autre"], self.env)

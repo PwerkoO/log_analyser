@@ -352,7 +352,7 @@ def cible_modifiable(nom: str, env: Mapping[str, str]) -> Tuple[Optional[str], s
     dossier = os.path.dirname(chemin)
     if os.path.islink(chemin) or not os.path.isfile(chemin):
         return chemin, "lecture seule : le profil est un lien symbolique ou n'est pas un fichier ordinaire"
-    if os.path.dirname(os.path.realpath(chemin)) != os.path.realpath(dossier) or not chemin.endswith(SUFFIXE):
+    if os.path.dirname(os.path.realpath(chemin)) != os.path.realpath(dossier) or not chemin.lower().endswith(SUFFIXE):
         return chemin, "lecture seule : le profil n'est pas directement dans son dossier"
     if not os.access(chemin, os.W_OK) or not os.access(dossier, os.W_OK):
         return chemin, "lecture seule : pas le droit d'écrire le fichier ou son dossier"

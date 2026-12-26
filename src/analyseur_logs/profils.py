@@ -50,8 +50,22 @@ def est_un_chemin(argument: str) -> bool:
     )
 
 
+def _profils_du_dossier(dossier: str) -> List[Tuple[str, str]]:
+    """(nom, chemin) des fichiers `*.json`, quelle que soit la casse du suffixe, dans l'ordre des noms ; à nom
+    égal, `.json` en minuscules d'abord. Dossier absent ou illisible : liste vide."""
+    try:
+        fichiers = [f for f in os.listdir(dossier) if f.lower().endswith(SUFFIXE)]
+    except OSError:
+        return []
+    fichiers.sort(key=lambda f: (f[: -len(SUFFIXE)] + SUFFIXE, not f.endswith(SUFFIXE), f))
+    couples = [(f[: -len(SUFFIXE)], os.path.join(dossier, f)) for f in fichiers]
+    return [(nom, chemin) for nom, chemin in couples if os.path.isfile(chemin)]
+
+
 def _candidats(dossier: str, nom: str) -> List[str]:
-    return [os.path.join(dossier, nom + SUFFIXE), os.path.join(dossier, nom)]
+    """Le nom exact d'abord (il marche même si le dossier ne se liste pas), puis `NOM.JSON`, puis sans suffixe."""
+    listes = [chemin for n, chemin in _profils_du_dossier(dossier) if n == nom]
+    return [os.path.join(dossier, nom + SUFFIXE)] + listes + [os.path.join(dossier, nom)]
 
 
 def resoudre_profil(argument: str, environnement: Mapping[str, str]) -> str:
@@ -107,15 +121,7 @@ def lister_profils(environnement: Mapping[str, str]) -> List[Tuple[str, str, Opt
     vus = {}  # type: dict
     resultat = []  # type: List[Tuple[str, str, Optional[str]]]
     for dossier in dossiers_profils(environnement):
-        try:
-            noms = sorted(os.listdir(dossier))
-        except OSError:
-            continue  # dossier absent ou illisible : sans effet (la commande `profils` le signale)
-        for fichier in noms:
-            chemin = os.path.join(dossier, fichier)
-            if not fichier.lower().endswith(SUFFIXE) or not os.path.isfile(chemin):
-                continue
-            nom = fichier[: -len(SUFFIXE)]
+        for nom, chemin in _profils_du_dossier(dossier):  # dossier absent : la commande `profils` le signale
             resultat.append((nom, chemin, vus.get(nom)))
             vus.setdefault(nom, chemin)
     return resultat
