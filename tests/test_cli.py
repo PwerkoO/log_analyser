@@ -1265,9 +1265,7 @@ class TestReport(unittest.TestCase):
         _, out, _ = rapport("--max-detections", "1", "--quiet")
         self.assertIn("rafale-erreurs : 3 détection(s)", out)
         self.assertEqual(out.count("rafale-erreurs  host="), 1)
-        self.assertIn(
-            "… et 2 autre(s) (liste complète : analyseur_logs anomalies --rule rafale-erreurs --format csv)", out
-        )
+        self.assertIn("… et 2 autre(s) (liste complète : sentinelle anomalies --rule rafale-erreurs --format csv)", out)
 
     def test_choix_des_regles_et_sans_incomplets(self) -> None:
         _, out, _ = rapport("--rule", "requete-repondue", "--no-incomplete", "--quiet")

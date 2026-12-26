@@ -4,7 +4,7 @@
 (`Et`, `Ou`, `Non`, `Feuille`) en fermetures emboîtées : le chemin chaud (une évaluation
 par entrée, des millions d'entrées) n'interprète jamais l'arbre. Ce module évalue
 seulement : il ne compte rien, n'extrait rien et ne choisit pas quelles entrées passent
-par quelles règles (c'est le rôle du futur `moteur`).
+par quelles règles (c'est le rôle de `moteur`).
 
 Sémantique : un champ absent ou `None` rend la feuille fausse (donc vraie sous `not`),
 sauf `exists: false`. `ignore_case: true` applique le repli de casse de `re.IGNORECASE` (la

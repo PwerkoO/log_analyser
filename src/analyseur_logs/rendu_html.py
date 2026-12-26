@@ -206,7 +206,7 @@ def _bloc_anomalies(syn: Synthese) -> str:
             parties.append(
                 '<p class="doux">%s</p>'
                 % _t(
-                    "… et %d autre(s) (liste complète : analyseur_logs anomalies "
+                    "… et %d autre(s) (liste complète : sentinelle anomalies "
                     "--rule %s --format csv)" % (syn.tronquees(nom), nom)
                 )
             )

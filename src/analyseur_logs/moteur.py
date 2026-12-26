@@ -5,8 +5,8 @@ Pour chaque entrée, le moteur évalue les règles **dans l'ordre du profil** (d
 règles d'entrée sont évaluées (il n'y a pas de « première gagnante »). Les règles de fenêtre
 et de séquence produisent, pour les entrées visibles des règles multi-entrées
 (`Entree.pour_multi`), des **événements compacts** ; elles ne sont pas implémentées ici
-(`windows`, `sequences`), et c'est le futur module `ordre` qui triera ces événements, d'un
-ou plusieurs fichiers, avant elles.
+(`windows`, `sequences`) : le module `ordre` trie d'abord ces événements, d'un ou plusieurs
+fichiers.
 
 Événement : tuple `(t, fichier, lineno, regle, role, cle)`
 - `t` : horodatage en microsecondes entières depuis 1970 (datetime naïf, aucun fuseau) ;

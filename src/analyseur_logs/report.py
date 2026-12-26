@@ -1,7 +1,6 @@
 """Rendu des résultats : ligne condensée, CSV, noms de fichiers courts, bilan, couleurs ANSI.
 
-Logique pure, partagée par la CLI et l'interface graphique (et plus tard par `stats` et les
-traces) : même rendu partout. Rien de propre à un logiciel : les noms de champs et leurs types
+Logique pure, partagée par la CLI et l'interface graphique : même rendu partout. Rien de propre à un logiciel : les noms de champs et leurs types
 viennent du profil, les couleurs ne dépendent d'aucune valeur du log.
 """
 
@@ -781,7 +780,7 @@ def lignes_detections_synthese(syn: Synthese, couleur: bool = False, details: bo
         reste = syn.tronquees(nom)
         if reste:
             lignes.append(
-                "  … et %d autre(s) (liste complète : analyseur_logs anomalies --rule %s --format csv)" % (reste, nom)
+                "  … et %d autre(s) (liste complète : sentinelle anomalies --rule %s --format csv)" % (reste, nom)
             )
     for nom in syn.regles_anomalies:
         liste = syn.incomplets.get(nom, [])

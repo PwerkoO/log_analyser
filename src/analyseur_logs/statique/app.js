@@ -1,4 +1,4 @@
-// Interface locale d'sentinelle. Aucune logique métier ici : la page envoie le formulaire à l'API,
+// Interface locale de Sentinelle. Aucune logique métier ici : la page envoie le formulaire à l'API,
 // suit le travail et affiche les réponses. Le texte reçu n'est inséré que par textContent (jamais en HTML).
 "use strict";
 

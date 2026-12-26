@@ -3,7 +3,7 @@
 `construire_synthese` consomme le flux de détections (`Detecteur.flux`) sans le retenir en entier :
 le total par règle est exact, mais seules les `max_detections` premières détections de chaque règle
 sont gardées (la liste complète se demande à `anomalies --format csv`). Un seul objet que les
-rendus texte, CSV et HTML (et plus tard l'interface graphique) consomment.
+rendus texte, CSV et HTML consomment.
 """
 
 from dataclasses import dataclass, field
