@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from unittest import mock
 
 from analyseur_logs import moteur as moteur_module
+from analyseur_logs import parser as parser_module
 from analyseur_logs.config import Profil, charger_profil, valider_profil
 from analyseur_logs.matchers import Predicats, compiler_profil
 from analyseur_logs.moteur import (
@@ -753,6 +754,41 @@ class TestAnalyserFichier(Base):
             )
         self.assertEqual(ordre, ["p", "a", "p", "a"])
         self.assertFalse(res.complet)
+
+    def suivre_chaque(self, lignes: int) -> Any:
+        return mock.patch.object(parser_module, "CADENCE_SUIVI", lignes)
+
+    @unittest.skipUnless(os.path.isdir("/proc/self/fd"), "nécessite /proc/self/fd")
+    def test_annulation_sans_aucune_entree_reconnue(self) -> None:
+        """Mauvais profil pour ce log : aucune entrée n'est rendue, l'annulation doit agir quand même."""
+        chemin = self.ecrire("rien de reconnu\n" * 100)
+        avant, appels = nb_fd(), []  # type: Any
+        with self.suivre_chaque(4):
+            res = analyser_fichier(chemin, self.profil, arret=lambda: appels.append(1) or len(appels) == 2)
+        self.assertFalse(res.complet)
+        self.assertEqual((len(appels), res.stats.entrees), (2, 0))
+        self.assertLess(res.stats.lignes, 100)
+        self.assertEqual(nb_fd(), avant)
+
+    def test_annulation_dans_une_entree_geante(self) -> None:
+        chemin = self.ecrire(ligne(0) + "\n" + "suite\n" * 100)
+        with self.suivre_chaque(4):
+            res = analyser_fichier(chemin, self.profil, arret=lambda: True)
+        self.assertFalse(res.complet)
+        self.assertLess(res.stats.lignes, 100)
+
+    def test_progression_sans_aucune_entree_reconnue(self) -> None:
+        chemin = self.ecrire("rien de reconnu\n" * 100)
+        vus = []  # type: List[Any]
+        with self.suivre_chaque(32):
+            res = analyser_fichier(chemin, self.profil, progression=lambda s: vus.append((s.entrees, s.octets_lus)))
+        self.assertTrue(res.complet)
+        self.assertEqual(len(vus), 3)
+        self.assertTrue(all(entrees == 0 and lus > 0 for entrees, lus in vus), vus)
+
+    def test_fichier_vide_annulable(self) -> None:
+        res = analyser_fichier(self.ecrire(""), self.profil, arret=lambda: True)
+        self.assertTrue(res.complet)  # rien à lire : jamais consulté
 
     def test_predicats_partages_entre_deux_fichiers(self) -> None:
         profil = charger_profil(EXEMPLE)

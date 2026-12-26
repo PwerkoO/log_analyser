@@ -380,6 +380,10 @@ def _etape_sequence(
     return sequence
 
 
+class _Annulation(Exception):
+    """Annulation demandée entre deux entrées (lecture d'un fichier où rien n'est reconnu)."""
+
+
 @dataclass
 class Resultat:
     stats: Statistiques
@@ -405,7 +409,8 @@ def analyser_fichier(
 
     `sortie` reçoit les événements des fenêtres et séquences (et de la recherche `collecte`, étape
     ajoutée en dernier ; `multi=False` désactive alors fenêtres et séquences) ; `arret()` (annulation) et
-    `progression(stats)` sont consultés toutes les `CADENCE_ARRET` entrées (pas à la fin : les valeurs
+    `progression(stats)` sont consultés toutes les `CADENCE_ARRET` entrées, et toutes les
+    `parser.CADENCE_SUIVI` lignes si peu d'entrées sont reconnues (pas à la fin : les valeurs
     finales sont dans `Resultat.stats`). Un `Moteur` sert un seul fichier et un seul thread. Lève
     `ErreurLecture` (log illisible) ou `ArretStrict` (mode strict) : c'est l'appelant, CLI
     ou interface, qui les traduit. Le fichier est toujours refermé, même annulé. Pour lire les
@@ -424,9 +429,18 @@ def analyser_fichier(
         filtre=filtre,
         observateurs=observateurs,
     )
-    entrees = lire_fichier(chemin, profil, stats)
+
+    def veille() -> None:
+        if progression is not None:
+            progression(stats)
+        if arret is not None and arret():
+            raise _Annulation
+
+    entrees = lire_fichier(chemin, profil, stats, veille)
     try:
         complet = moteur.consommer(entrees, arret, progression)
+    except _Annulation:
+        complet = False
     finally:
         entrees.close()
     return Resultat(stats, complet)

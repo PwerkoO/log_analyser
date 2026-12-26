@@ -155,8 +155,13 @@ def envelopper(binaire: BinaryIO, profil: Profil) -> TextIO:
     return io.TextIOWrapper(binaire, encoding=profil.encodage_lecture, errors="replace", newline="\n")
 
 
-def lire_fichier(chemin: str, profil: Profil, stats: Optional[Statistiques] = None) -> Generator[Entree, None, None]:
+def lire_fichier(
+    chemin: str, profil: Profil, stats: Optional[Statistiques] = None, veille: Optional[Callable[[], None]] = None
+) -> Generator[Entree, None, None]:
     """Entrées d'un fichier : ouverture, lecture en flux, progression dans `stats`.
+
+    `veille` est appelée toutes les `CADENCE_SUIVI` lignes, même si aucune entrée n'est reconnue ; elle peut
+    lever une exception pour arrêter la lecture.
 
     Lève `ErreurLecture` (log illisible) ou `ArretStrict` (mode strict). Comme c'est un
     générateur, `ErreurLecture` n'est levée qu'au premier `next()` : l'appelant doit
@@ -174,6 +179,8 @@ def lire_fichier(chemin: str, profil: Profil, stats: Optional[Statistiques] = No
 
             def suivi() -> None:
                 stats.octets_lus = tampon.tell()
+                if veille is not None:
+                    veille()
 
             lignes = iter(partial(f.readline, profil.max_line_length + 2), "")
             yield from lire_entrees(profil, lignes, stats, suivi, partial(avaler_fin_de_ligne, f))
