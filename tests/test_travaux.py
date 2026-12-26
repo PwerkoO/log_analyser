@@ -5,10 +5,12 @@ import tempfile
 import threading
 import unittest
 from typing import Any, List
+from unittest import mock
 
 from analyseur_logs.config import ErreurConfig, ErreurValidation
 from analyseur_logs.demandes import formulaire_preanalyse, formulaire_recherche
 from analyseur_logs.ordre import Progression, Reglages
+from analyseur_logs.pagination import Cahier
 from analyseur_logs.parser import ArretStrict, ErreurLecture
 from analyseur_logs.suites import ErreurProcessus, ErreurTri
 from analyseur_logs.relecture import RelectureAnnulee
@@ -216,6 +218,22 @@ class TestRecherche(unittest.TestCase):
             r.fermer()
             with self.assertRaises(RelectureAnnulee):
                 r._relecteur.entree(r.fichiers[t.fichier], t.lineno)
+
+    def test_disque_plein_ne_laisse_pas_de_dossier_temporaire(self) -> None:
+        with tempfile.TemporaryDirectory() as dossier:
+            travaux = Travaux()
+            formulaire = formulaire_recherche({"profile": PROFIL, "files": [SIMPLE], "regex": "."})
+            reglages = Reglages(processus=1, dossier=dossier)
+            with (
+                mock.patch.object(Cahier, "ecrire", side_effect=ErreurTri("plus de place")),
+                mock.patch.object(Cahier, "supprimer", side_effect=ErreurTri("suppression refusée")),
+            ):
+                travail = travaux.lancer("recherche", lambda ctx: tache_recherche(formulaire, reglages, ctx))
+                attendre(travail)
+            self.assertEqual(travail.statut, ERREUR)
+            self.assertIn("plus de place", " ".join(travail.lignes))  # l'erreur d'origine, pas celle du nettoyage
+            self.assertEqual(os.listdir(dossier), [])
+            travaux.fermer(5)
 
     def test_limite(self) -> None:
         r = self.rechercher(regex="ERROR", limit=2).resultat

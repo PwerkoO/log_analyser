@@ -400,9 +400,7 @@ def tache_recherche(formulaire: FormulaireRecherche, reglages: Reglages, ctx: Co
             cahier.terminer()
             resultat.total = n
         except BaseException:
-            if cahier is not None:
-                cahier.supprimer()
-            session.fermer()
+            _nettoyer([cahier] if cahier is not None else [], session)  # sans masquer l'erreur d'origine
             raise
         return resultat
 
