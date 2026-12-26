@@ -16,6 +16,7 @@ from unittest import mock
 from analyseur_logs.api import Api, Reponse
 from analyseur_logs.ordre import Progression, Reglages
 from analyseur_logs.serveur import ServeurLocal
+from tests.test_noms_non_utf8 import dossier_mal_nomme
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROFILS = os.path.join(RACINE, "profiles")
@@ -414,6 +415,22 @@ class TestHttp(unittest.TestCase):
             return reponse, reponse.read()
         finally:
             connexion.close()
+
+    def test_nom_non_utf8(self) -> None:
+        """Le nom reçu par la page est celui qu'elle renvoie : lister, inventorier, rechercher, exporter."""
+        dossier, log = dossier_mal_nomme(self)
+        code, vue = self.json("GET", "/api/dossier?chemin=" + urllib.parse.quote(os.fsencode(dossier)))
+        self.assertEqual((code, vue.get("chemin")), (200, dossier))
+        self.assertEqual([e["chemin"] for e in vue["elements"]], [log])
+        self.assertEqual(self.json("POST", "/api/fichiers", {"files": [log], "recursive": False})[0], 200)
+        code, donnees = self.json("POST", "/api/recherche", {"profile": PROFIL, "files": [log], "regex": "ERROR"})
+        self.assertEqual(code, 202, donnees)
+        self.serveur.api.travaux.courant.join(10)
+        code, donnees = self.json("GET", "/api/travail")
+        self.assertEqual((code, donnees["travail"]["statut"]), (200, "termine"))
+        reponse, corps = self.requete("GET", "/api/export.csv")
+        self.assertEqual(reponse.status, 200)
+        self.assertIn("caf?.log", corps.decode("utf-8"))
 
     def json(self, methode: str, chemin: str, donnees: Any = None) -> Tuple[int, Any]:
         reponse, corps = self.requete(

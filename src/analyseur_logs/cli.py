@@ -762,6 +762,7 @@ def _trajectoires(args: argparse.Namespace) -> int:
 
 
 def commande_profils(args: argparse.Namespace) -> int:
+    _sortie_tolerante()
     ancienne = avertissement_ancienne_variable(os.environ)
     if ancienne:
         _avertir(ancienne)
@@ -790,6 +791,7 @@ def commande_check(args: argparse.Namespace) -> int:
 
 
 def _check(args: argparse.Namespace) -> int:
+    _sortie_tolerante()
     lu = lire_profil(args.profil)
     profil = charger_profil_texte(lu.texte, args.profil)
     print("%s : profil valide (« %s », %d règle(s))" % (args.profil, nettoyer(profil.name), len(profil.rules)))
@@ -1019,7 +1021,7 @@ def _flux_sortie(chemin: Optional[str]) -> Iterator[TextIO]:
     except OSError as erreur:  # le message doit citer la cible, pas le nom du temporaire
         raise OSError(erreur.errno, erreur.strerror or "écriture impossible", chemin)
     try:
-        with os.fdopen(descripteur, "w", encoding="utf-8", newline="\n") as f:
+        with os.fdopen(descripteur, "w", encoding="utf-8", errors="replace", newline="\n") as f:
             yield f
         masque = os.umask(0)
         os.umask(masque)

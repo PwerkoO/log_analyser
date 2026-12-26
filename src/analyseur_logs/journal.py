@@ -52,7 +52,7 @@ def configurer_journal(
     if chemin is None and not debug:
         return None
     if chemin is not None:
-        gestionnaire = _Fichier(chemin, mode="a", encoding="utf-8")  # type: logging.Handler
+        gestionnaire = _Fichier(chemin, mode="a", encoding="utf-8", errors="backslashreplace")  # type: logging.Handler
     else:
         gestionnaire = _Flux(flux_erreur if flux_erreur is not None else sys.stderr)
         # les erreurs sont déjà dites à l'utilisateur sur cette même sortie : pas de doublon horodaté

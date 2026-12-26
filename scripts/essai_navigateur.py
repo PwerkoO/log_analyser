@@ -125,6 +125,7 @@ IDS_UTILISES = {
         "lignes",
         "detail",
     ],
+    "noms": ["dossier-chemin", "dossier-elements", "dossier-message"],
     "exports": ["exporter", "export", "export-dossier", "export-ok", "export-nom", "export-erreur", "exporter-retour"],
     "anomalies": ["ano-regles", "ano-lancer", "ano-resultats", "ano-bilan", "ano-lignes"],
     "preanalyse": ["pa-controles", "pa-lancer", "pa-verdict", "pa-lignes", "pa-rapport", "pa-exporter-retour"],
@@ -163,6 +164,26 @@ def scenario_recherche(ctx: Contexte) -> None:
     )  # après « relecture de l'entrée… »
     ctx.verifier("ERROR" in str(detail), "un clic relit l'entrée complète", str(detail)[:80])
     ctx.capture("recherche-resultats")
+
+
+def scenario_noms(ctx: Contexte) -> None:
+    """Dossier et log dont le nom n'est pas de l'UTF-8 : parcourus, ajoutés et analysés depuis la page."""
+    dossier = os.path.join(ctx.tmp, "noms", os.fsdecode(b"d\xe9pot"))
+    os.makedirs(dossier)
+    shutil.copy(os.path.join(ctx.logs, "simple.log"), os.path.join(dossier, os.fsdecode(b"caf\xe9.log")))
+    ctx.formulaire("exemple", [])
+    ctx.js("ouvrirDossier(%s).then(function () { return 1; })" % json.dumps(os.path.dirname(dossier)))
+    ctx.attendre("$('dossier-chemin').value === %s" % json.dumps(os.path.dirname(dossier)))
+    ctx.js("$('dossier-elements').querySelector('tr.dossier').children[1].click(); 1")
+    ouvert = ctx.attendre("($('dossier-elements').querySelector('input') && 'oui') || $('dossier-message').textContent")
+    if not ctx.verifier(ouvert == "oui", "dossier au nom non UTF-8 ouvert", ouvert):
+        return
+    ctx.js("$('fichiers').value = $('dossier-elements').querySelector('input').dataset.chemin; 1")
+    ctx.onglet("recherche")
+    ctx.js("$('resultats').hidden = true; $('regex').value = 'ERROR'; $('lancer').click(); 1")
+    ctx.attendre("!$('resultats').hidden && $('lignes').children.length > 0", DELAI_ANALYSE)
+    bilan = ctx.js("$('bilan').textContent")
+    ctx.verifier("4 résultat(s)" in str(bilan), "log au nom non UTF-8 analysé", bilan)
 
 
 def scenario_exports(ctx: Contexte) -> None:
@@ -340,6 +361,7 @@ def scenario_accueil(ctx: Contexte) -> None:
 SCENARIOS = {
     "demarrage": scenario_demarrage,
     "recherche": scenario_recherche,
+    "noms": scenario_noms,
     "exports": scenario_exports,
     "anomalies": scenario_anomalies,
     "preanalyse": scenario_preanalyse,

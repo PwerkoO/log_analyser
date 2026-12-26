@@ -539,7 +539,7 @@ class Api:
         page = page_html_preanalyse(self._preanalyse().synthese)
         return Reponse(
             200,
-            flux=iter([page.encode("utf-8")]),
+            flux=iter([page.encode("utf-8", "replace")]),
             type_contenu="text/html; charset=utf-8",
             en_tetes=[("Content-Disposition", 'attachment; filename="pre-analyse.html"')],
         )
@@ -564,7 +564,11 @@ class Api:
         if quoi == "preanalyse-csv":
             return "pre-analyse", "csv", iter([_octets_csv_preanalyse(self._preanalyse().synthese)])
         if quoi == "preanalyse-html":
-            return "pre-analyse", "html", iter([page_html_preanalyse(self._preanalyse().synthese).encode("utf-8")])
+            return (
+                "pre-analyse",
+                "html",
+                iter([page_html_preanalyse(self._preanalyse().synthese).encode("utf-8", "replace")]),
+            )
         raise ErreurParametre(400, "« quoi » : recherche, anomalies, preanalyse-csv ou preanalyse-html attendu")
 
     def exporter(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
@@ -817,7 +821,7 @@ def _octets_csv_preanalyse(synthese: Any) -> bytes:
     """CSV de la pré-analyse (petit : un verdict par contrôle), avec la BOM des tableurs."""
     tampon = io.StringIO()
     ecrire_csv_preanalyse(synthese, tampon)
-    return ("\ufeff" + tampon.getvalue()).encode("utf-8")
+    return ("\ufeff" + tampon.getvalue()).encode("utf-8", "replace")
 
 
 def _par_lots(
@@ -838,7 +842,7 @@ def _par_lots(
             tampon = io.StringIO()
             ecrire(elements, tampon, premier)
             premier = False
-            yield tampon.getvalue().encode("utf-8")
+            yield tampon.getvalue().encode("utf-8", "replace")
             if len(elements) < LOT_EXPORT:
                 return
             debut += len(elements)

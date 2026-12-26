@@ -225,7 +225,9 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
         self._api("POST", chemin, "", donnees)
 
     def _api(self, methode: str, chemin: str, requete: str, donnees: Any) -> None:
-        reponse = self.server.api.traiter(methode, chemin, urllib.parse.parse_qs(requete), donnees)
+        # `%E9` seul (nom de fichier non UTF-8, voir `encoderChemin` dans app.js) : même forme que `os.fsdecode`
+        parametres = urllib.parse.parse_qs(requete, errors="surrogateescape")
+        reponse = self.server.api.traiter(methode, chemin, parametres, donnees)
         if reponse.flux is None:
             self._json(reponse.code, reponse.donnees, methode, reponse.en_tetes)
         else:
@@ -272,7 +274,8 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
         self._repondre(200, STATIQUES[nom], self.server.statiques[nom], methode)
 
     def _json(self, code: int, donnees: Any, methode: str, autres: Optional[List[Tuple[str, str]]] = None) -> None:
-        self._repondre(code, TYPE_JSON, json.dumps(donnees, ensure_ascii=False).encode("utf-8"), methode, autres)
+        # ASCII : un nom de fichier non UTF-8 (demi-caractère `\udce9` en Python) passe et revient tel quel
+        self._repondre(code, TYPE_JSON, json.dumps(donnees).encode("ascii"), methode, autres)
 
     def _flux(
         self, code: int, type_contenu: str, morceaux: Iterator[bytes], methode: str, autres: List[Tuple[str, str]]

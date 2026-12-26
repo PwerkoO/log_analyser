@@ -44,7 +44,7 @@ window.Regles = (function () {
     }
     messages([], "rg-messages");
     $("rg-etat").textContent = "lecture…";
-    api("/api/regles?profil=" + encodeURIComponent(profil)).then(function (vue) {
+    api("/api/regles?profil=" + encoderChemin(profil)).then(function (vue) {
       charger(vue);
     }).catch(function (e) {
       r.vue = null; r.modifie = false;

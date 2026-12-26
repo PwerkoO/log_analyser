@@ -41,6 +41,15 @@ function api(chemin, options) {
   });
 }
 
+// Chemin dans une URL. Un octet non UTF-8 d'un nom de fichier arrive en demi-caractère isolé (U+DC80 à U+DCFF),
+// qu'encodeURIComponent refuse : il repart sous la forme de cet octet (%80 à %FF).
+function encoderChemin(chemin) {
+  return Array.from(chemin).map(function (c) {
+    var code = c.codePointAt(0);
+    return code >= 0xDC80 && code <= 0xDCFF ? "%" + (code - 0xDC00).toString(16).toUpperCase() : encodeURIComponent(c);
+  }).join("");
+}
+
 function poster(chemin, donnees) {
   return api(chemin, { method: "POST", headers: { "Content-Type": "application/json" },
                        body: JSON.stringify(donnees || {}) });
@@ -257,7 +266,7 @@ function taille(octets) {
 
 function ouvrirDossier(chemin) {
   $("dossier-message").textContent = "";
-  return api("/api/dossier?chemin=" + encodeURIComponent(chemin || "")).then(function (d) {
+  return api("/api/dossier?chemin=" + encoderChemin(chemin || "")).then(function (d) {
     $("dossier-chemin").value = d.chemin;
     $("dossier-parent").disabled = !d.parent;
     $("dossier-parent").dataset.chemin = d.parent || "";
@@ -300,7 +309,7 @@ var exportEnCours = null;   // { quoi, regle, retour } de l'export que le pannea
 
 function ouvrirDossierExport(chemin) {
   $("export-dossier-message").textContent = "";
-  return api("/api/dossier?chemin=" + encodeURIComponent(chemin || "")).then(function (d) {
+  return api("/api/dossier?chemin=" + encoderChemin(chemin || "")).then(function (d) {
     $("export-dossier").value = d.chemin;
     $("export-parent").disabled = !d.parent;
     $("export-parent").dataset.chemin = d.parent || "";
