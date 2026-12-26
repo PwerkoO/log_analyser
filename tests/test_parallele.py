@@ -4,6 +4,7 @@ import glob
 import json
 import multiprocessing
 import os
+import queue
 import shutil
 import tempfile
 import unittest
@@ -236,6 +237,27 @@ class TestParallele(unittest.TestCase):
         self.assertEqual(
             recues[1].octets_total, 300
         )  # total figé au départ : le texte le corrige si un fichier a grossi
+
+    def test_echec_au_demarrage_lu_hors_de_la_boucle(self) -> None:
+        """L'erreur de démarrage des fils peut arriver entre deux lectures : elle est relevée, jamais attendue."""
+        file_res = mock.Mock()
+        file_res.get.side_effect = [queue.Empty] * 50 + [AssertionError("boucle sans fin")]
+        file_res.get_nowait.side_effect = [("init", -1, MemoryError("profil"))] + [queue.Empty] * 200
+        file_prog = mock.Mock()
+        file_prog.get_nowait.side_effect = queue.Empty
+        fils = mock.Mock(exitcode=0)
+        fils.is_alive.return_value = False
+        ctx = mock.Mock()
+        ctx.Queue.side_effect = [file_prog, file_res]
+        ctx.Process.return_value = fils
+        analyse = mock.MagicMock(fichiers=["a.log", "b.log"], avertissements=[])
+        analyse.annulee.return_value = False
+        with (
+            mock.patch.object(parallele.multiprocessing, "get_context", return_value=ctx),
+            mock.patch.object(parallele, "capacite_tampon", return_value=1),
+            self.assertRaises(MemoryError),
+        ):
+            parallele.executer(analyse, 2)
 
     def test_notifier_sans_suivi_ne_calcule_rien(self) -> None:
         def interdit() -> int:

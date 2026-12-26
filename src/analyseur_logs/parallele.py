@@ -309,7 +309,8 @@ def executer(
         _lancer(ctx, min(processus, len(fichiers)), initargs, fichiers, prochain, file_res, ouvriers)
         absorbes = 0
         arret_demande = None  # type: Optional[float]
-        while len(recus) + len(erreurs) < len(fichiers):
+        # -1 : échec au démarrage d'un fils lu par `vider` ; plus rien n'arrivera peut-être, on le relève après
+        while len(recus) + len(erreurs) < len(fichiers) and -1 not in erreurs:
             try:
                 genre, index, valeur = file_res.get(timeout=0.1)
                 if genre == "init":
