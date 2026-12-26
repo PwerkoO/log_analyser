@@ -189,7 +189,7 @@ Toutes les regex sont compilées au chargement. `_raw` n'est construit que s'il 
 
 Voir `profiles/exemple.json`. Les logs fictifs et profils de test qui l'illustrent sont dans `tests/fixtures/` (voir son `README.md` et `attentes.json`).
 
-## 11. Précisions de validation (module `config`)
+## 11. Précisions de validation (modules `config` et `validation`)
 
 Comportements du chargement qui complètent les §1 à §8.
 
