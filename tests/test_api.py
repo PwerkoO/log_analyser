@@ -416,6 +416,29 @@ class TestHttp(unittest.TestCase):
         finally:
             connexion.close()
 
+    def test_octet_non_utf8_dans_chaque_parametre(self) -> None:
+        """`%E9` seul dans l'URL : refus lisible ou réponse normale, jamais une erreur interne."""
+        self.json("POST", "/api/recherche", {"profile": PROFIL, "files": [SIMPLE], "regex": "ERROR"})
+        self.serveur.api.travaux.courant.join(10)
+        for chemin in (
+            "/api/dossier?chemin=%E9",
+            "/api/regles?profil=%E9",
+            "/api/profil?profil=%E9&nom=%E9",
+            "/api/resultats?debut=%E9&n=%E9",
+            "/api/resultats/date?quand=%E9",
+            "/api/anomalies/page?regle=%E9&debut=0&n=1",
+            "/api/anomalies/date?regle=%E9&quand=%E9",
+            "/api/anomalies/entree?regle=%E9&index=%E9&k=0",
+            "/api/anomalies/export.csv?regle=%E9",
+        ):
+            with self.subTest(chemin=chemin):
+                self.assertLess(self.json("GET", chemin)[0], 500)
+        self.json("POST", "/api/anomalies", {"profile": PROFIL, "files": [SIMPLE]})
+        self.serveur.api.travaux.courant.join(10)
+        for route in ("page", "date", "export.csv"):
+            with self.subTest(route=route):
+                self.assertLess(self.json("GET", "/api/anomalies/%s?regle=%%E9&quand=%%E9" % route)[0], 500)
+
     def test_nom_non_utf8(self) -> None:
         """Le nom reçu par la page est celui qu'elle renvoie : lister, inventorier, rechercher, exporter."""
         dossier, log = dossier_mal_nomme(self)

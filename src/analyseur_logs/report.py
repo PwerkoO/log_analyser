@@ -1,7 +1,8 @@
 """Rendu des résultats : ligne condensée, CSV, noms de fichiers courts, bilan, couleurs ANSI.
 
-Logique pure, partagée par la CLI et l'interface graphique : même rendu partout. Rien de propre à un logiciel : les noms de champs et leurs types
-viennent du profil, les couleurs ne dépendent d'aucune valeur du log.
+Logique pure, partagée par la CLI et l'interface graphique : même rendu partout. Rien de propre à un
+logiciel : les noms de champs et leurs types viennent du profil, les couleurs ne dépendent d'aucune
+valeur du log.
 """
 
 import csv

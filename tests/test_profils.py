@@ -78,6 +78,12 @@ class TestProfils(unittest.TestCase):
         self.assertEqual(resoudre_profil("Maj", self.env), majuscules)
         self.assertEqual(cible_modifiable("Maj", self.env), (majuscules, ""))
 
+    def test_liste_dans_l_ordre_des_noms_de_fichier(self) -> None:
+        for nom in ("a.json", "a-b.json"):
+            shutil.copy(EXEMPLE, os.path.join(self.a, nom))
+        env = {VARIABLE: self.a}
+        self.assertEqual([n for n, _, _ in lister_profils(env)], ["a-b", "a", "mon-app"])
+
     def test_deux_casses_du_suffixe(self) -> None:
         for suffixe in (".JSON", ".json"):
             shutil.copy(EXEMPLE, os.path.join(self.b, "deux" + suffixe))

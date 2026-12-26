@@ -52,7 +52,8 @@ def signaux_differes() -> Iterator[None]:
     """Dans le bloc, un signal d'arrêt est retenu ; `ArretSignal` n'est levée qu'à la sortie.
 
     Pour une suite d'étapes à ne pas couper en deux, courte : lancer un processus fils et le noter. Sans effet
-    hors du thread principal ou sans `arret_sur_signal` autour."""
+    hors du thread principal ou sans `arret_sur_signal` autour. Ne s'imbrique pas. Si le bloc échoue aussi, le signal
+    l'emporte (l'erreur reste en `__context__`)."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
