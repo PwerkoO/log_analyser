@@ -5,12 +5,15 @@ import json
 import math
 import os
 import random
+import tempfile
 import unittest
 from typing import Any, List
 
 from analyseur_logs.config import ErreurConfig
 from analyseur_logs.ordre import Reglages
+from analyseur_logs.report import lignes_bilan_trajectoires
 from analyseur_logs.trajectoires import Reduction, analyser
+from analyseur_logs.vues_json import vue_scene
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(RACINE, "tests", "fixtures")
@@ -76,10 +79,29 @@ class TestReduction(unittest.TestCase):
         self.assertEqual(debut_2[1], 2500)  # premier point après la coupure
 
     def test_trop_de_segments(self) -> None:
-        r = Reduction(8)
-        for i in range(30):
-            r.ajouter(point(i * 1000000, segment=i))  # chaque position est un segment : rien ne fusionne
-        self.assertEqual(len(r.points()), 30)
+        """Chaque position est un segment : au-delà de la limite, la fin est raccordée et la borne tient."""
+        r, tous, perdues = Reduction(160), [], 0
+        for i in range(5000):
+            p = point(i * 1000000, x=1000.0 if i == 4321 else 0.0, segment=min(i + 1, r.segments_max))
+            tous.append(p[:6])
+            perdues += r.ajouter(p if r.raccorde else p[:6] + (i + 1,))
+            self.assertLessEqual(r.gardes, 160)
+        gardes = r.points()
+        self.assertEqual(r.gardes, len(gardes))
+        self.assertEqual(perdues, 161 - 10)  # raccord au premier point de trop : 161 segments ramenés à 10
+        self.assertEqual(sorted(set(p[6] for p in gardes)), list(range(1, 11)))  # les 9 premiers intacts, puis la fin
+        self.assertEqual([p[0] for p in gardes], sorted(p[0] for p in gardes))
+        self.assertTrue({p[:6] for p in gardes} <= set(tous))
+        self.assertEqual((gardes[0][:6], gardes[-1][:6]), (tous[0], tous[-1]))
+        self.assertIn(1000.0, [p[1] for p in gardes])  # extrême de la partie raccordée
+        self.assertGreater(len([p for p in gardes if p[6] == 10]), 40)  # la fin garde du détail
+
+    def test_segments_qui_tiennent_inchanges(self) -> None:
+        r = Reduction(160)
+        for i in range(160):
+            self.assertEqual(r.ajouter(point(i * 1000000, segment=i + 1)), 0)
+        self.assertEqual([p[6] for p in r.points()], list(range(1, 161)))
+        self.assertFalse(r.raccorde)
 
     def test_max_points_trop_petit(self) -> None:
         with self.assertRaises(ValueError):
@@ -130,10 +152,35 @@ class TestScene(unittest.TestCase):
 
 
 class TestOptions(unittest.TestCase):
-    def analyser(self, **trajectoires: Any) -> Any:
+    def profil(self, **trajectoires: Any) -> str:
         profil = json.loads(lire_profil())
         profil["trajectories"].update(trajectoires)
-        return analyser(FICHIERS, json.dumps(profil), PROFIL, UN)[0]
+        return json.dumps(profil)
+
+    def analyser(self, **trajectoires: Any) -> Any:
+        return analyser(FICHIERS, self.profil(**trajectoires), PROFIL, UN)[0]
+
+    def test_break_after_plus_court_que_la_periode(self) -> None:
+        """Toutes les positions sont isolées : mémoire bornée, et le bilan dit que des coupures sont ignorées."""
+        with tempfile.TemporaryDirectory() as dossier:
+            log = os.path.join(dossier, "p.log")
+            with open(FICHIERS[0], encoding="utf-8") as f:
+                modele = next(l for l in f if "OBJ-1" in l)
+            debut = datetime.datetime(2026, 10, 28, 8)
+            with open(log, "w", encoding="utf-8") as f:
+                for i in range(400):
+                    quand = (debut + datetime.timedelta(seconds=10 * i)).strftime("%Y-%m-%d %H:%M:%S.000")
+                    f.write(quand + modele[len(quand) :])
+            scene, bilan = analyser([log], self.profil(max_points=100), PROFIL, UN)
+        (entite,) = scene.entites
+        self.assertEqual(entite.positions, 400)
+        self.assertLessEqual(entite.reduction.gardes, 100)
+        self.assertEqual(entite.segments, max(p[6] for p in entite.reduction.points()))
+        self.assertEqual(entite.segments + scene.coupures_ignorees, 400)
+        texte = "\n".join(lignes_bilan_trajectoires(scene, bilan))
+        self.assertIn("%d coupure(s) ignorée(s)" % scene.coupures_ignorees, texte)
+        self.assertIn("break_after", texte)
+        self.assertEqual(vue_scene(scene)["compteurs"]["coupures_ignorees"], scene.coupures_ignorees)
 
     def test_max_entities(self) -> None:
         s = self.analyser(max_entities=2)

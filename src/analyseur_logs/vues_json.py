@@ -203,6 +203,7 @@ def vue_scene(scene: Any) -> Dict[str, Any]:
             "positions_incompletes": scene.positions_incompletes,
             "entites_ignorees": scene.entites_ignorees,
             "positions_ignorees": scene.positions_ignorees,
+            "coupures_ignorees": scene.coupures_ignorees,
             "cones_incomplets": scene.cones_incomplets,
             "cones_ignores": scene.cones_ignores,
         },

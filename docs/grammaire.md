@@ -377,7 +377,7 @@ Rattachement, dans l'ordre des dates : la réponse va au cône **en attente** qu
 
 Une position dont l'identifiant ou une coordonnée lue est absent ou invalide (`null`, §3) est ignorée et comptée (« positions incomplètes ») ; de même pour un cône (« cônes incomplets »). Les entrées sont lues dans l'ordre des dates sur l'ensemble des fichiers (tri global, désordre rattrapé), avec `--from` / `--to`.
 
-Réduction : pour chaque entité, des cases de temps dont on garde le premier point, le dernier et les extrêmes de x, y et z (toujours des **points réels**, jamais des moyennes) ; quand une entité dépasse `max_points`, la largeur des cases double et les cases voisines fusionnent. Une coupure (`break_after`) n'est jamais effacée. Mémoire bornée quel que soit le volume lu.
+Réduction : pour chaque entité, des cases de temps dont on garde le premier point, le dernier et les extrêmes de x, y et z (toujours des **points réels**, jamais des moyennes) ; quand une entité dépasse `max_points`, la largeur des cases double et les cases voisines fusionnent. La réduction garde les coupures (`break_after`), sauf si elles sont si nombreuses qu'elles dépassent `max_points` à elles seules (`break_after` plus court que la période des positions) : les `max_points ÷ 16` premiers morceaux restent séparés, la suite est tracée d'un seul trait et le bilan annonce « coupure(s) ignorée(s) ». Mémoire bornée quel que soit le volume lu.
 
 Exemple (`profiles/trajectoires-exemple.json`, format de ligne inventé) :
 

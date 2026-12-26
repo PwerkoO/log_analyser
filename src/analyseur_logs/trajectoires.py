@@ -8,7 +8,9 @@ Mémoire bornée :
 - `Reduction` garde au plus `max_points` **points réels** par entité, quel que soit le nombre de positions : des
   cases de temps dont on garde le premier, le dernier et les extrêmes de x, y et z ; quand il y a trop de points, la
   largeur des cases double et les cases voisines fusionnent. Une coupure (silence plus long que `break_after`)
-  commence une nouvelle case : elle n'est jamais effacée par la réduction.
+  commence un nouveau morceau, que la réduction ne fusionne pas avec le précédent. Seule exception : des morceaux
+  si nombreux qu'ils dépassent `max_points` à eux seuls (`break_after` plus court que la période des positions).
+  Les `max_points // 16` premiers sont gardés, la suite est raccordée en un seul et `coupures_ignorees` le dit.
 - au plus `max_entities` entités et `max_cones` cônes ; le reste est compté, jamais gardé.
 - réponses des cônes (`cones.results`) : seuls les cônes encore en attente sont indexés par leur id, ceux joués depuis
   moins de max(`within`, `display`) ; les plus anciens sont purgés au fil du flux trié.
@@ -57,11 +59,18 @@ class Reduction:
             raise ValueError("max_points doit valoir au moins 8 (huit rôles par case)")
         self.max_points = max_points
         self.largeur = largeur
+        # une case garde au plus 8 points : ces morceaux prennent au plus la moitié de `max_points`, le reste
+        # donne du détail à la fin de la trajectoire
+        self.segments_max = max(1, max_points // 16)
+        self.raccorde = False  # vrai : les prochaines positions vont toutes dans le dernier morceau gardé
         self._cases = []  # type: List[Tuple[int, int, List[Point]]]   # (segment, numéro de case, rôles)
         self._gardes = 0
 
-    def ajouter(self, point: Point) -> None:
-        """Ajoute une position ; les dates arrivent dans l'ordre (flux trié)."""
+    def ajouter(self, point: Point) -> int:
+        """Ajoute une position ; les dates arrivent dans l'ordre (flux trié), les morceaux sont numérotés de 1 en 1.
+
+        Rend le nombre de coupures que cet ajout a obligé à effacer (0, sauf une fois au plus par entité) : le
+        numéro du dernier morceau est alors `segments_max`, à utiliser pour toutes les positions suivantes."""
         segment, numero = point[6], point[0] // self.largeur
         if self._cases and self._cases[-1][0] == segment and self._cases[-1][1] == numero:
             seg, num, roles = self._cases[-1]
@@ -72,9 +81,26 @@ class Reduction:
         else:
             self._cases.append((segment, numero, [point] * 8))
             self._gardes += 1
+        perdues = 0
         while self._gardes > self.max_points:
-            if not self._doubler():
-                break  # plus de segments que de points permis : rien ne fusionne plus
+            if not self._doubler():  # une case par morceau, et encore trop de points
+                perdues += self._raccorder()
+        return perdues
+
+    def _raccorder(self) -> int:
+        """Réunit les morceaux à partir du `segments_max`-ième en un seul ; rend le nombre de coupures effacées."""
+        dernier, avant = self.segments_max, len(self._cases)
+        cases = self._cases[: dernier - 1]
+        for _, numero, roles in self._cases[dernier - 1 :]:
+            roles = [p[:6] + (dernier,) for p in roles]
+            if cases and cases[-1][:2] == (dernier, numero):
+                cases[-1] = (dernier, numero, _fusionner(cases[-1][2], roles))
+            else:
+                cases.append((dernier, numero, roles))
+        self._cases = cases
+        self._gardes = sum(_distincts(roles) for _, _, roles in cases)
+        self.raccorde = True
+        return avant - dernier
 
     def _doubler(self) -> bool:
         """Double la largeur des cases (autant de fois qu'il faut) jusqu'à fusionner des cases voisines ; faux s'il
@@ -151,6 +177,7 @@ class Scene:
     positions_incompletes: int = 0  # coordonnée ou identifiant absent ou invalide
     entites_ignorees: int = 0  # au-delà de max_entities
     positions_ignorees: int = 0  # positions de ces entités
+    coupures_ignorees: int = 0  # silences qui ne coupent plus : trop de morceaux pour max_points
     cones_incomplets: int = 0
     cones_ignores: int = 0  # au-delà de max_cones
     fenetre_resultats: Optional[float] = None  # secondes ; None : pas de section `results`
@@ -258,8 +285,13 @@ class Collecteur:
             entite = self._entites[nom] = Entite(nom, Reduction(self.param.max_points), debut=t)
             self.scene.entites.append(entite)
         if entite.dernier is None or (self._coupure is not None and t - entite.dernier > self._coupure):
-            entite.segments += 1
-        entite.reduction.ajouter((t, float(x), float(y), float(z), fichier, ligne, entite.segments))
+            if entite.reduction.raccorde:
+                self.scene.coupures_ignorees += 1
+            else:
+                entite.segments += 1
+        perdues = entite.reduction.ajouter((t, float(x), float(y), float(z), fichier, ligne, entite.segments))
+        entite.segments -= perdues
+        self.scene.coupures_ignorees += perdues
         entite.positions += 1
         entite.fin = entite.dernier = t
         distance = (float(x) ** 2 + float(y) ** 2) ** 0.5

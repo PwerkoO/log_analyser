@@ -1218,6 +1218,11 @@ def lignes_bilan_trajectoires(scene: Any, bilan: Bilan) -> List[str]:
             scene.entites_ignorees,
             "entité(s) au-delà de max_entities ignorée(s) (%d position(s))" % scene.positions_ignorees,
         ),
+        (
+            scene.coupures_ignorees,
+            "coupure(s) ignorée(s), trop nombreuses pour max_points : la fin des trajectoires concernées est tracée "
+            "d'un seul trait (break_after est sans doute plus court que la période des positions)",
+        ),
         (scene.cones_incomplets, "cône(s) incomplet(s) ignoré(s) (angle ou type absent ou invalide)"),
         (scene.cones_ignores, "cône(s) au-delà de max_cones ignoré(s)"),
     ):
