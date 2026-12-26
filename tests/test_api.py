@@ -109,6 +109,20 @@ class TestRoutes(Base):
         self.assertEqual(donnees["parent"], os.path.dirname(self.tmp.name))
         self.assertIsNone(self.appeler("GET", "/api/dossier", chemin="/").donnees["parent"])
 
+    def test_fichiers(self) -> None:
+        with open(os.path.join(self.tmp.name, "a.log"), "w") as f:
+            f.write("x\n")
+        absent = os.path.join(self.tmp.name, "absent.log")
+        reponse = self.appeler("POST", "/api/fichiers", {"files": [self.tmp.name, absent], "recursive": False})
+        self.assertEqual(reponse.code, 200)
+        self.assertEqual((reponse.donnees["nombre"], reponse.donnees["octets"]), (1, 2))
+        self.assertEqual(reponse.donnees["problemes"], [{"ligne": absent, "message": "introuvable"}])
+        self.assertEqual(self.appeler("POST", "/api/fichiers", {"files": [SIMPLE]}).donnees["nombre"], 1)
+
+    def test_fichiers_erreurs(self) -> None:
+        for corps in (None, [], {"files": "a.log"}, {"files": [3]}, {"files": [], "recursive": "oui"}):
+            self.assertEqual(self.appeler("POST", "/api/fichiers", corps).code, 400, corps)
+
     def test_dossier_erreurs(self) -> None:
         self.assertEqual(self.appeler("GET", "/api/dossier", chemin=os.path.join(self.tmp.name, "absent")).code, 404)
         self.assertEqual(self.appeler("GET", "/api/dossier", chemin=SIMPLE).code, 400)

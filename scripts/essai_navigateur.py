@@ -115,6 +115,7 @@ IDS_UTILISES = {
     "preanalyse": ["pa-controles", "pa-lancer", "pa-verdict", "pa-lignes", "pa-rapport", "pa-exporter-retour"],
     "regles": ["rg-etat", "rg-modifie", "rg-appliquer", "rg-enregistrer", "rg-messages", "rg-liste"],
     "trajectoires": ["traj-lancer", "traj-messages", "v3-mesures", "v3-temps"],
+    "accueil": ["jeu", "jeu-resume", "resume-modifier", "ac-bilan", "ac-fichiers", "ac-problemes", "ac-resultats"],
 }
 
 
@@ -260,6 +261,26 @@ def scenario_trajectoires(ctx: Contexte) -> None:
     ctx.capture("trajectoires-vue")
 
 
+def scenario_accueil(ctx: Contexte) -> None:
+    # Dernier scénario : les onglets précédents ont laissé leur résultat dans « Derniers résultats ».
+    absent = os.path.join(ctx.logs, "absent.log")
+    ctx.formulaire("exemple", [os.path.join(ctx.logs, "simple.log"), os.path.join(ctx.logs, "rafale.log"), absent])
+    ctx.onglet("recherche")
+    ctx.verifier(ctx.js("$('jeu').hidden && !$('jeu-resume').hidden"), "hors de l'accueil : formulaire replié")
+    ctx.js("$('resume-modifier').click(); 1")
+    ctx.verifier(ctx.js("!$('onglet-accueil').hidden && !$('jeu').hidden"), "« Modifier » ramène à l'accueil")
+    bilan = ctx.attendre("$('ac-bilan').textContent.indexOf('2 fichiers') === 0 && $('ac-bilan').textContent")
+    ctx.verifier(str(bilan).startswith("2 fichiers · "), "inventaire : nombre et taille", bilan)
+    ctx.verifier(ctx.js("$('ac-fichiers').children.length") == 2, "deux fichiers listés")
+    probleme = ctx.js("$('ac-problemes').textContent")
+    ctx.verifier("absent.log : introuvable" in str(probleme), "ligne introuvable signalée", probleme)
+    resultats = ctx.js("Array.from(document.querySelectorAll('#ac-resultats .ac-resultat:not(.vide)'))"
+                       ".map(function (b) { return b.dataset.aller; })")
+    ctx.verifier(isinstance(resultats, list) and {"recherche", "anomalies", "preanalyse"} <= set(resultats),
+                 "derniers résultats des onglets lancés", resultats)
+    ctx.capture("accueil")
+
+
 SCENARIOS = {
     "demarrage": scenario_demarrage,
     "recherche": scenario_recherche,
@@ -268,6 +289,7 @@ SCENARIOS = {
     "preanalyse": scenario_preanalyse,
     "regles": scenario_regles,
     "trajectoires": scenario_trajectoires,
+    "accueil": scenario_accueil,
 }   # type: Dict[str, Callable[[Contexte], None]]
 
 

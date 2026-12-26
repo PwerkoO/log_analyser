@@ -93,7 +93,7 @@ class TestCoherencePage(unittest.TestCase):
         # Une aide vide retirée de la grille décalait tout le formulaire d'une colonne (essai du 2026-12-21).
         self.assertRegex(style, r"\.grille \.aide:empty\s*\{[^}]*display:\s*block")
         # Chaque aide de la page Recherche suit une case vide : quatre cellules par champ dans la grille.
-        recherche = self.page.split('<div id="onglet-recherche">')[1].split('<div class="ligne actions">')[0]
+        recherche = self.page.split('<div id="onglet-recherche" hidden>')[1].split('<div class="ligne actions">')[0]
         aides = re.findall(r'(.{13})<p class="aide" data-champ=', recherche)
         self.assertGreater(len(aides), 5)
         self.assertEqual([a for a in aides if a != "<span></span>"], [])
@@ -113,7 +113,7 @@ class TestCoherencePage(unittest.TestCase):
         from analyseur_logs.config import OPERATEURS_FEUILLE
         regles = self.scripts["regles.js"]
         self.assertIn('data-onglet="regles"', self.page)
-        self.assertIn('var ONGLETS = ["recherche", "anomalies", "preanalyse", "trajectoires", "regles"];', self.script)
+        self.assertIn('var ONGLETS = ["accueil", "recherche", "anomalies", "preanalyse", "trajectoires", "regles"];', self.script)
         self.assertIn('window.Regles.ouvrir(false)', self.script)
         for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(interdit, regles)
@@ -148,6 +148,19 @@ class TestCoherencePage(unittest.TestCase):
                       'quoi: "preanalyse-html"'):
             self.assertIn(route, pa + self.page)
         self.assertNotIn("forbidden", pa)   # types de contrôle : textes prêts du serveur
+
+    def test_onglet_accueil_branche(self) -> None:
+        import re
+        ac = self.scripts["accueil.js"]
+        self.assertIn('data-onglet="accueil"', self.page)
+        self.assertIn('<script src="/statique/accueil.js" defer></script>', self.page)
+        self.assertIn('"accueil"', self.script)              # liste des onglets d'app.js
+        self.assertIn("window.Accueil.noter(", self.script)   # fin du suivi commun (app.js)
+        self.assertIn('"/api/fichiers"', ac)
+        for interdit in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+            self.assertNotIn(interdit, ac)
+        for nom in re.findall(r'data-aller="([a-z]+)"', self.page):   # raccourcis vers des onglets existants
+            self.assertIn('id="onglet-%s"' % nom, self.page)
 
     def test_bandeau_d_avertissements(self) -> None:
         self.assertIn('id="avertissements"', self.page)

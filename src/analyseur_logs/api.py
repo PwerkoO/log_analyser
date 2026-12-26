@@ -8,6 +8,7 @@ Routes :
   GET  /api/profils                  profils retrouvables par leur nom (SENTINELLE_PROFILS)
   POST /api/profil                   {"profile": nom ou chemin} -> profil vérifié, ou erreurs
   GET  /api/dossier?chemin=          contenu d'un dossier (dossiers puis fichiers, taille, date)
+  POST /api/fichiers                 {files, recursive} -> fichiers dépliés (taille, date), total, problèmes par ligne
   POST /api/recherche                formulaire de recherche -> travail lancé (202), ou erreurs (400), ou occupé (409)
   GET  /api/travail                  état du travail courant (progression, messages, résultat)
   POST /api/travail/annuler          demande l'arrêt du travail courant
@@ -52,6 +53,7 @@ from analyseur_logs.detection import decoder_detection
 from analyseur_logs.edition_profil import (Conflit, ErreurEdition, cible_modifiable, depuis_editeur, enregistrer,
                                            recomposer)
 from analyseur_logs.export_fichier import ErreurExport, ecrire_sans_ecraser, nom_horodate
+from analyseur_logs.inventaire import inventorier
 from analyseur_logs.demandes import (SOURCE_FORMULAIRE, formulaire_anomalies, formulaire_fichiers, formulaire_preanalyse,
                                      formulaire_recherche, lire_date)
 from analyseur_logs.ordre import Progression, Reglages
@@ -136,6 +138,7 @@ class Api:
             ("GET", "/api/profils"): self.profils,
             ("POST", "/api/profil"): self.profil,
             ("GET", "/api/dossier"): self.dossier,
+            ("POST", "/api/fichiers"): self.fichiers,
             ("POST", "/api/recherche"): self.recherche,
             ("GET", "/api/travail"): self.travail,
             ("POST", "/api/travail/annuler"): self.annuler,
@@ -215,6 +218,16 @@ class Api:
 
     def _accueil(self) -> str:
         return self.env.get("HOME") or os.getcwd()
+
+    def fichiers(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
+        """Inventaire des lignes « Fichiers » du formulaire, pour l'accueil (rien n'est lu dans les logs)."""
+        lignes = corps.get("files") if isinstance(corps, dict) else None
+        recursif = corps.get("recursive", False) if isinstance(corps, dict) else False
+        if not isinstance(lignes, list) or not all(isinstance(l, str) for l in lignes):
+            return _message(400, "files : liste de chemins attendue")
+        if not isinstance(recursif, bool):
+            return _message(400, "recursive : vrai ou faux attendu")
+        return Reponse(200, inventorier(lignes, recursif))
 
     def dossier(self, parametres: Mapping[str, List[str]], corps: Any) -> Reponse:
         demande = (parametres.get("chemin") or [""])[0].strip() or self._accueil()

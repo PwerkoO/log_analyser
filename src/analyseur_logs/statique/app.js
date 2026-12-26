@@ -393,7 +393,7 @@ function majResume() {
   zone.title = fichiers.join("\n");
 }
 
-var ONGLETS = ["recherche", "anomalies", "preanalyse", "trajectoires", "regles"];
+var ONGLETS = ["accueil", "recherche", "anomalies", "preanalyse", "trajectoires", "regles"];
 
 function ongletActif() {
   return ONGLETS.filter(function (nom) { return !$("onglet-" + nom).hidden; })[0] || "recherche";
@@ -494,10 +494,22 @@ function afficherTravail(travail) {
   travail.avertissements.forEach(function (m) { messages.appendChild(element("p", m, "avertissement")); });
   if (travail.statut === "erreur") { replierJeu(false); }   // corriger le profil, les fichiers ou la période
   if (enCours || !travail.resultat) { return; }
+  noterResultat(travail);
   if (travail.nature === "trajectoires") { montrerTrajectoires(travail); }
   else if (travail.nature === "anomalies") { if (window.Anomalies) { window.Anomalies.montrer(travail); } }
   else if (travail.nature === "preanalyse") { if (window.Preanalyse) { window.Preanalyse.montrer(travail); } }
   else { montrerResultat(travail.resultat); }
+}
+
+// Une ligne pour le cadre « Derniers résultats » de l'Accueil : la première phrase du bilan du travail.
+function noterResultat(travail) {
+  if (!window.Accueil) { return; }
+  var res = travail.resultat;
+  var texte = travail.nature === "preanalyse" ? res.verdict : (res.bilan && res.bilan[0]);
+  // un verdict de pré-analyse arrêtée le dit déjà (« non conclue »)
+  if (texte && travail.statut === "annule" && travail.nature !== "preanalyse") { texte += " (analyse arrêtée)"; }
+  // numéro + durée : après un redémarrage du serveur, les numéros repartent à 1
+  window.Accueil.noter(travail.nature, travail.numero + "/" + travail.ecoule, texte, $("profil").value.trim());
 }
 
 function montrerTrajectoires(travail) {
@@ -528,6 +540,10 @@ function choisirOnglet(nom) {
     if (actif) { $("titre-onglet").textContent = b.textContent.trim(); }   // titre de la barre du haut
   });
   ONGLETS.forEach(function (n) { $("onglet-" + n).hidden = n !== nom; });
+  // Formulaire commun : déplié sur l'Accueil ; ailleurs replié en une ligne (« Modifier » ramène à l'Accueil,
+  // une erreur sur le profil, les fichiers ou la période le déplie sur place).
+  replierJeu(nom !== "accueil");
+  if (nom === "accueil" && window.Accueil) { window.Accueil.ouvrir(); }
   document.body.classList.toggle("mode-traj", nom === "trajectoires");   // pleine hauteur, sans défilement
   if (nom === "trajectoires" && window.Trajectoires) { window.Trajectoires.rafraichir(); }
   if (nom === "regles" && window.Regles) { window.Regles.ouvrir(false); }   // profil du formulaire commun
@@ -676,7 +692,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
   $("traj-lancer").addEventListener("click", lancerTrajectoires);
-  $("resume-modifier").addEventListener("click", function () { replierJeu(false); $("profil").focus(); });
+  $("resume-modifier").addEventListener("click", function () { choisirOnglet("accueil"); $("profil").focus(); });
   $("resume-lire").addEventListener("click", function () {
     var actif = ongletActif();
     if (actif === "trajectoires") { lancerTrajectoires(); }
@@ -695,7 +711,7 @@ document.addEventListener("DOMContentLoaded", function () {
   });
   var ongletRetenu = null;
   try { ongletRetenu = localStorage.getItem(CLE_MEMOIRE + ".onglet"); } catch (e) { ongletRetenu = null; }
-  if (ongletRetenu && ongletRetenu !== "recherche" && ONGLETS.indexOf(ongletRetenu) >= 0) { choisirOnglet(ongletRetenu); }
+  choisirOnglet(ongletRetenu && ONGLETS.indexOf(ongletRetenu) >= 0 ? ongletRetenu : "accueil");
   $("annuler").addEventListener("click", function () {
     $("annuler").disabled = true;
     poster("/api/travail/annuler", {}).catch(function (e) { $("progression").textContent = e.message; });

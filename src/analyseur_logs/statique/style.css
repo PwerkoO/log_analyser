@@ -430,3 +430,30 @@ textarea.code { width: 100%; font: 13px/1.45 var(--mono); }
 .pa-cas td { width: 1%; }
 .pa-cas td.pa-cas-texte { width: auto; white-space: normal; }
 .pa-entree { max-height: 40vh; margin-top: 8px; }
+
+/* ---------- Onglet Accueil : fichiers choisis et derniers résultats côte à côte, raccourcis dessous ---------- */
+.ac-grille { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 1000px) { .ac-grille { grid-template-columns: 1fr; } }
+.ac-grille .carte { margin: 0; }
+.ac-grille h2 { margin: 0; }
+.ac-bilan { margin: 8px 0 4px; font: 600 15px/1.4 var(--mono); }
+.ac-fichiers { list-style: none; margin: 0; padding: 0; }
+.ac-fichier { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--bord);
+              font: 13px/1.4 var(--mono); }
+.ac-fichier:last-child { border-bottom: 0; }
+.ac-chemin { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-dossier { margin-left: 8px; color: var(--discret); }
+.ac-fichier .discret { flex: none; font-size: 12px; }
+#ac-problemes p { margin: 4px 0 0; font-size: 13px; }
+.ac-resultats { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+button.ac-resultat { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px;
+                     background: var(--champ); border-radius: 6px; }
+.ac-resultat-tete { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.ac-resultat-onglet { font: 600 11px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.ac-resultat-texte { font-size: 13px; overflow-wrap: anywhere; }
+.ac-resultat.vide .ac-resultat-onglet, .ac-resultat.vide .ac-resultat-texte { color: var(--discret); }
+.ac-raccourcis { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 12px; }
+button.ac-raccourci { text-align: left; display: flex; flex-direction: column; gap: 4px; padding: 12px 14px;
+                      background: var(--carte); border-radius: 6px; }
+.ac-raccourci strong { color: var(--texte); }
+.ac-raccourci span { font-size: 13px; color: var(--discret); }

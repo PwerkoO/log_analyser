@@ -10,6 +10,7 @@
 <script src="/statique/regles.js" defer></script>
 <script src="/statique/anomalies.js" defer></script>
 <script src="/statique/preanalyse.js" defer></script>
+<script src="/statique/accueil.js" defer></script>
 </head>
 <body>
 <nav class="menu" aria-label="Écrans">
@@ -18,7 +19,8 @@
     <span>Sentinelle</span>
   </div>
   <div class="onglets" role="tablist" aria-orientation="vertical" id="onglets">
-    <button class="onglet actif" type="button" role="tab" aria-selected="true" data-onglet="recherche" title="Recherche"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span>Recherche</span></button>
+    <button class="onglet actif" type="button" role="tab" aria-selected="true" data-onglet="accueil" title="Accueil"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Accueil</span></button>
+    <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="recherche" title="Recherche"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><span>Recherche</span></button>
     <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="anomalies" title="Anomalies"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 5-8 4 5"/></svg><span>Anomalies</span></button>
     <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="preanalyse" title="Pré-analyse"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 3l8 4v5c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V7z"/></svg><span>Pré-analyse</span></button>
     <button class="onglet" type="button" role="tab" aria-selected="false" data-onglet="trajectoires" title="Trajectoires"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 12l6-4"/><circle cx="12" cy="12" r="1.5"/></svg><span>Trajectoires</span></button>
@@ -33,7 +35,7 @@
 
 <div class="contenu">
 <header class="barre">
-  <h1 id="titre-onglet">Recherche</h1>
+  <h1 id="titre-onglet">Accueil</h1>
   <span class="espace"></span>
   <span id="connexion" class="etat-connexion" role="status">connexion…</span>
 </header>
@@ -100,7 +102,33 @@
     <p class="aide" data-champ="to"></p>
   </section>
 
-  <div id="onglet-recherche">
+  <div id="onglet-accueil">
+  <div class="ac-grille">
+    <section class="carte" aria-labelledby="ac-titre-fichiers">
+      <div class="ligne">
+        <h2 id="ac-titre-fichiers">Fichiers choisis</h2>
+        <span class="espace"></span>
+        <button id="ac-verifier" type="button">Vérifier les fichiers</button>
+      </div>
+      <p id="ac-bilan" class="ac-bilan" role="status"></p>
+      <ul id="ac-fichiers" class="ac-fichiers"></ul>
+      <div id="ac-problemes"></div>
+    </section>
+    <section class="carte" aria-labelledby="ac-titre-resultats">
+      <h2 id="ac-titre-resultats">Derniers résultats</h2>
+      <ul id="ac-resultats" class="ac-resultats"></ul>
+    </section>
+  </div>
+  <nav class="ac-raccourcis" aria-label="Aller à un onglet">
+    <button type="button" class="ac-raccourci" data-aller="recherche"><strong>Recherche</strong><span>Retrouver des entrées par expression, règle ou champ</span></button>
+    <button type="button" class="ac-raccourci" data-aller="anomalies"><strong>Anomalies</strong><span>Rafales et séquences manquantes des fenêtres et séquences du profil</span></button>
+    <button type="button" class="ac-raccourci" data-aller="preanalyse"><strong>Pré-analyse</strong><span>Verdicts OK / KO des contrôles du profil</span></button>
+    <button type="button" class="ac-raccourci" data-aller="trajectoires"><strong>Trajectoires</strong><span>Positions et cônes en 3D, rejouables</span></button>
+    <button type="button" class="ac-raccourci" data-aller="regles"><strong>Règles</strong><span>Lire, modifier et tester les règles du profil</span></button>
+  </nav>
+  </div>
+
+  <div id="onglet-recherche" hidden>
   <section class="carte" aria-label="Recherche">
     <div class="grille">
       <label for="regex">Expression régulière</label>
