@@ -11,7 +11,8 @@ import unittest
 from typing import List, Optional
 from unittest import mock
 
-from analyseur_logs.signaux import ArretSignal, arret_sur_signal
+from analyseur_logs import parallele
+from analyseur_logs.signaux import ArretSignal, arret_sur_signal, signaux_differes
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXEMPLE = os.path.join(RACINE, "profiles", "exemple.json")
@@ -98,6 +99,72 @@ class TestArretSignal(unittest.TestCase):
     def test_pas_une_exception(self) -> None:
         self.assertFalse(issubclass(ArretSignal, Exception))  # le filet `except Exception` ne l'avale pas
         self.assertTrue(issubclass(ArretSignal, BaseException))
+
+
+class TestSignauxDifferes(unittest.TestCase):
+    def test_leve_a_la_sortie_du_bloc(self) -> None:
+        etapes = []  # type: List[str]
+        with self.assertRaises(ArretSignal) as ctx:
+            with arret_sur_signal():
+                with signaux_differes():
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    etapes.append("bloc terminé")
+                etapes.append("jamais atteint")
+        self.assertEqual(etapes, ["bloc terminé"])
+        self.assertEqual(ctx.exception.numero, signal.SIGTERM)
+
+    def test_sans_signal_puis_signal_normal(self) -> None:
+        with self.assertRaises(ArretSignal):
+            with arret_sur_signal():
+                with signaux_differes():
+                    pass
+                envoyer(signal.SIGTERM)  # le report ne dure que le bloc
+
+    def test_erreur_du_bloc_et_signal(self) -> None:
+        with self.assertRaises(ArretSignal) as ctx:
+            with arret_sur_signal():
+                with signaux_differes():
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    raise OSError("lancement impossible")
+        self.assertIsInstance(ctx.exception.__context__, OSError)
+
+    def test_sans_arret_sur_signal_ne_fait_rien(self) -> None:
+        avant = signal.getsignal(signal.SIGTERM)
+        with signaux_differes():
+            self.assertEqual(signal.getsignal(signal.SIGTERM), avant)
+
+    def test_thread_secondaire_ne_reporte_pas_ceux_du_principal(self) -> None:
+        entre, sortir = threading.Event(), threading.Event()
+
+        def travail() -> None:
+            with signaux_differes():
+                entre.set()
+                sortir.wait(10)
+
+        t = threading.Thread(target=travail)
+        with self.assertRaises(ArretSignal):
+            with arret_sur_signal():
+                t.start()
+                entre.wait(10)
+                try:
+                    envoyer(signal.SIGTERM)
+                finally:
+                    sortir.set()
+                    t.join()
+
+    def test_fils_lance_toujours_connu_du_parent(self) -> None:
+        """Signal pendant le lancement d'un fils : il est dans la liste des fils à arrêter avant l'exception."""
+
+        class Fils:
+            def start(self) -> None:
+                os.kill(os.getpid(), signal.SIGTERM)
+
+        ctx = mock.Mock(Process=lambda **_: Fils())
+        ouvriers = []  # type: List[object]
+        with self.assertRaises(ArretSignal):
+            with arret_sur_signal():
+                parallele._lancer(ctx, 3, (), [], None, None, ouvriers)
+        self.assertEqual(len(ouvriers), 1)  # et les suivants ne sont pas lancés
 
 
 def lignes(n: int) -> bytes:

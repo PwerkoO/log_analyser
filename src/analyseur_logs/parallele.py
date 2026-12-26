@@ -45,6 +45,7 @@ from analyseur_logs.parser import Statistiques
 from analyseur_logs.preanalyse import CalculPreanalyse, DemandePreanalyse
 from analyseur_logs.execution import CalculExecution, DemandeExecution
 from analyseur_logs.recherche import DemandeRecherche, Recherche
+from analyseur_logs.signaux import signaux_differes
 from analyseur_logs.stats import CalculStats, DemandeStats
 from analyseur_logs.suites import DossierSession, ErreurProcessus, ErreurTri
 
@@ -201,8 +202,9 @@ def _lancer(
     try:
         for _ in range(nombre):
             ouvrier = ctx.Process(target=_ouvrier, args=(initargs, chemins, prochain, resultats), daemon=True)
-            ouvrier.start()
-            ouvriers.append(ouvrier)
+            with signaux_differes():  # coupé en plein lancement, le fils écrirait une trace et resterait inconnu
+                ouvrier.start()
+                ouvriers.append(ouvrier)
     except OSError as e:
         raise ErreurProcessus("impossible de lancer les processus d'analyse (%s) : essayez --processes 1" % e)
 

@@ -40,6 +40,32 @@ def signaux_d_arret() -> Sequence[int]:
     return [n for n in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGHUP", None)) if n is not None]
 
 
+class _Report:
+    """État de `signaux_differes` ; lu et écrit par le thread principal seulement."""
+
+    actif = False
+    recu = None  # type: Optional[int]
+
+
+@contextlib.contextmanager
+def signaux_differes() -> Iterator[None]:
+    """Dans le bloc, un signal d'arrêt est retenu ; `ArretSignal` n'est levée qu'à la sortie.
+
+    Pour une suite d'étapes à ne pas couper en deux, courte : lancer un processus fils et le noter. Sans effet
+    hors du thread principal ou sans `arret_sur_signal` autour."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    _Report.actif = True
+    try:
+        yield
+    finally:
+        _Report.actif = False
+        recu, _Report.recu = _Report.recu, None
+        if recu is not None:
+            raise ArretSignal(recu)
+
+
 @contextlib.contextmanager
 def arret_sur_signal(signaux: Optional[Sequence[int]] = None) -> Iterator[None]:
     """Dans le bloc, ces signaux lèvent `ArretSignal` dans le thread principal.
@@ -57,6 +83,9 @@ def arret_sur_signal(signaux: Optional[Sequence[int]] = None) -> Iterator[None]:
     def gestionnaire(numero: int, cadre: Any) -> None:
         for n in numeros:
             signal.signal(n, signal.SIG_IGN)
+        if _Report.actif:
+            _Report.recu = numero
+            return
         raise ArretSignal(numero)
 
     try:
