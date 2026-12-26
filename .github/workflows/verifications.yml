@@ -1,0 +1,26 @@
+# Même commande que sur le poste : python3 scripts/check.py
+name: Vérifications
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verifications-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12.7"   # version exacte de la VM cible
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python scripts/check.py --ci
+      - run: python scripts/construire_pyz.py   # la livraison se construit toujours

@@ -111,6 +111,6 @@ modules de la bibliothèque standard utilisés, pour l'audit ; l'outil n'ouvre j
 
 ## Développement
 
-`python3 scripts/check.py` (syntaxe 3.12, compilation, tests `unittest`), sous Python 3.12 (voir `CLAUDE.md` pour le
+`python3 scripts/check.py` (syntaxe 3.12, compilation, `ruff`, `mypy`, tests `unittest`), sous Python 3.12 (voir `CLAUDE.md` pour le
 build autonome 3.12.7). Les logs d'exemple sont fictifs
 (`tests/fixtures/`, générés par `scripts/generer_fixtures.py`).

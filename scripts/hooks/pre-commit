@@ -1,9 +1,9 @@
 #!/bin/sh
-# Lance scripts/check.py avant un commit qui touche au code Python.
+# Lance scripts/check.py avant un commit, sauf si seuls des textes sans test sont touchés.
 # Activation (une fois par clone) : git config core.hooksPath scripts/hooks
 # Contournement ponctuel : git commit --no-verify
 
-if ! git diff --cached --name-only | grep -Eq '(\.py|^sentinelle)$'; then
+if ! git diff --cached --name-only | grep -Evq '^(BACKLOG|CLAUDE|README)\.md$|^\.claude/|^docs/(auto/|idee\.md$)'; then
   exit 0
 fi
 
