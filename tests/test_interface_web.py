@@ -95,13 +95,13 @@ class TestCoherencePage(unittest.TestCase):
         # Chaque aide de la page Recherche suit une case vide : quatre cellules par champ dans la grille.
         recherche = self.page.split('<div id="onglet-recherche" hidden>')[1].split('<div class="ligne actions">')[0]
         aides = re.findall(r'(.{13})<p class="aide" data-champ=', recherche)
-        self.assertGreater(len(aides), 5)
+        self.assertGreaterEqual(len(aides), 5)
         self.assertEqual([a for a in aides if a != "<span></span>"], [])
 
     def test_formulaire_recherche_sans_noms_a_taper(self) -> None:
         # Règles et colonnes se choisissent dans des listes tirées du profil ; la condition JSON est repliée.
         self.assertRegex(self.page, r'<div id="regles" class="choix"')
-        self.assertRegex(self.page, r'<select id="dans">')
+        self.assertNotIn('id="dans"', self.page)   # « Dans le champ » retiré : la regex porte sur toute l'entrée
         self.assertRegex(self.page, r'<select id="colonnes-ajout">')
         self.assertRegex(self.page, r'<details id="avance"[^>]*>\s*<summary>Avancé</summary>\s*<div class="grille">\s*'
                                     r'<label for="condition">')

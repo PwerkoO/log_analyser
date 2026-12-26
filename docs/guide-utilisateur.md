@@ -308,13 +308,13 @@ par une règle placée après elle. Avec plusieurs règles, le disque temporaire
 ```
 
 Le critère est facultatif ; `--regex`, `--rule` et `--match` se combinent en **ET**, plusieurs `--rule` en OU.
-Sans critère, toutes les entrées sont affichées.
+Sans critère, toutes les entrées sont affichées. Pour chercher dans un seul champ, passer par `--match` :
+`--match '{"field": "level", "regex": "ERROR"}'`.
 
 | Option | Effet |
 |---|---|
 | `--regex MOTIF` | expression régulière cherchée dans toute l'entrée (lignes de suite comprises) |
 | `-i` | sans tenir compte des majuscules |
-| `--in CHAMP` | limite `--regex` à un champ (`message`, `host`...) |
 | `--rule NOM` | entrées retenues par une règle d'entrée du profil (répétable) |
 | `--match JSON` | condition libre, même syntaxe que dans le profil : `'{"field":"code","gte":500}'` |
 | `--fields A,B` | champs à afficher après `fichier:ligne` (défaut : la première ligne de l'entrée) |

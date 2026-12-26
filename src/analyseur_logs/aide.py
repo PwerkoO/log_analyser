@@ -172,8 +172,8 @@ Exemples
     sentinelle search profil.json app-*.log --rule erreur-lente --fields host,duree
   La pile d'appels complète des 5 premières exceptions :
     sentinelle search profil.json app-*.log --regex Exception --limit 5 --full
-  « timeout » (majuscules ou non) dans le champ message, pour un tableur :
-    sentinelle search profil.json app-*.log --regex timeout -i --in message --format csv > resultats.csv
+  « timeout » (majuscules ou non), pour un tableur :
+    sentinelle search profil.json app-*.log --regex timeout -i --format csv > resultats.csv
   Seulement le nombre de résultats :
     sentinelle search profil.json app-*.log --regex ERROR --count
   Tous les *.log d'un dossier (puis de ses sous-dossiers) :

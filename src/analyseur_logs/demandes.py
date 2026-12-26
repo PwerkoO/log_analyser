@@ -25,7 +25,6 @@ class Noms:
     """Nom de chaque réglage dans les messages d'erreur."""
     regex: str
     ignorer_casse: str
-    dans: str
     match: str
     regles: str
     champs: str
@@ -34,8 +33,8 @@ class Noms:
     limite: str
 
 
-NOMS_CLI = Noms("--regex", "-i", "--in", "--match", "--rule", "--fields", "--from", "--to", "--limit")
-NOMS_FORMULAIRE = Noms("regex", "ignore_case", "in", "match", "rules", "fields", "from", "to", "limit")
+NOMS_CLI = Noms("--regex", "-i", "--match", "--rule", "--fields", "--from", "--to", "--limit")
+NOMS_FORMULAIRE = Noms("regex", "ignore_case", "match", "rules", "fields", "from", "to", "limit")
 
 
 def erreur_option(option: str, message: str, source: str = SOURCE_RECHERCHE) -> ErreurConfig:
@@ -64,19 +63,18 @@ def bornes_periode(depuis: Optional[str], jusqua: Optional[str], noms: Noms = NO
     return d, j
 
 
-def critere(regex: Optional[str], ignorer_casse: bool, dans: Optional[str], match_texte: Optional[str],
+def critere(regex: Optional[str], ignorer_casse: bool, match_texte: Optional[str],
             noms: Noms = NOMS_CLI) -> Optional[Dict[str, Any]]:
-    """Nœud de matcher combinant la regex (avec champ et casse) et la condition JSON (en ET) ; None si aucun."""
+    """Nœud de matcher combinant la regex (sur tout le texte de l'entrée, avec la casse) et la condition JSON
+    (en ET) ; None si aucun. Chercher dans un seul champ passe par la condition (`{"field": …, "regex": …}`)."""
     noeuds = []  # type: List[Dict[str, Any]]
     if regex is not None:
         noeud = {"regex": regex}   # type: Dict[str, Any]
-        if dans is not None:
-            noeud["field"] = dans
         if ignorer_casse:
             noeud["ignore_case"] = True
         noeuds.append(noeud)
-    elif dans is not None or ignorer_casse:
-        raise erreur_option(noms.dans if dans is not None else noms.ignorer_casse, "exige %s" % noms.regex)
+    elif ignorer_casse:
+        raise erreur_option(noms.ignorer_casse, "exige %s" % noms.regex)
     if match_texte is not None:
         try:
             noeud_json = json.loads(match_texte)
@@ -88,7 +86,7 @@ def critere(regex: Optional[str], ignorer_casse: bool, dans: Optional[str], matc
     return noeuds[0] if len(noeuds) == 1 else {"all": noeuds} if noeuds else None
 
 
-def demande_recherche(regex: Optional[str] = None, ignorer_casse: bool = False, dans: Optional[str] = None,
+def demande_recherche(regex: Optional[str] = None, ignorer_casse: bool = False,
                       match_texte: Optional[str] = None, regles: Sequence[str] = (), champs: Sequence[str] = (),
                       depuis: Optional[str] = None, jusqua: Optional[str] = None, limite: Optional[int] = None,
                       compter: bool = False, noms: Noms = NOMS_CLI) -> DemandeRecherche:
@@ -96,7 +94,7 @@ def demande_recherche(regex: Optional[str] = None, ignorer_casse: bool = False, 
 
     `limite` est le nombre de résultats voulus : la demande en garde un de plus par fichier, pour savoir
     s'il en restait d'autres (« limite atteinte »)."""
-    noeud = critere(regex, ignorer_casse, dans, match_texte, noms)
+    noeud = critere(regex, ignorer_casse, match_texte, noms)
     debut, fin = bornes_periode(depuis, jusqua, noms)
     return DemandeRecherche(match=noeud, regles=tuple(regles), champs=tuple(champs), depuis=debut, jusqua=fin,
                             limite=limite + 1 if limite is not None else None, compter=compter)
@@ -115,8 +113,7 @@ def traduire_chemins(erreur: ErreurConfig, noms: Noms, match_donne: bool, regex_
             chemin = "match" + chemin[len("match.all[0]"):]   # all[0] : le nœud construit à partir de la regex
         elif match_donne:
             return noms.match + chemin[len("match"):]
-        return noms.dans if chemin.endswith(".field") else noms.ignorer_casse if chemin.endswith(".ignore_case") \
-            else noms.regex
+        return noms.ignorer_casse if chemin.endswith(".ignore_case") else noms.regex
     return ErreurConfig(erreur.source, [ErreurValidation(option(e.chemin), e.message) for e in erreur.erreurs],
                         erreur.tronque)
 
@@ -170,7 +167,7 @@ def _booleen(donnees: Mapping[str, Any], cle: str, erreurs: List[ErreurValidatio
 
 def formulaire_recherche(donnees: Any) -> FormulaireRecherche:
     """Corps JSON de l'interface -> `FormulaireRecherche` ; `ErreurConfig` (source « formulaire ») qui nomme
-    chaque champ fautif. Clés : `profile`, `files`, `recursive`, `regex`, `ignore_case`, `in`, `match`,
+    chaque champ fautif. Clés : `profile`, `files`, `recursive`, `regex`, `ignore_case`, `match`,
     `rules`, `fields`, `from`, `to`, `limit`, `count`."""
     if not isinstance(donnees, dict):
         raise erreur_option("(formulaire)", "objet JSON attendu", SOURCE_FORMULAIRE)
@@ -188,12 +185,12 @@ def formulaire_recherche(donnees: Any) -> FormulaireRecherche:
     recursif = _booleen(donnees, "recursive", erreurs)
     ignorer_casse = _booleen(donnees, "ignore_case", erreurs)
     compter = _booleen(donnees, "count", erreurs)
-    regex, dans, match = _texte(donnees, "regex", erreurs), _texte(donnees, "in", erreurs), _texte(donnees, "match", erreurs)
+    regex, match = _texte(donnees, "regex", erreurs), _texte(donnees, "match", erreurs)
     regles, champs = _textes(donnees, "rules", erreurs), _textes(donnees, "fields", erreurs)
     depuis, jusqua = _texte(donnees, "from", erreurs), _texte(donnees, "to", erreurs)
     if not erreurs:
         try:
-            demande = demande_recherche(regex, ignorer_casse, dans.strip() if dans else None, match, regles, champs,
+            demande = demande_recherche(regex, ignorer_casse, match, regles, champs,
                                         depuis.strip() if depuis else None, jusqua.strip() if jusqua else None,
                                         limite, compter, NOMS_FORMULAIRE)
         except ErreurConfig as erreur:

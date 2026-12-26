@@ -13,29 +13,29 @@ def chemins(erreur: ErreurConfig) -> list:
 
 class TestCritere(unittest.TestCase):
     def test_aucun(self) -> None:
-        self.assertIsNone(critere(None, False, None, None))
+        self.assertIsNone(critere(None, False, None))
 
     def test_regex_seule_et_options(self) -> None:
-        self.assertEqual(critere("ERR", True, "message", None),
-                         {"regex": "ERR", "field": "message", "ignore_case": True})
+        self.assertEqual(critere("ERR", True, None), {"regex": "ERR", "ignore_case": True})
+        self.assertEqual(critere("ERR", False, None), {"regex": "ERR"})   # toujours tout le texte de l'entrée
 
     def test_regex_et_match_en_et(self) -> None:
-        self.assertEqual(critere("x", False, None, '{"field": "code", "gte": 500}'),
+        self.assertEqual(critere("x", False, '{"field": "code", "gte": 500}'),
                          {"all": [{"regex": "x"}, {"field": "code", "gte": 500}]})
 
-    def test_champ_ou_casse_sans_regex(self) -> None:
+    def test_casse_sans_regex(self) -> None:
         with self.assertRaises(ErreurConfig) as e:
-            critere(None, False, "message", None, NOMS_FORMULAIRE)
-        self.assertEqual(chemins(e.exception), ["in"])
+            critere(None, True, None, NOMS_FORMULAIRE)
+        self.assertEqual(chemins(e.exception), ["ignore_case"])
         with self.assertRaises(ErreurConfig) as e:
-            critere(None, True, None, None)
+            critere(None, True, None)
         self.assertEqual(chemins(e.exception), ["-i"])
         self.assertIn("--regex", e.exception.erreurs[0].message)
 
     def test_match_abime(self) -> None:
         for texte, message in (('{"field": ', "JSON mal formé"), ("[1]", "objet JSON attendu"), ("", "JSON mal formé")):
             with self.assertRaises(ErreurConfig) as e:
-                critere(None, False, None, texte, NOMS_FORMULAIRE)
+                critere(None, False, texte, NOMS_FORMULAIRE)
             self.assertEqual(chemins(e.exception), ["match"], texte)
             self.assertIn(message, e.exception.erreurs[0].message)
 
@@ -78,10 +78,10 @@ class TestTraduireChemins(unittest.TestCase):
         self.assertEqual(self.traduire("rules[1]", False, False), "rules[1]")
         self.assertEqual(self.traduire("fields[0]", False, False, NOMS_CLI), "--fields[0]")
         self.assertEqual(self.traduire("match.regex", False, True), "regex")
-        self.assertEqual(self.traduire("match.field", False, True), "in")
+        self.assertEqual(self.traduire("match.ignore_case", False, True), "ignore_case")
         self.assertEqual(self.traduire("match.field", True, False), "match.field")
         self.assertEqual(self.traduire("match.all[1].gte", True, True, NOMS_CLI), "--match.gte")
-        self.assertEqual(self.traduire("match.all[0].field", True, True, NOMS_CLI), "--in")
+        self.assertEqual(self.traduire("match.all[0].regex", True, True, NOMS_CLI), "--regex")
 
 
 class TestFormulaire(unittest.TestCase):
@@ -96,7 +96,7 @@ class TestFormulaire(unittest.TestCase):
         self.assertIsNone(f.limite)
 
     def test_complet(self) -> None:
-        f = formulaire_recherche(dict(self.BASE, regex="ERR", ignore_case=True, **{"in": "message"},
+        f = formulaire_recherche(dict(self.BASE, regex="ERR", ignore_case=True,
                                       match='{"field": "code", "gte": 500}', rules="a, b", fields=["level", ""],
                                       to="2026-10-28 12:00", limit=10, count=True, recursive=True))
         self.assertEqual(f.demande.regles, ("a", "b"))
@@ -104,10 +104,10 @@ class TestFormulaire(unittest.TestCase):
         self.assertEqual(f.demande.limite, 11)
         self.assertEqual(f.limite, 10)
         self.assertTrue(f.demande.compter and f.recursif and f.regex_donne and f.match_donne)
-        self.assertEqual(f.demande.match["all"][0], {"regex": "ERR", "field": "message", "ignore_case": True})
+        self.assertEqual(f.demande.match["all"][0], {"regex": "ERR", "ignore_case": True})
 
     def test_vides_ignores(self) -> None:
-        f = formulaire_recherche(dict(self.BASE, regex="", match="  ", **{"from": "", "in": None}))
+        f = formulaire_recherche(dict(self.BASE, regex="", match="  ", **{"from": ""}))
         self.assertIsNone(f.demande.match)
         self.assertIsNone(f.demande.depuis)
 

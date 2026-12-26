@@ -103,8 +103,7 @@ sous le champ concerné, déplie le formulaire sur place et disparaît dès qu'o
 
 ![Onglet Recherche : 4 résultats ERROR, l'entrée complète de la première ouverte](captures/recherche.png)
 
-- **Expression régulière** (« sans casse » possible), cherchée dans **toute l'entrée** ou dans un champ texte du
-  profil (**Dans le champ**).
+- **Expression régulière** (« sans casse » possible), cherchée dans **toute l'entrée**, lignes de suite comprises.
 - **Règles** : les règles d'entrée du profil, en OU (aucune cochée : toutes les entrées). Les fenêtres et séquences
   n'y figurent pas : une ligne les nomme et renvoie à l'onglet Anomalies.
 - **Colonnes** : « + colonne » ajoute un champ, × le retire. Sans choix, les colonnes sont celles des règles

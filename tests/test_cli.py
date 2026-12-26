@@ -663,9 +663,15 @@ class TestSearch(unittest.TestCase):
         _, out, _ = chercher("--rule", "erreur-lente", "--match", '{"field": "host", "equals": "web-02"}', "--quiet")
         self.assertEqual(out, "")
 
-    def test_in_et_i(self) -> None:
-        _, out, _ = chercher("--regex", "^WEB-02$", "-i", "--in", "host", "--quiet", "--fields", "host")
+    def test_un_seul_champ_par_match(self) -> None:
+        # Chercher dans un seul champ passe par --match (l'option --in a été retirée).
+        _, out, _ = chercher("--match", '{"field": "host", "regex": "^WEB-02$", "ignore_case": true}', "--quiet",
+                             "--fields", "host")
         self.assertEqual(len(out.splitlines()), 4)   # lignes 3, 5, 7 et 9
+        code, out, err = chercher("--regex", "x", "--in", "host")   # pas lue comme l'abréviation de --include
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("--in : option retirée", err)
+        self.assertIn('--match \'{"field": "host", "regex"', err)
 
     def test_sans_date_comptee_sur_stderr(self) -> None:
         code, out, err = chercher("--regex", "ERROR", fichiers=(DATES,))
@@ -733,7 +739,6 @@ class TestSearch(unittest.TestCase):
                (("--fields", "level,nope"), "--fields[1] : champ inconnu"),
                (("--match", '{"regex":'), "--match : JSON mal formé (ligne 1, colonne 10)"),
                (("--match", '{"contains": 3}'), "--match.contains"),
-               (("--regex", "x", "--in", "nope"), "--in : champ inconnu"),
                (("-i",), "-i : exige --regex"),
                (("--from", "2026-10-29", "--to", "2026-10-28"), "--from : doit être antérieure"))
         for options, attendu in cas:
@@ -1493,10 +1498,10 @@ class TestOptions(unittest.TestCase):
 
     def test_construire_demande(self) -> None:
         args = construire_parseur().parse_args(
-            ["search", "p.json", "a.log", "--regex", "x", "-i", "--in", "message", "--match", '{"exists": true}',
+            ["search", "p.json", "a.log", "--regex", "x", "-i", "--match", '{"exists": true}',
              "--rule", "r1", "--rule", "r2", "--fields", "a, b,,c", "--from", "2026-10-28"])
         d = construire_demande(args)
-        self.assertEqual(d.match, {"all": [{"regex": "x", "field": "message", "ignore_case": True},
+        self.assertEqual(d.match, {"all": [{"regex": "x", "ignore_case": True},
                                            {"exists": True}]})
         self.assertEqual((d.regles, d.champs), (("r1", "r2"), ("a", "b", "c")))
         self.assertEqual(d.depuis, lire_date("2026-10-28", "--from"))

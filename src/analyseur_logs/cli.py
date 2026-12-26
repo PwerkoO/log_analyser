@@ -101,7 +101,10 @@ def _entier_min(minimum: int) -> Callable[[str], int]:
 def construire_demande(args: argparse.Namespace) -> DemandeRecherche:
     """Critère de `search` à partir des options ; `ErreurConfig` (source « recherche ») si incorrect."""
     fields, limit = getattr(args, "fields", None), getattr(args, "limit", None)   # absents de `stats`
-    return demande_recherche(args.regex, args.ignorer_casse, args.dans, args.match, tuple(args.rule or ()),
+    if getattr(args, "in_retire", None) is not None:
+        raise _erreur_option("--in", "option retirée ; pour chercher dans un seul champ : "
+                                     "--match '{\"field\": \"%s\", \"regex\": \"…\"}'" % args.in_retire)
+    return demande_recherche(args.regex, args.ignorer_casse, args.match, tuple(args.rule or ()),
                              tuple(_liste(fields)) if fields else (), args.depuis, args.jusqua, limit,
                              bool(getattr(args, "count", False)), NOMS_CLI)   # `count` absent de `stats`
 
@@ -127,11 +130,12 @@ def _critere() -> argparse.ArgumentParser:
     g = critere.add_argument_group("critère de sélection (facultatif ; les critères se combinent en ET)")
     g.add_argument("--regex", metavar="MOTIF",
                    help="expression régulière Python, cherchée dans tout le texte de l'entrée (lignes de suite "
-                        "comprises), ou dans un seul champ avec --in ; évitez les répétitions imbriquées comme "
+                        "comprises) ; évitez les répétitions imbriquées comme "
                         "(\\w+\\s?)+, qui peuvent figer l'analyse sur certaines lignes (un avertissement les signale)")
     g.add_argument("-i", dest="ignorer_casse", action="store_true", help="--regex sans tenir compte des majuscules")
-    g.add_argument("--in", dest="dans", metavar="CHAMP",
-                   help="limite --regex à ce champ du profil (exemple : message, host)")
+    # Option retirée (2026-12-26), gardée cachée : sans elle, argparse lirait « --in » comme l'abréviation de
+    # « --include » et filtrerait les fichiers sans rien dire.
+    g.add_argument("--in", dest="in_retire", metavar="CHAMP", help=argparse.SUPPRESS)
     g.add_argument("--rule", action="append", metavar="NOM",
                    help="garde les entrées retenues par cette règle du profil (clé « rules ») ; répétable : "
                         "l'une OU l'autre")

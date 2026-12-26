@@ -278,9 +278,9 @@ class TestRecherche(Base):
 
     def test_formulaire_en_listes(self) -> None:
         # Forme envoyée par le formulaire simplifié : règles cochées et colonnes en listes, champ vide = toute l'entrée.
-        tout = self.rechercher(**{"in": "", "rules": [], "fields": []})
-        une = self.rechercher(**{"in": "", "rules": ["erreur-lente"], "fields": ["level", "host"]})
-        deux = self.rechercher(**{"in": "", "rules": ["erreur-lente", "extraire-requete"], "fields": []})
+        tout = self.rechercher(rules=[], fields=[])
+        une = self.rechercher(rules=["erreur-lente"], fields=["level", "host"])
+        deux = self.rechercher(rules=["erreur-lente", "extraire-requete"], fields=[])
         for travail in (tout, une, deux):
             self.assertEqual(travail["statut"], "termine", travail)
         total = lambda t: t["resultat"]["total"]

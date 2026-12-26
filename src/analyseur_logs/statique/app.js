@@ -60,7 +60,7 @@ function vider(e) { while (e.firstChild) { e.removeChild(e.firstChild); } }
 var CHAMPS_MEMORISES = ["profil", "fichiers", "depuis", "jusqua", "regex", "condition", "limite"];
 
 // Choix tirés du profil (champ, règles, colonnes) : retenus ici, appliqués quand le profil est vérifié.
-var choixRetenus = { dans: "", regles: [], colonnes: [] };
+var choixRetenus = { regles: [], colonnes: [] };
 var profilCourant = null;   // dernière vue du profil vérifié (`vues_json.vue_profil`)
 
 function listeRetenue(valeur) {
@@ -73,7 +73,7 @@ function listeRetenue(valeur) {
 
 function memoriser() {
   var valeurs = { recursif: $("recursif").checked, ignorerCasse: $("ignorer-casse").checked,
-                  dans: $("dans").value, regles: reglesCochees(), colonnes: colonnesChoisies(),
+                  regles: reglesCochees(), colonnes: colonnesChoisies(),
                   avance: $("avance").open };
   CHAMPS_MEMORISES.forEach(function (id) { valeurs[id] = $(id).value; });
   try { localStorage.setItem(CLE_MEMOIRE, JSON.stringify(valeurs)); } catch (e) { /* stockage indisponible */ }
@@ -87,8 +87,7 @@ function restaurer() {
   $("recursif").checked = !!valeurs.recursif;
   $("ignorer-casse").checked = !!valeurs.ignorerCasse;
   $("avance").open = !!valeurs.avance || !!$("condition").value.trim();
-  choixRetenus = { dans: typeof valeurs.dans === "string" ? valeurs.dans : "",
-                   regles: listeRetenue(valeurs.regles), colonnes: listeRetenue(valeurs.colonnes) };
+  choixRetenus = { regles: listeRetenue(valeurs.regles), colonnes: listeRetenue(valeurs.colonnes) };
 }
 
 // ------------------------------------------------------------------ listes du formulaire Recherche
@@ -138,16 +137,8 @@ function majColonnesVides() {
 // Remplit les listes à partir du profil vérifié ; garde les choix encore valables (retenus ou en cours).
 function remplirListes(p) {
   profilCourant = p;
-  var dans = $("dans").options.length > 1 ? $("dans").value : choixRetenus.dans;
   var regles = $("regles").querySelector("input") ? reglesCochees() : choixRetenus.regles;
   var colonnes = $("colonnes").children.length ? colonnesChoisies() : choixRetenus.colonnes;
-
-  var selDans = $("dans");
-  while (selDans.options.length > 1) { selDans.remove(1); }
-  p.champs_types.forEach(function (c) {
-    if (c.type === "str" && c.nom !== "_raw") { selDans.appendChild(element("option", c.nom)); }
-  });
-  selDans.value = Array.prototype.some.call(selDans.options, function (o) { return o.value === dans; }) ? dans : "";
 
   var zone = $("regles");
   vider(zone);
@@ -183,7 +174,7 @@ function remplirListes(p) {
 // ------------------------------------------------------------------ erreurs par champ
 
 var CHAMP_VERS_SAISIE = { profile: "profil", files: "fichiers", from: "depuis", to: "jusqua", regex: "regex",
-                          ignore_case: "ignorer-casse", "in": "dans", rules: "regles", match: "condition",
+                          ignore_case: "ignorer-casse", rules: "regles", match: "condition",
                           fields: "colonnes", limit: "limite", anomaly_rules: "ano-regles",
                           no_incomplete: "ano-sans-incomplets", checks: "pa-controles", details: "pa-details" };
 
@@ -422,7 +413,6 @@ function formulaire(compter) {
     to: $("jusqua").value,
     regex: $("regex").value,
     ignore_case: $("ignorer-casse").checked,
-    "in": $("dans").value,
     rules: reglesCochees(),
     match: $("condition").value,
     fields: colonnesChoisies(),
@@ -680,7 +670,6 @@ document.addEventListener("DOMContentLoaded", function () {
     memoriser();
   });
   $("regles").addEventListener("change", function () { majColonnesVides(); memoriser(); });
-  $("dans").addEventListener("change", memoriser);
   $("compter").addEventListener("click", function () { lancer(true); });
   // Une erreur sous un champ disparaît dès qu'on modifie ce champ (sinon elle reste jusqu'au prochain lancement).
   Object.keys(CHAMP_VERS_SAISIE).forEach(function (champ) {
