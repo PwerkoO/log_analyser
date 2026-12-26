@@ -259,7 +259,11 @@ class Gestionnaire(http.server.BaseHTTPRequestHandler):
             longueur = -1
         if longueur < 0 or longueur > TAILLE_MAX_CORPS:
             self.close_connection = True
-            self._json(413 if longueur > 0 else 400, {"erreur": "corps de requête invalide ou trop grand"}, "POST")
+            self._json(
+                413 if longueur > 0 else 400,
+                {"message": "corps de requête invalide ou trop grand", "erreurs": []},
+                "POST",
+            )
             return None
         return self.rfile.read(longueur) if longueur else b""
 

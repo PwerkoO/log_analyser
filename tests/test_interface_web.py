@@ -501,12 +501,14 @@ class TestServeur(unittest.TestCase):
         cookie = self.ouvrir()
         origine = "http://127.0.0.1:%d" % self.port
         with mock.patch("analyseur_logs.serveur.TAILLE_MAX_CORPS", 10):
-            reponse, _ = self.requete("POST", "/api/quitter", {"Cookie": cookie, "Origin": origine}, b"x" * 11)
+            reponse, corps = self.requete("POST", "/api/quitter", {"Cookie": cookie, "Origin": origine}, b"x" * 11)
         self.assertEqual(reponse.status, 413)
-        reponse, _ = self.requete(
+        self.assertIn("trop grand", json.loads(corps)["message"])  # `message` : la clé que la page affiche
+        reponse, corps = self.requete(
             "POST", "/api/quitter", {"Cookie": cookie, "Origin": origine, "Content-Length": "abc"}
         )
         self.assertEqual(reponse.status, 400)
+        self.assertIn("invalide", json.loads(corps)["message"])
         self.assertFalse(self.serveur.arret_demande.is_set())
 
     def test_erreur_interne_rend_500_et_le_serveur_continue(self) -> None:
